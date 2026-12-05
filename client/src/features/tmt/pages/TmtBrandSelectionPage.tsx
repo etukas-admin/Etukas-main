@@ -284,28 +284,38 @@ export function TmtBrandSelectionPage() {
               return (
                 <article
                   key={brand.slug}
-                  className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-gray-200/90 bg-white p-4 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-etukas-red/40 hover:shadow-md"
+                  className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-etukas-red/40 hover:shadow-md"
                 >
-                  <div>
-                    {/* Card Top: Badge + Name + Tier */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <TmtBrandBadge brand={brand} />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <h2 className="truncate text-base font-black text-etukas-black group-hover:text-etukas-red">
-                              {brand.name}
-                            </h2>
-                          </div>
-                          <p className="truncate text-[11px] font-medium text-gray-500">
-                            {brand.manufacturer}
-                          </p>
-                        </div>
-                      </div>
-
+                  {/* Top Visual Showcase: Official Brand + Embossed Bars Image or Monogram Fallback */}
+                  {brand.brand_image_url ? (
+                    <Link
+                      to={orderHref}
+                      className="relative flex h-44 w-full items-center justify-center overflow-hidden border-b border-gray-100 bg-white p-2.5"
+                    >
+                      <img
+                        src={brand.brand_image_url}
+                        alt={`${brand.name} TMT Bars`}
+                        loading="lazy"
+                        className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
+                      />
+                      <span className="absolute right-3 top-3 shrink-0 rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-blue-700 ring-1 ring-blue-200">
+                        Primary
+                      </span>
+                    </Link>
+                  ) : (
+                    <Link
+                      to={orderHref}
+                      className="relative flex h-44 w-full flex-col items-center justify-center gap-2 border-b border-gray-100 bg-gradient-to-br from-slate-50 via-white to-gray-100/80 p-4"
+                    >
+                      <TmtBrandBadge brand={brand} size="lg" />
+                      {brand.badge_text ? (
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-gray-600 shadow-xs ring-1 ring-gray-200/80">
+                          {brand.badge_text}
+                        </span>
+                      ) : null}
                       <span
                         className={cn(
-                          "shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide",
+                          "absolute right-3 top-3 shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide",
                           brand.tier === "primary"
                             ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200"
                             : "bg-amber-50 text-amber-800 ring-1 ring-amber-200"
@@ -313,81 +323,95 @@ export function TmtBrandSelectionPage() {
                       >
                         {brand.tier === "primary" ? "Primary" : "Regional"}
                       </span>
-                    </div>
+                    </Link>
+                  )}
 
-                    {/* Tagline */}
-                    <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-gray-600">
-                      {brand.tagline}
-                    </p>
-
-                    {/* Grade Badges + 8mm Lite Tag */}
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                      {brand.available_grades.map((grade) => (
-                        <span
-                          key={grade}
-                          className={cn(
-                            "rounded-md px-2 py-0.5 text-[10px] font-extrabold",
-                            grade === targetGrade
-                              ? "bg-etukas-pink text-etukas-red ring-1 ring-etukas-red/25"
-                              : "bg-gray-100 text-gray-700"
-                          )}
-                        >
-                          {grade}
-                        </span>
-                      ))}
-                      {brand.supports_lite_variants ? (
-                        <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                          8mm Lite Avail.
-                        </span>
-                      ) : null}
-                    </div>
-
-                    {/* Starting Rate & Live Indicator */}
-                    <div className="mt-4 flex items-end justify-between rounded-xl border border-gray-100 bg-gray-50/90 px-3.5 py-2.5">
-                      <div>
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                          Starting Yard Rate ({targetGrade})
-                        </span>
-                        <div className="mt-0.5 flex items-baseline gap-1">
-                          <span className="text-xl font-black tabular-nums text-etukas-black">
-                            ₹{brand.base_rate_per_ton_inr.toLocaleString("en-IN")}
-                          </span>
-                          <span className="text-xs font-bold text-gray-500">/ Ton</span>
-                        </div>
-                      </div>
-
-                      <div className="text-right">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
-                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                          {brand.has_live_seller_listing ? "Live Yard" : "Live Rate"}
-                        </span>
-                        <p className="mt-1 flex items-center justify-end gap-1 text-[10px] font-semibold text-gray-500">
-                          <Truck size={10} className="text-etukas-red" />
-                          <span>
-                            {brand.distance_km != null
-                              ? `${brand.distance_km} km • ${brand.delivery_eta || "Same day"}`
-                              : brand.store_name || "12m (40ft)"}
-                          </span>
+                  {/* Card Body */}
+                  <div className="flex flex-1 flex-col justify-between p-4">
+                    <div>
+                      <div className="min-w-0">
+                        <h2 className="truncate text-base font-black text-etukas-black group-hover:text-etukas-red">
+                          {brand.name}
+                        </h2>
+                        <p className="truncate text-[11px] font-medium text-gray-500">
+                          {brand.manufacturer}
                         </p>
                       </div>
-                    </div>
-                  </div>
 
-                  {/* Full-width Crimson CTA */}
-                  <div className="mt-4">
-                    <Link
-                      to={orderHref}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-etukas-red px-4 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-red-700 active:scale-[0.99] sm:text-sm"
-                    >
-                      <span>Select Sizes &amp; Order</span>
-                      <ArrowRight size={15} />
-                    </Link>
-                    {brand.has_live_seller_listing && brand.store_name ? (
-                      <p className="mt-1.5 flex items-center justify-center gap-1 text-[10px] font-semibold text-gray-500">
-                        <CheckCircle2 size={11} className="text-emerald-600" />
-                        <span>Yard: {brand.store_name}</span>
+                      {/* Tagline */}
+                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-gray-600">
+                        {brand.tagline}
                       </p>
-                    ) : null}
+
+                      {/* Grade Badges + 8mm Lite Tag */}
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                        {brand.available_grades.map((grade) => (
+                          <span
+                            key={grade}
+                            className={cn(
+                              "rounded-md px-2 py-0.5 text-[10px] font-extrabold",
+                              grade === targetGrade
+                                ? "bg-etukas-pink text-etukas-red ring-1 ring-etukas-red/25"
+                                : "bg-gray-100 text-gray-700"
+                            )}
+                          >
+                            {grade}
+                          </span>
+                        ))}
+                        {brand.supports_lite_variants ? (
+                          <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            8mm Lite Avail.
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {/* Starting Rate & Live Indicator */}
+                      <div className="mt-4 flex items-end justify-between rounded-xl border border-gray-100 bg-gray-50/90 px-3.5 py-2.5">
+                        <div>
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                            Starting Yard Rate ({targetGrade})
+                          </span>
+                          <div className="mt-0.5 flex items-baseline gap-1">
+                            <span className="text-xl font-black tabular-nums text-etukas-black">
+                              ₹{brand.base_rate_per_ton_inr.toLocaleString("en-IN")}
+                            </span>
+                            <span className="text-xs font-bold text-gray-500">/ Ton</span>
+                          </div>
+                        </div>
+
+                        <div className="text-right">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                            {brand.has_live_seller_listing ? "Live Yard" : "Live Rate"}
+                          </span>
+                          <p className="mt-1 flex items-center justify-end gap-1 text-[10px] font-semibold text-gray-500">
+                            <Truck size={10} className="text-etukas-red" />
+                            <span>
+                              {brand.distance_km != null
+                                ? `${brand.distance_km} km • ${brand.delivery_eta || "Same day"}`
+                                : brand.store_name || "12m (40ft)"}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Full-width Crimson CTA */}
+                    <div className="mt-4">
+                      <Link
+                        to={orderHref}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-etukas-red px-4 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-red-700 active:scale-[0.99] sm:text-sm"
+                      >
+                        <span>Select Sizes &amp; Order</span>
+                        <ArrowRight size={15} />
+                      </Link>
+                      {brand.has_live_seller_listing && brand.store_name ? (
+                        <p className="mt-1.5 flex items-center justify-center gap-1 text-[10px] font-semibold text-gray-500">
+                          <CheckCircle2 size={11} className="text-emerald-600" />
+                          <span>Yard: {brand.store_name}</span>
+                        </p>
+                      ) : null}
+                    </div>
                   </div>
                 </article>
               );

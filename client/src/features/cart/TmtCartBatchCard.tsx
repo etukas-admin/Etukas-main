@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Info, MapPin, Minus, Plus, Store, Trash2, Truck } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatMoney } from "../../lib/utils";
@@ -14,6 +15,12 @@ export function TmtCartBatchCard({
   onUpdateLineQuantity,
   onRemoveBatch
 }: TmtCartBatchCardProps) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [batch.imageUrl]);
+
   const totals = computeTmtBatchTotals(batch);
 
   return (
@@ -21,9 +28,20 @@ export function TmtCartBatchCard({
       {/* Parent TMT Brand Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-red-100 bg-gradient-to-r from-etukas-pink/75 to-white px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-etukas-red text-xs font-black text-white shadow-xs">
-            TMT
-          </div>
+          {batch.imageUrl && !imgFailed ? (
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-white p-0.5 shadow-xs">
+              <img
+                src={batch.imageUrl}
+                alt={batch.brandName}
+                onError={() => setImgFailed(true)}
+                className="h-full w-full object-contain"
+              />
+            </div>
+          ) : (
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-etukas-red text-xs font-black text-white shadow-xs">
+              TMT
+            </div>
+          )}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <h2 className="truncate text-sm font-black text-etukas-black sm:text-base">

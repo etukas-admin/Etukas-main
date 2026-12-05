@@ -182,8 +182,11 @@ function mapLiveRecordToBrandOffer(params: {
     accent_from: master?.accent_from ?? "#c52228",
     accent_to: master?.accent_to ?? "#1e293b",
     badge_text: master?.badge_text ?? "Verified Yard Rate",
+    brand_image_url: master?.brand_image_url,
     suggested_image_url:
-      params.imageUrl || master?.suggested_image_url || "/images/pngimages/steel-iron-bars.webp",
+      params.imageUrl && params.imageUrl !== "/images/pngimages/steel-iron-bars.webp"
+        ? params.imageUrl
+        : master?.suggested_image_url || "/images/pngimages/steel-iron-bars.webp",
     rod_length_meters:
       params.metadata.logistics?.rod_length_meters ??
       master?.rod_length_meters ??

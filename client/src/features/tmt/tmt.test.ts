@@ -78,6 +78,22 @@ describe("TMT domain calculations & master data", () => {
     expect(twoBhk?.tonnageRange).toContain("3.5");
     expect(twoBhk?.recommendedBundles["10mm"]).toBeGreaterThan(0);
   });
+
+  it("maps all 5 primary TMT brands to their custom WebP brand card images", () => {
+    const expectedSlugs = [
+      "tata-tiscon",
+      "jsw-neosteel",
+      "jindal-panther",
+      "sail-seqr",
+      "vizag-steel"
+    ] as const;
+
+    for (const slug of expectedSlugs) {
+      const brand = TMT_MASTER_BRANDS.find((b) => b.slug === slug);
+      expect(brand?.brand_image_url).toBe(`/images/tmt/${slug}.webp`);
+      expect(brand?.suggested_image_url).toBe(`/images/tmt/${slug}.webp`);
+    }
+  });
 });
 
 function createMemoryStorage(): Storage {
