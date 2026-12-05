@@ -160,9 +160,9 @@ function AdBannerDisplay({ images, section, className, autoSlide = false }: { im
           </div>
         </div>
         {images.length > 1 ? (
-          <div className="mt-2 flex h-2 items-center justify-center gap-1.5" aria-label="Choose spotlight banner">
+          <div className="mt-2 flex h-2 items-center justify-center gap-1.5" aria-label="Choose featured brand banner">
             {images.map((image, index) => (
-              <button key={image.id} type="button" aria-label={`Show spotlight banner ${image.bannerNumber}`} aria-current={index === activeSlide} onClick={() => setActiveSlide(index)} className={`h-1.5 rounded-full transition-all ${index === activeSlide ? "w-8 bg-black" : "w-5 bg-gray-300"}`} />
+              <button key={image.id} type="button" aria-label={`Show featured brand banner ${image.bannerNumber}`} aria-current={index === activeSlide} onClick={() => setActiveSlide(index)} className={`h-1.5 rounded-full transition-all ${index === activeSlide ? "w-8 bg-black" : "w-5 bg-gray-300"}`} />
             ))}
           </div>
         ) : null}

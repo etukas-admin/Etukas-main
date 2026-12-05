@@ -239,7 +239,7 @@ sellerPromotionsRouter.post("/", async (req, res, next) => {
       ? `/product/${encodeURIComponent(productMatch.validStoreProductId)}`
       : ctx.isTechnician
       ? `/technicians?q=${encodeURIComponent(ctx.storeName)}`
-      : `/products?storeId=${encodeURIComponent(ctx.storeId)}`;
+      : `/products?storeId=${encodeURIComponent(ctx.storeId)}&storeName=${encodeURIComponent(ctx.storeName)}`;
 
     const nowIso = new Date().toISOString();
     const promo: StoredPartnerPromotion = {
@@ -303,7 +303,7 @@ sellerPromotionsRouter.patch("/:id", async (req, res, next) => {
         nextStoreProductId = null;
         nextTargetUrl = ctx.isTechnician
           ? `/technicians?q=${encodeURIComponent(ctx.storeName)}`
-          : `/products?storeId=${encodeURIComponent(ctx.storeId)}`;
+          : `/products?storeId=${encodeURIComponent(ctx.storeId)}&storeName=${encodeURIComponent(ctx.storeName)}`;
       } else {
         const productMatch = await resolveSelectedProductImage(input.storeProductId, ctx.storeId);
         nextStoreProductId = productMatch.validStoreProductId ?? null;

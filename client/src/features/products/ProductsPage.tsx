@@ -128,6 +128,7 @@ export function ProductsPage() {
   const category = searchParams.get("category");
   const brand = searchParams.get("brand");
   const storeId = searchParams.get("storeId");
+  const storeNameParam = searchParams.get("storeName");
   const q = searchParams.get("q");
   const [activeAddress, setActiveAddress] = useState(getSelectedAddress);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -198,10 +199,30 @@ export function ProductsPage() {
 
       <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-3xl font-extrabold">{category ? `${category.replace(/-/g, " ")} products` : "Products"}</h1>
-          <p className="mt-1 text-sm text-gray-600">Live prices from verified stores delivering to {activeAddress.city || "your location"}.</p>
+          <h1 className="text-3xl font-extrabold">
+            {storeId
+              ? `${products.data?.[0]?.store.name || storeNameParam || "Partner Store"} Offers`
+              : category
+              ? `${category.replace(/-/g, " ")} products`
+              : "Products"}
+          </h1>
+          <p className="mt-1 text-sm text-gray-600">
+            {storeId
+              ? `Showing promoted store catalog delivering to ${activeAddress.city || "your location"}.`
+              : `Live prices from verified stores delivering to ${activeAddress.city || "your location"}.`}
+          </p>
         </div>
-        <Button variant="secondary"><SlidersHorizontal size={18} /> Filters</Button>
+        <div className="flex items-center gap-2">
+          {storeId ? (
+            <Link
+              to="/products"
+              className="inline-flex h-10 items-center rounded-md border border-etukas-red/30 bg-red-50 px-3.5 text-xs font-bold text-etukas-red hover:bg-red-100"
+            >
+              View All Stores
+            </Link>
+          ) : null}
+          <Button variant="secondary"><SlidersHorizontal size={18} /> Filters</Button>
+        </div>
       </div>
       {products.isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
