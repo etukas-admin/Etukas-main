@@ -4,7 +4,7 @@ import { ArrowRight, Check, MapPin, Search, ShoppingBag, Star, X } from "lucide-
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { Skeleton } from "../../components/ui/Skeleton";
-import { useProducts, useStores, usePublicBanners, usePublicAdBanners } from "../../hooks/useMarketplace";
+import { useProducts, usePublicBanners, usePublicAdBanners } from "../../hooks/useMarketplace";
 import { formatMoney } from "../../lib/utils";
 import type { StoreProduct } from "../../services/api";
 import { useMobileScrollState } from "../../hooks/useMobileScrollState";
@@ -12,6 +12,7 @@ import { FlashDealsCarousel } from "./FlashDealsCarousel";
 import { BuildingSuppliesGrid } from "./BuildingSuppliesGrid";
 import { TechniciansGrid } from "./TechniciansGrid";
 import { MachineryGrid } from "./MachineryGrid";
+import { SpotlightPromotionsSection } from "./SpotlightPromotionsSection";
 import { marketplaceApi, getProductImageUrl } from "../../services/api";
 import type { AdBannerImage } from "../../services/api";
 import { ADDRESS_CHANGE_EVENT, getSelectedAddress } from "../location/locationStore";
@@ -190,11 +191,6 @@ export function HomePage() {
   const locationCity = activeAddress?.city || activeAddress?.district || "your area";
   const products = useProducts({
     pageSize: 24,
-    city: activeAddress?.city || activeAddress?.district,
-    latitude: activeAddress?.latitude,
-    longitude: activeAddress?.longitude
-  });
-  const stores = useStores({
     city: activeAddress?.city || activeAddress?.district,
     latitude: activeAddress?.latitude,
     longitude: activeAddress?.longitude
@@ -397,39 +393,16 @@ export function HomePage() {
       {/* Machine Vehicles Service Grid */}
       <MachineryGrid />
 
-      {/* Nearby Stores Section */}
-      <section className="mx-auto max-w-7xl px-4 py-4 lg:px-6">
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-extrabold text-gray-900 sm:text-xl">Nearby Stores & Yards</h2>
-              {activeAddress.city && (
-                <span className="rounded-full bg-etukas-pink px-2.5 py-0.5 text-xs font-bold text-etukas-red border border-etukas-red/20">
-                  near {activeAddress.city}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-gray-500 sm:text-sm">Verified suppliers serving {activeAddress.city || "your area"} with local fulfillment</p>
-          </div>
-          <Link to="/stores" className="text-xs font-bold text-etukas-red sm:text-sm hover:underline">View All Stores &rarr;</Link>
-        </div>
-        <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 sm:gap-4">
-          {stores.data?.map((store) => (
-            <article key={store.id} className="w-[min(82vw,300px)] shrink-0 snap-start rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow">
-              <div className="flex items-center justify-between">
-                <span className="rounded bg-etukas-green/10 px-2 py-0.5 text-xs font-bold text-etukas-green">Verified Yard</span>
-                <span className="text-[11px] text-gray-400">Radius {store.serviceRadiusKm} km</span>
-              </div>
-              <h3 className="mt-3 font-bold text-gray-900">{store.name}</h3>
-              <p className="mt-1 flex items-center gap-1 text-xs text-gray-500"><MapPin size={13} className="text-etukas-red shrink-0" /> {store.city}, {store.state}</p>
-            </article>
-          ))}
-        </div>
-      </section>
+      {/* IN THE SPOTLIGHT — Radius-filtered Partner Store Offers */}
+      <SpotlightPromotionsSection
+        city={activeAddress?.city || activeAddress?.district}
+        latitude={activeAddress?.latitude}
+        longitude={activeAddress?.longitude}
+      />
 
-      {/* In the Spotlight sponsored banner */}
-      <section className="mx-auto max-w-7xl px-4 py-4 lg:px-6" aria-labelledby="spotlight-heading">
-        <h2 id="spotlight-heading" className="mb-4 text-xl font-extrabold text-gray-900 sm:text-2xl">In the spotlight</h2>
+      {/* Featured Brands sponsored banner */}
+      <section className="mx-auto max-w-7xl px-4 py-4 lg:px-6" aria-labelledby="featured-brands-heading">
+        <h2 id="featured-brands-heading" className="mb-4 text-xl font-extrabold text-gray-900 sm:text-2xl">Featured Brands</h2>
         {sectionTwoAds.length ? (
           <AdBannerDisplay images={sectionTwoAds} section={2} autoSlide className="h-[190px] max-w-5xl sm:h-[240px] lg:h-[280px]" />
         ) : (

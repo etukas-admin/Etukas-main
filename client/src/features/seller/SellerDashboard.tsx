@@ -14,6 +14,7 @@ import {
   IndianRupee,
   Layers,
   MapPin,
+  Megaphone,
   Package,
   PackageCheck,
   Pencil,
@@ -52,6 +53,7 @@ import {
 import { ImageCropModal } from "./ImageCropModal";
 import { TmtSellerConfigurator } from "./TmtSellerConfigurator";
 import { TmtQuickRateModal } from "./TmtQuickRateModal";
+import { PartnerPromotionsSection } from "./PartnerPromotionsSection";
 import { SellerTrackingShareButton } from "../tracking/SellerTrackingShareButton";
 
 // Available construction categories as specified: Cement, Iron, Electricals, Bricks, Sand, Stones, Tiles, etc.
@@ -95,8 +97,8 @@ type InventoryRow = {
 
 const DELIVERY_RADIUS_PRESETS = [5, 10, 25, 50, 100] as const;
 
-const VALID_SELLER_TABS = new Set(["overview", "products", "store", "orders"] as const);
-type SellerTab = "overview" | "products" | "store" | "orders";
+const VALID_SELLER_TABS = new Set(["overview", "products", "promotions", "store", "orders"] as const);
+type SellerTab = "overview" | "products" | "promotions" | "store" | "orders";
 
 export function SellerDashboard() {
   const currentUser = getStoredUser();
@@ -214,7 +216,7 @@ function SellerDashboardContent() {
     }
   });
 
-  const [techTab, setTechTab] = useState<"overview" | "bookings" | "profile">("overview");
+  const [techTab, setTechTab] = useState<"overview" | "bookings" | "promotions" | "profile">("overview");
 
   const [isRefreshingPartnerTracking, setIsRefreshingPartnerTracking] = useState(false);
 
@@ -698,6 +700,7 @@ function SellerDashboardContent() {
               {[
                 { id: "overview", label: "Overview", icon: Layers },
                 { id: "bookings", label: `Customer Bookings (${bookings.length})`, icon: ShoppingBag },
+                { id: "promotions", label: "Promotions", icon: Megaphone },
                 { id: "profile", label: "Service Profile & Availability", icon: Wrench }
               ].map(({ id, label, icon: Icon }) => (
                 <button
@@ -1045,6 +1048,17 @@ function SellerDashboardContent() {
             </div>
           )}
 
+          {/* TAB: PROMOTIONS (TECHNICIAN) */}
+          {techTab === "promotions" && (
+            <PartnerPromotionsSection
+              storeName={technician?.businessName || businessName}
+              storeCity={technician?.city}
+              storeLogoUrl={technician?.avatar}
+              defaultRadiusKm={technician?.serviceRadiusKm || 25}
+              verificationStatus={verificationStatus}
+            />
+          )}
+
           {/* TAB 3: SERVICE PROFILE & AVAILABILITY */}
           {techTab === "profile" && (
             <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
@@ -1335,6 +1349,7 @@ function SellerDashboardContent() {
             {[
               { id: "overview", label: "Overview", icon: Layers },
               { id: "products", label: "Products & Materials", icon: Boxes },
+              { id: "promotions", label: "Promotions", icon: Megaphone },
               { id: "orders", label: "Orders", icon: ShoppingBag, badge: partnerOrders.length },
               { id: "store", label: "Store & Location", icon: StoreIcon }
             ].map(({ id, label, icon: Icon, badge }) => (
@@ -1469,6 +1484,30 @@ function SellerDashboardContent() {
                 </div>
               );
             })()}
+
+            {/* Promote Store Offers Quick CTA */}
+            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-orange-200/80 bg-gradient-to-r from-white via-orange-50/40 to-red-50/50 p-5 shadow-sm sm:flex-row sm:items-center">
+              <div className="flex items-start gap-3.5">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#e23744] to-orange-500 text-white shadow-sm">
+                  <Megaphone size={20} />
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-gray-900">
+                    Promote Your Store Offers in Customer Spotlight
+                  </h2>
+                  <p className="mt-0.5 text-xs text-gray-600 sm:text-sm">
+                    Create an offer card with your title, description, deal price, and delivery radius to reach nearby customers.
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                onClick={() => setActiveTab("promotions")}
+                className="w-full shrink-0 bg-gradient-to-r from-[#e23744] to-orange-500 text-white hover:opacity-95 sm:w-auto"
+              >
+                <Megaphone size={16} /> Promote Store Offers
+              </Button>
+            </div>
 
             {/* Category Quick Stats */}
             <div className="rounded-2xl border border-gray-200/80 bg-white p-5 shadow-sm sm:p-6">
@@ -3031,6 +3070,18 @@ function SellerDashboardContent() {
               </div>
             )}
           </div>
+        )}
+
+        {/* PROMOTIONS TAB */}
+        {activeTab === "promotions" && (
+          <PartnerPromotionsSection
+            storeName={primaryStore?.name || businessName}
+            storeCity={primaryStore?.city}
+            storeLogoUrl={(primaryStore as any)?.storeImageUrl ?? null}
+            defaultRadiusKm={(primaryStore as any)?.serviceRadiusKm || 25}
+            verificationStatus={verificationStatus}
+            listings={sellerProductsQuery.data ?? []}
+          />
         )}
       </div>
 

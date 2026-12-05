@@ -166,9 +166,16 @@ authRouter.post("/login", loginLimiter, async (req, res, next) => {
   try {
     const input = loginSchema.parse(req.body);
     const loginId = (input.identifier || input.email || "").trim();
+    const isPartnerPortal = input.portal === "partner";
+    const missingIdMsg = isPartnerPortal
+      ? "Partner ID, email, or mobile number is required"
+      : "Email or mobile number is required";
+    const invalidCredsMsg = isPartnerPortal
+      ? "Invalid Partner ID, email, or password"
+      : "Invalid email, mobile number, or password";
 
     if (!loginId) {
-      throw new HttpError(400, "MISSING_IDENTIFIER", "Email, Partner ID, or Mobile number is required");
+      throw new HttpError(400, "MISSING_IDENTIFIER", missingIdMsg);
     }
 
     const { user, sellerId, tech, techIndex, technicians } = await lookupAccountByIdentifier(loginId);
@@ -176,12 +183,12 @@ authRouter.post("/login", loginLimiter, async (req, res, next) => {
     // 1. Primary path: Database user exists — NEVER allow file-store technician records to bypass DB passwordHash
     if (user) {
       if (!user.isActive) {
-        throw new HttpError(401, "INVALID_CREDENTIALS", "Invalid Partner ID, email, or password");
+        throw new HttpError(401, "INVALID_CREDENTIALS", invalidCredsMsg);
       }
 
       const valid = await bcrypt.compare(input.password, user.passwordHash);
       if (!valid) {
-        throw new HttpError(401, "INVALID_CREDENTIALS", "Invalid Partner ID, email, or password");
+        throw new HttpError(401, "INVALID_CREDENTIALS", invalidCredsMsg);
       }
 
       const authUser = { id: user.id, email: user.email, roles: user.roles };
@@ -249,7 +256,7 @@ authRouter.post("/login", loginLimiter, async (req, res, next) => {
       }
     }
 
-    throw new HttpError(401, "INVALID_CREDENTIALS", "Invalid Partner ID, email, or password");
+    throw new HttpError(401, "INVALID_CREDENTIALS", invalidCredsMsg);
   } catch (error) {
     next(error);
   }

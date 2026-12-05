@@ -104,6 +104,7 @@ productsRouter.get("/", async (req, res, next) => {
 
     const where = {
       isActive: true,
+      ...(query.storeId ? { storeId: query.storeId } : {}),
       store: {
         isActive: true,
         sellerProfile: { verificationStatus: "APPROVED" as const }

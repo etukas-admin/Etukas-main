@@ -18,6 +18,7 @@ export function useProducts(
   params?: {
     category?: string;
     brand?: string;
+    storeId?: string;
     city?: string;
     pageSize?: number;
     q?: string;
@@ -68,5 +69,18 @@ export function usePublicAdBanners() {
     queryKey: queryKeys.banners.publicAds(),
     queryFn: ({ signal }) => marketplaceApi.publicAdBanners({ signal }),
     staleTime: 10 * 60 * 1000 // 10 minutes
+  });
+}
+
+export function useSpotlightPromotions(params?: {
+  city?: string;
+  latitude?: number;
+  longitude?: number;
+  limit?: number;
+}) {
+  return useQuery({
+    queryKey: queryKeys.promotions.spotlight(params),
+    queryFn: ({ signal }) => marketplaceApi.spotlightPromotions(params, { signal }),
+    staleTime: 60 * 1000 // 1 minute
   });
 }

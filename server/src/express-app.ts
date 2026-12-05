@@ -33,6 +33,7 @@ import { techniciansRouter } from "./modules/technicians/technicians.routes.js";
 import { chatRouter, adminChatRouter } from "./modules/chat/chat.routes.js";
 import { driverRouter, orderTrackingRouter } from "./modules/tracking/tracking.routes.js";
 import { tmtRouter } from "./modules/tmt/tmt.routes.js";
+import { promotionsPublicRouter, sellerPromotionsRouter } from "./modules/promotions/promotions.routes.js";
 import { prisma } from "./config/prisma.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.js";
 import { apiLimiter, requireCsrf } from "./middleware/security.js";
@@ -181,7 +182,9 @@ export function createApp() {
   app.use("/api/driver", apiLimiter, driverRouter);
   app.use("/api/v1/seller-enquiries", sellerEnquiriesRouter);
   app.use("/api/v1/seller-registration", sellerRegistrationRouter);
+  app.use("/api/v1/seller/promotions", sellerPromotionsRouter);
   app.use("/api/v1/seller", sellerRouter);
+  app.use("/api/v1/promotions", promotionsPublicRouter);
   app.use("/api/v1/admin", adminRouter);
   app.use("/api/v1/banners", bannersRouter);
   app.use("/api/v1/chat", chatRouter);

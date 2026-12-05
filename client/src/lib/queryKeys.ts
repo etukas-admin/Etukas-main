@@ -52,7 +52,12 @@ export const queryKeys = {
   seller: {
     dashboard: () => ["seller-dashboard"] as const,
     profile: () => ["seller-profile"] as const,
-    products: () => ["seller-products"] as const
+    products: () => ["seller-products"] as const,
+    promotions: () => ["seller-promotions"] as const
+  },
+  promotions: {
+    all: ["promotions"] as const,
+    spotlight: (params?: Record<string, unknown>) => ["promotions", "spotlight", params ?? {}] as const
   },
   admin: {
     me: () => ["admin", "me"] as const,

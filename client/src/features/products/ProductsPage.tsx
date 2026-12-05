@@ -127,6 +127,7 @@ export function ProductsPage() {
   const [searchParams] = useSearchParams();
   const category = searchParams.get("category");
   const brand = searchParams.get("brand");
+  const storeId = searchParams.get("storeId");
   const q = searchParams.get("q");
   const [activeAddress, setActiveAddress] = useState(getSelectedAddress);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -134,6 +135,7 @@ export function ProductsPage() {
   const products = useProducts({
     category: category ?? undefined,
     brand: brand ?? undefined,
+    storeId: storeId ?? undefined,
     q: q ?? undefined,
     city: activeAddress?.city || activeAddress?.district,
     pageSize: 24,

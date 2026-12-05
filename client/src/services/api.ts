@@ -16,7 +16,10 @@ import type {
   TmtVariant,
   SellerTmtListingInput,
   SellerTmtQuickRateInput,
-  BatchAddTmtCartInput
+  BatchAddTmtCartInput,
+  PartnerPromotion,
+  PartnerPromotionInput,
+  PartnerPromotionUpdateInput
 } from "@etukas/shared";
 
 export type {
@@ -27,7 +30,10 @@ export type {
   OrderTrackingUpdateInput,
   TruckLocationPayload,
   TripSessionInfo,
-  TrackingLinkResponse
+  TrackingLinkResponse,
+  PartnerPromotion,
+  PartnerPromotionInput,
+  PartnerPromotionUpdateInput
 };
 
 export function normalizeApiBase(rawUrl?: string): string {
@@ -330,13 +336,24 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const marketplaceApi = {
   categories: (options?: RequestOptions) => api<Category[]>("/categories", { signal: options?.signal }),
   products: (
-    params?: { category?: string; brand?: string; city?: string; pageSize?: number; q?: string; sort?: "relevance" | "price_asc" | "price_desc" | "newest"; latitude?: number; longitude?: number },
+    params?: {
+      category?: string;
+      brand?: string;
+      storeId?: string;
+      city?: string;
+      pageSize?: number;
+      q?: string;
+      sort?: "relevance" | "price_asc" | "price_desc" | "newest";
+      latitude?: number;
+      longitude?: number;
+    },
     options?: RequestOptions
   ) => {
     const query = new URLSearchParams();
     query.set("pageSize", String(params?.pageSize ?? 24));
     if (params?.category) query.set("category", params.category);
     if (params?.brand) query.set("brand", params.brand);
+    if (params?.storeId) query.set("storeId", params.storeId);
     if (params?.city) query.set("city", params.city);
     if (params?.q) query.set("q", params.q);
     if (params?.sort) query.set("sort", params.sort);
@@ -366,7 +383,12 @@ export const marketplaceApi = {
     const qs = query.toString();
     return api<Store[]>(qs ? `/stores/nearby?${qs}` : "/stores/nearby", { signal: options?.signal });
   },
-  login: async (body: { email?: string; identifier?: string; password: string }) => {
+  login: async (body: {
+    email?: string;
+    identifier?: string;
+    password: string;
+    portal?: "customer" | "partner";
+  }) => {
     const result = await api<{ accessToken: string; csrfToken: string; user: User }>("/auth/login", { method: "POST", body: JSON.stringify(body) });
     setSession(result.accessToken, result.csrfToken, result.user);
     return result.user;
@@ -584,6 +606,39 @@ export const marketplaceApi = {
   publicProductImageUrl: (productId: string, imageId: string) =>
     `${API_BASE}/products/${encodeURIComponent(productId)}/images/${encodeURIComponent(imageId)}`,
   sellerOrders: () => api<SellerOrder[]>("/seller/orders"),
+
+  // ─── Partner Promotions & Customer Spotlight ───────────────────────────────
+  spotlightPromotions: (
+    params?: { city?: string; latitude?: number; longitude?: number; limit?: number },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.city) query.set("city", params.city);
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    const qs = query.toString();
+    return api<PartnerPromotion[]>(
+      qs ? `/promotions/spotlight?${qs}` : "/promotions/spotlight",
+      { signal: options?.signal }
+    );
+  },
+  sellerPromotions: (options?: RequestOptions) =>
+    api<PartnerPromotion[]>("/seller/promotions", { signal: options?.signal }),
+  sellerCreatePromotion: (body: PartnerPromotionInput) =>
+    api<PartnerPromotion>("/seller/promotions", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  sellerUpdatePromotion: (id: string, body: PartnerPromotionUpdateInput) =>
+    api<PartnerPromotion>(`/seller/promotions/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body)
+    }),
+  sellerDeletePromotion: (id: string) =>
+    api<{ id: string; deleted: boolean }>(`/seller/promotions/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
 
   // ─── Chat (User) ───────────────────────────────────────────────────────────
   chatStartSession: (subject?: string) =>

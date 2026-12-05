@@ -50,7 +50,8 @@ export function LoginPage() {
     mutationFn: async (values: LoginInput) => {
       const payload = {
         identifier: values.identifier || values.email,
-        password: values.password
+        password: values.password,
+        portal: "customer" as const
       };
       return marketplaceApi.login(payload);
     },
@@ -257,7 +258,7 @@ export function LoginPage() {
 
             {login.error ? (
               <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-600 font-semibold">
-                {login.error.message}
+                {login.error.message.replace(/Invalid Partner ID,\s*email,\s*or password/i, "Invalid email, mobile number, or password")}
               </div>
             ) : null}
 

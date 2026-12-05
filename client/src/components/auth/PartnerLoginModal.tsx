@@ -82,7 +82,8 @@ export function PartnerLoginModal({
       if (!password) throw new Error("Please enter your password");
       return marketplaceApi.login({
         identifier: identifier.trim(),
-        password
+        password,
+        portal: "partner"
       });
     },
     onSuccess: async (user: User) => {

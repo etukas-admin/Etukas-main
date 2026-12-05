@@ -152,15 +152,25 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
     expect(regRes.body.data.technician.tempPassword).toBeUndefined();
     expect(regRes.body.data.technician.passwordHash).toBeUndefined();
 
-    // Fallback passwords ("Password@123" and "admin123") must fail
+    // Fallback passwords ("Password@123" and "admin123") must fail, with portal-specific error wording
     for (const fallbackPass of ["Password@123", "admin123"]) {
-      const badLogin = await invokeApp(app, {
+      const badCustomerLogin = await invokeApp(app, {
         method: "POST",
         url: "/api/v1/auth/login",
-        body: { identifier: listRes.body.data[0].email, password: fallbackPass }
+        body: { identifier: listRes.body.data[0].email, password: fallbackPass, portal: "customer" }
       });
-      expect(badLogin.status).toBe(401);
+      expect(badCustomerLogin.status).toBe(401);
+      expect(badCustomerLogin.body.error.message).toBe("Invalid email, mobile number, or password");
+      expect(badCustomerLogin.body.error.message).not.toContain("Partner ID");
     }
+
+    const badPartnerLogin = await invokeApp(app, {
+      method: "POST",
+      url: "/api/v1/auth/login",
+      body: { identifier: listRes.body.data[0].email, password: "wrong", portal: "partner" }
+    });
+    expect(badPartnerLogin.status).toBe(401);
+    expect(badPartnerLogin.body.error.message).toBe("Invalid Partner ID, email, or password");
   });
 
   it("Item 2: requires valid OTP or currentPassword to reset password and never exposes OTP in response", async () => {

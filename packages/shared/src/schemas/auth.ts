@@ -18,20 +18,21 @@ export const registerSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  identifier: z.string().trim().min(2, "Enter email, Seller ID, or mobile number").optional(),
+  identifier: z.string().trim().min(2, "Enter your email or mobile number").optional(),
   email: z.string().trim().optional(),
-  password: z.string().min(1, "Password is required")
+  password: z.string().min(1, "Password is required"),
+  portal: z.enum(["customer", "partner"]).optional()
 });
 
 export const forgotPasswordSchema = z.object({
-  identifier: z.string().trim().min(2, "Enter email, Partner ID, or mobile number")
+  identifier: z.string().trim().min(2, "Enter your registered email or mobile number")
 });
 
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 
 export const resetPasswordSchema = z
   .object({
-    identifier: z.string().trim().min(2, "Enter email, Seller ID, or mobile number"),
+    identifier: z.string().trim().min(2, "Enter your registered email or mobile number"),
     newPassword: z.string().min(8, "Password must be at least 8 characters").max(128),
     otp: z
       .string()

@@ -9,6 +9,7 @@ export const productQuerySchema = paginationSchema.extend({
   q: z.string().trim().optional(),
   category: z.string().trim().optional(),
   brand: z.string().trim().optional(),
+  storeId: z.string().trim().optional(),
   city: z.string().trim().optional(),
   sort: z.enum(["relevance", "price_asc", "price_desc", "newest"]).default("relevance"),
   latitude: z.coerce.number().min(-90).max(90).optional(),
