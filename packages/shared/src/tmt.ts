@@ -189,6 +189,7 @@ export interface TmtBrandCatalogItem {
   accent_from: string;
   accent_to: string;
   badge_text: string;
+  brand_image_url?: string;
   suggested_image_url: string;
   rod_length_meters: number;
   billing_mode: TmtBillingMode;
@@ -567,6 +568,7 @@ type MasterBrandSeedConfig = {
   accent_from: string;
   accent_to: string;
   badge_text: string;
+  brand_image_url?: string;
   certifications: string[];
 };
 
@@ -587,6 +589,7 @@ const MASTER_BRAND_CONFIGS: readonly MasterBrandSeedConfig[] = [
     accent_from: "#0f4c81",
     accent_to: "#1e3a8a",
     badge_text: "GreenPro Certified",
+    brand_image_url: "/images/tmt/tata-tiscon.webp",
     certifications: ["IS 1786:2008", "GreenPro", "Super Ductile SD"]
   },
   {
@@ -605,6 +608,7 @@ const MASTER_BRAND_CONFIGS: readonly MasterBrandSeedConfig[] = [
     accent_from: "#1d4ed8",
     accent_to: "#0f172a",
     badge_text: "Pure Virgin Steel",
+    brand_image_url: "/images/tmt/jsw-neosteel.webp",
     certifications: ["IS 1786", "HYQST", "BIS Certified"]
   },
   {
@@ -623,6 +627,7 @@ const MASTER_BRAND_CONFIGS: readonly MasterBrandSeedConfig[] = [
     accent_from: "#991b1b",
     accent_to: "#1f2937",
     badge_text: "High Elongation",
+    brand_image_url: "/images/tmt/jindal-panther.webp",
     certifications: ["IS 1786", "HYQST", "NABL Lab Tested"]
   },
   {
@@ -641,6 +646,7 @@ const MASTER_BRAND_CONFIGS: readonly MasterBrandSeedConfig[] = [
     accent_from: "#0369a1",
     accent_to: "#0f172a",
     badge_text: "PSU Navratna",
+    brand_image_url: "/images/tmt/sail-seqr.webp",
     certifications: ["IS 1786", "EQR Grade", "Govt Approved"]
   },
   {
@@ -659,6 +665,7 @@ const MASTER_BRAND_CONFIGS: readonly MasterBrandSeedConfig[] = [
     accent_from: "#b45309",
     accent_to: "#1e293b",
     badge_text: "RINL Virgin Steel",
+    brand_image_url: "/images/tmt/vizag-steel.webp",
     certifications: ["IS 1786", "RINL Certified", "Govt Infra Choice"]
   },
   {
@@ -857,7 +864,8 @@ export const TMT_MASTER_BRANDS: readonly TmtBrandCatalogItem[] = MASTER_BRAND_CO
 
     return {
       ...cfg,
-      suggested_image_url: "/images/pngimages/steel-iron-bars.webp",
+      brand_image_url: cfg.brand_image_url,
+      suggested_image_url: cfg.brand_image_url ?? "/images/pngimages/steel-iron-bars.webp",
       rod_length_meters: STANDARD_TMT_LENGTH_METERS,
       billing_mode: billingMode,
       variants,
