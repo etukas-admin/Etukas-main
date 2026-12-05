@@ -18,6 +18,7 @@
 import { useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
+  AlertTriangle,
   ShoppingBag,
   ShoppingCart,
   Trash2,
@@ -261,7 +262,20 @@ export function CartPage() {
     bricksCart.summary.totalLines +
     cementCart.summary.totalBags;
 
+  const unlinkedBatches = useMemo(() => {
+    const list: string[] = [];
+    for (const b of bricksCart.batches) {
+      if (!b.storeProductId) list.push(b.itemName);
+    }
+    for (const b of cementCart.batches) {
+      if (!b.storeProductId) list.push(b.brandName);
+    }
+    return list;
+  }, [bricksCart.batches, cementCart.batches]);
+  const hasUnlinkedBatch = unlinkedBatches.length > 0;
+
   const handleCheckout = () => {
+    if (hasUnlinkedBatch) return;
     const tmtCheckoutItems = tmtCart.batches.flatMap((batch) =>
       batch.lines.map((line) => ({
         id: `${batch.id}__${line.label}`,
@@ -293,29 +307,47 @@ export function CartPage() {
         storeProductId: batch.storeProductId,
         variantId: line.variantId,
         variantLabel: line.label,
+        includeUnloading: batch.unloading.mode === "extra",
         productName: `${batch.itemName} — ${line.label}`,
-        unit: "piece",
+        unit:
+          batch.subCategory === "aac-blocks" || batch.subCategory === "concrete-blocks"
+            ? "block"
+            : "brick",
         quantity: line.pieces,
         priceMinor: Math.round(line.pricePerPieceInr * discountRatio * 100),
         originalPriceMinor: Math.round(line.pricePerPieceInr * 100),
         imageUrl: batch.imageUrl,
         category: "Bricks and blocks",
         storeId: batch.storeId,
-        storeName: batch.storeName
+        storeName: batch.storeName,
+        _batchPricing: {
+          kind: "bricks" as const,
+          subCategory: batch.subCategory,
+          basePiecePriceInr: line.pricePerPieceInr,
+          blocksPerCbm: line.blocksPerCbm,
+          moq: batch.moq,
+          moqUnit: batch.moqUnit,
+          bulkSlabs: batch.bulkSlabs,
+          unloading: batch.unloading
+        }
       }));
-      const addonItems = batch.addons.map((addon) => ({
-        id: `${batch.id}__addon__${addon.id}`,
-        storeProductId: undefined,
-        productName: addon.name,
-        unit: addon.unit,
-        quantity: addon.quantity,
-        priceMinor: Math.round(addon.unitPriceInr * 100),
-        originalPriceMinor: Math.round(addon.unitPriceInr * 100),
-        imageUrl: batch.imageUrl,
-        category: "Masonry Add-On",
-        storeId: batch.storeId,
-        storeName: batch.storeName
-      }));
+      const addonItems = batch.addons
+        .filter((addon) => Boolean(addon.storeProductId))
+        .map((addon) => ({
+          id: `${batch.id}__addon__${addon.id}`,
+          storeProductId: addon.storeProductId,
+          variantId: addon.variantId,
+          variantLabel: addon.variantLabel,
+          productName: addon.name,
+          unit: addon.unit,
+          quantity: addon.quantity,
+          priceMinor: Math.round(addon.unitPriceInr * 100),
+          originalPriceMinor: Math.round(addon.unitPriceInr * 100),
+          imageUrl: batch.imageUrl,
+          category: "Masonry Add-On",
+          storeId: addon.storeId || batch.storeId,
+          storeName: addon.storeName || batch.storeName
+        }));
       return [...lineItems, ...addonItems];
     });
 
@@ -333,6 +365,9 @@ export function CartPage() {
           variantLabel: `${line.grade} (${line.packaging.toUpperCase()})`,
           brandSlug: batch.brandSlug,
           grade: line.grade,
+          packaging: line.packaging,
+          unloadingFloor: batch.unloadingFloor,
+          upperFloorNumber: batch.upperFloorNumber,
           productName: `${batch.brandName} ${line.name} [${line.packaging === "laminated" ? "Laminated" : "HDPE"}]`,
           unit: "Bag (50kg)",
           quantity: line.bags,
@@ -345,7 +380,18 @@ export function CartPage() {
           imageUrl: batch.imageUrl,
           category: "Cement",
           storeId: batch.storeId,
-          storeName: batch.storeName
+          storeName: batch.storeName,
+          _batchPricing: {
+            kind: "cement" as const,
+            basePricePerBagInr: line.basePricePerBagInr,
+            laminatedExtraPerBagInr: line.laminatedExtraPerBagInr,
+            packaging: line.packaging,
+            moqBags: batch.moqBags,
+            bulkSlabs: batch.bulkSlabs,
+            unloading: batch.unloading,
+            unloadingFloor: batch.unloadingFloor,
+            upperFloorNumber: batch.upperFloorNumber
+          }
         };
       });
     });
@@ -508,6 +554,7 @@ export function CartPage() {
                   key={batch.id}
                   batch={batch}
                   onUpdateLineQuantity={cementCart.updateLineQuantity}
+                  onSetUnloading={cementCart.setBatchUnloading}
                   onRemoveBatch={cementCart.removeBatch}
                 />
               ))}
@@ -529,13 +576,23 @@ export function CartPage() {
 
             {/* ── Right: Order Summary (sticky on desktop) ── */}
             <div className="hidden lg:block">
-              <div className="sticky top-24">
+              <div className="sticky top-24 space-y-3">
+                {hasUnlinkedBatch ? (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-700" />
+                      <span>
+                        Remove reference-only items ({unlinkedBatches.join(", ")}) or select a verified local seller before checkout.
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
                 <OrderSummary
                   cart={combinedSummaryCart}
                   itemCount={combinedItemCount}
                   totalQty={combinedTotalQty}
                   onCheckout={handleCheckout}
-                  checkoutDisabled={!hasAnyItems}
+                  checkoutDisabled={!hasAnyItems || hasUnlinkedBatch}
                 />
               </div>
             </div>
@@ -549,7 +606,7 @@ export function CartPage() {
           total={combinedCartTotals.totalMinor}
           itemCount={combinedItemCount}
           onCheckout={handleCheckout}
-          disabled={false}
+          disabled={hasUnlinkedBatch}
         />
       )}
 

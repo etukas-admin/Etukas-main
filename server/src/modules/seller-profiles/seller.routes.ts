@@ -16,6 +16,7 @@ import {
   calcWeightPerMeterKg,
   CEMENT_CATEGORY_SLUG,
   isBatchDateFresh,
+  normalizeCementBulkSlabs,
   orderTrackingUpdateSchema,
   sellerBricksListingSchema,
   sellerCementListingSchema,
@@ -351,12 +352,29 @@ function formatSellerListing(listing: any) {
   const fallbackTmt = getFallbackTmtListingById(listing.id);
   const fallbackBricks = getFallbackBricksListingById(listing.id);
   const fallbackCement = getFallbackCementListingById(listing.id);
-  const mappedVariants =
-    mapDbVariantsToTmt(listing.product?.variants) ?? fallbackTmt?.variants;
+  const rawMeta = listing.product?.tmtMetadata as Record<string, any> | null | undefined;
+  const catSlug = listing.product?.category?.slug;
+  const isBricks = rawMeta?._kind === "bricks" || catSlug === BRICKS_CATEGORY_SLUG;
+  const isCement = rawMeta?._kind === "cement" || catSlug === CEMENT_CATEGORY_SLUG;
+
+  const mappedVariants = !isBricks && !isCement
+    ? mapDbVariantsToTmt(listing.product?.variants) ?? fallbackTmt?.variants
+    : undefined;
+
   const resolvedTmtMetadata =
-    (listing.product?.tmtMetadata as TmtMetadata | null | undefined) ??
-    fallbackTmt?.metadata ??
-    null;
+    isBricks || isCement
+      ? null
+      : (rawMeta as TmtMetadata | null | undefined) ?? fallbackTmt?.metadata ?? null;
+  const resolvedBricksMetadata = isBricks
+    ? ((rawMeta?._kind === "bricks" ? (rawMeta as BricksMetadata) : null) ??
+        fallbackBricks?.metadata ??
+        null)
+    : null;
+  const resolvedCementMetadata = isCement
+    ? ((rawMeta?._kind === "cement" ? (rawMeta as CementMetadata) : null) ??
+        fallbackCement?.metadata ??
+        null)
+    : null;
 
   return {
     ...listing,
@@ -364,8 +382,8 @@ function formatSellerListing(listing: any) {
     product: {
       ...listing.product,
       tmtMetadata: resolvedTmtMetadata,
-      bricksMetadata: fallbackBricks?.metadata ?? null,
-      cementMetadata: fallbackCement?.metadata ?? null,
+      bricksMetadata: resolvedBricksMetadata,
+      cementMetadata: resolvedCementMetadata,
       ...(mappedVariants ? { variants: mappedVariants } : {}),
       images: (listing.product?.images ?? []).map((img: any) => ({
         id: img.id,
@@ -645,6 +663,33 @@ function parseSellerBase64Image(imageBase64?: string) {
   return { buffer, mimeType, sizeBytes: buffer.length };
 }
 
+async function replaceListingImageIfProvided(
+  productId: string,
+  altText: string,
+  imageBase64?: string
+): Promise<string | null> {
+  const parsedImage = parseSellerBase64Image(imageBase64);
+  if (!parsedImage) return null;
+  const imageId = randomUUID();
+  const publicUrl = `/api/v1/products/${productId}/images/${imageId}`;
+  await prisma.productImage.deleteMany({ where: { productId } });
+  await prisma.productImage.create({
+    data: {
+      id: imageId,
+      productId,
+      url: publicUrl,
+      altText,
+      sortOrder: 0,
+      metadata: {
+        imageData: parsedImage.buffer.toString("base64"),
+        mimeType: parsedImage.mimeType,
+        sizeBytes: parsedImage.sizeBytes
+      }
+    }
+  });
+  return publicUrl;
+}
+
 sellerRouter.post("/tmt-products", async (req, res, next) => {
   try {
     const input = sellerTmtListingSchema.parse(req.body);
@@ -878,6 +923,7 @@ sellerRouter.patch("/tmt-products/:listingId", async (req, res, next) => {
     const totalStockBundles = activeVariants.reduce((sum, v) => sum + v.stockBundles, 0);
     const productName = `${input.brandName} ${primaryGrade} TMT Bars (${input.logistics.rodLengthMeters}m)`;
     const resolvedRadiusKm = input.deliveryRadiusKm ?? listing.store?.serviceRadiusKm ?? 25;
+    await replaceListingImageIfProvided(listing.productId, productName, input.imageBase64);
 
     const tmtMetadata: TmtMetadata = {
       brand_name: input.brandName,
@@ -1171,10 +1217,12 @@ sellerRouter.post("/bricks-products", async (req, res, next) => {
     const itemSlug = input.presetSlug || slugifyBricksPart(`${input.originOrBrand}-${input.title}`) || `bricks-${randomUUID().slice(0, 6)}`;
     const sku = `BRK-${slugifyBricksPart(input.originOrBrand).toUpperCase().replace(/-/g, "").slice(0, 6) || "YARD"}-${randomUUID().slice(0, 5).toUpperCase()}`;
     const productSlug = `${itemSlug}-${randomUUID().slice(0, 8)}`;
-    const activeVariants = input.variants.filter((v) => v.isActive);
-    const totalStock = activeVariants.reduce((sum, v) => sum + v.stockQuantity, 0);
+    const gstMultiplier = input.gstIncluded ? 1 : 1 + input.gstPercent / 100;
     const resolvedRadiusKm = input.deliveryRadiusKm ?? store.serviceRadiusKm ?? 30;
-    const unitLabel = input.pricingUnit === "cbm" ? "CBM" : input.subCategory === "concrete-blocks" ? "block" : "piece";
+    const unitLabel =
+      input.subCategory === "aac-blocks" || input.subCategory === "concrete-blocks"
+        ? "block"
+        : "brick";
 
     const mappedVariants: BricksVariant[] = input.variants.map((v) => ({
       id: `${productId}-${slugifyBricksPart(v.label) || randomUUID().slice(0, 5)}`,
@@ -1184,13 +1232,26 @@ sellerRouter.post("/bricks-products", async (req, res, next) => {
       thickness_mm: v.thicknessMm,
       blocks_per_cbm: v.blocksPerCbm,
       weight_per_piece_kg: v.weightPerPieceKg,
-      price_per_piece_inr: Math.round(v.pricePerPieceInr * 100) / 100,
-      price_per_cbm_inr: Math.round(v.pricePerCbmInr),
+      price_per_piece_inr: Math.round(v.pricePerPieceInr * gstMultiplier * 100) / 100,
+      price_per_cbm_inr: Math.round(v.pricePerCbmInr * gstMultiplier),
       common_use: v.commonUse,
       stock_quantity: v.stockQuantity,
       min_order_quantity: v.minOrderQuantity,
       is_active: v.isActive
     }));
+
+    const activeVariants = mappedVariants.filter((v) => v.is_active !== false);
+    const totalStock = activeVariants.reduce((sum, v) => sum + v.stock_quantity, 0);
+    const minActivePiecePrice =
+      activeVariants.length > 0
+        ? Math.min(...activeVariants.map((v) => v.price_per_piece_inr))
+        : input.pricingUnit === "cbm"
+        ? (input.baseRateInr * gstMultiplier) / Math.max(1, mappedVariants[0]?.blocks_per_cbm || 55)
+        : input.baseRateInr * gstMultiplier;
+    const storeMinOrderQty =
+      input.moqUnit === "CBM"
+        ? Math.max(1, Math.round(input.moq * (activeVariants[0]?.blocks_per_cbm || 55)))
+        : Math.max(1, Math.round(input.moq));
 
     const bricksMetadata: BricksMetadata = {
       sub_category: input.subCategory,
@@ -1201,7 +1262,7 @@ sellerRouter.post("/bricks-products", async (req, res, next) => {
       compressive_strength_mpa: input.compressiveStrengthMpa,
       pricing_unit: input.pricingUnit,
       gst_percent: input.gstPercent,
-      gst_included: input.gstIncluded,
+      gst_included: true,
       moq: input.moq,
       moq_unit: input.moqUnit,
       unloading: {
@@ -1253,7 +1314,7 @@ sellerRouter.post("/bricks-products", async (req, res, next) => {
           }
         : {};
 
-    const priceMinor = Math.round(input.baseRateInr * 100);
+    const priceMinor = Math.max(1, Math.round(minActivePiecePrice * 100));
     const descriptionText =
       input.description ||
       `${input.title} (${input.originOrBrand}) • ${input.isCode} • ${input.compressiveStrengthMpa} • MOQ ${input.moq} ${input.moqUnit}`;
@@ -1266,7 +1327,7 @@ sellerRouter.post("/bricks-products", async (req, res, next) => {
           priceMinor,
           discountMinor: 0,
           stockQuantity: totalStock,
-          minOrderQuantity: Math.max(1, Math.round(input.moq)),
+          minOrderQuantity: storeMinOrderQty,
           deliveryRadiusKm: resolvedRadiusKm,
           isActive: approved,
           store: { connect: { id: store.id } },
@@ -1279,6 +1340,7 @@ sellerRouter.post("/bricks-products", async (req, res, next) => {
               brand: input.originOrBrand,
               description: descriptionText,
               unit: unitLabel,
+              tmtMetadata: { _kind: "bricks", ...bricksMetadata } as any,
               ...imageCreateBlock
             }
           }
@@ -1295,7 +1357,7 @@ sellerRouter.post("/bricks-products", async (req, res, next) => {
           priceMinor,
           discountMinor: 0,
           stockQuantity: totalStock,
-          minOrderQuantity: Math.max(1, Math.round(input.moq)),
+          minOrderQuantity: storeMinOrderQty,
           isActive: approved,
           store: { connect: { id: store.id } },
           product: {
@@ -1357,15 +1419,19 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
     if (!listing) throw new HttpError(404, "LISTING_NOT_FOUND", "Listing not found");
 
     const existingBricks = getFallbackBricksListingById(listing.id);
-    const activeVariants = input.variants.filter((v) => v.isActive);
-    const totalStock = activeVariants.reduce((sum, v) => sum + v.stockQuantity, 0);
+    const gstMultiplier = input.gstIncluded ? 1 : 1 + input.gstPercent / 100;
     const resolvedRadiusKm = input.deliveryRadiusKm ?? listing.store?.serviceRadiusKm ?? 30;
     const itemSlug =
       input.presetSlug ||
-      existingBricks?.metadata.item_slug ||
+      (existingBricks?.metadata.origin_or_brand === input.originOrBrand
+        ? existingBricks?.metadata.item_slug
+        : undefined) ||
       slugifyBricksPart(`${input.originOrBrand}-${input.title}`) ||
       `bricks-${listing.id.slice(0, 6)}`;
-    const unitLabel = input.pricingUnit === "cbm" ? "CBM" : input.subCategory === "concrete-blocks" ? "block" : "piece";
+    const unitLabel =
+      input.subCategory === "aac-blocks" || input.subCategory === "concrete-blocks"
+        ? "block"
+        : "brick";
 
     const mappedVariants: BricksVariant[] = input.variants.map((v) => ({
       id: `${listing.productId}-${slugifyBricksPart(v.label) || randomUUID().slice(0, 5)}`,
@@ -1375,13 +1441,26 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
       thickness_mm: v.thicknessMm,
       blocks_per_cbm: v.blocksPerCbm,
       weight_per_piece_kg: v.weightPerPieceKg,
-      price_per_piece_inr: Math.round(v.pricePerPieceInr * 100) / 100,
-      price_per_cbm_inr: Math.round(v.pricePerCbmInr),
+      price_per_piece_inr: Math.round(v.pricePerPieceInr * gstMultiplier * 100) / 100,
+      price_per_cbm_inr: Math.round(v.pricePerCbmInr * gstMultiplier),
       common_use: v.commonUse,
       stock_quantity: v.stockQuantity,
       min_order_quantity: v.minOrderQuantity,
       is_active: v.isActive
     }));
+
+    const activeVariants = mappedVariants.filter((v) => v.is_active !== false);
+    const totalStock = activeVariants.reduce((sum, v) => sum + v.stock_quantity, 0);
+    const minActivePiecePrice =
+      activeVariants.length > 0
+        ? Math.min(...activeVariants.map((v) => v.price_per_piece_inr))
+        : input.pricingUnit === "cbm"
+        ? (input.baseRateInr * gstMultiplier) / Math.max(1, mappedVariants[0]?.blocks_per_cbm || 55)
+        : input.baseRateInr * gstMultiplier;
+    const storeMinOrderQty =
+      input.moqUnit === "CBM"
+        ? Math.max(1, Math.round(input.moq * (activeVariants[0]?.blocks_per_cbm || 55)))
+        : Math.max(1, Math.round(input.moq));
 
     const bricksMetadata: BricksMetadata = {
       sub_category: input.subCategory,
@@ -1392,7 +1471,7 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
       compressive_strength_mpa: input.compressiveStrengthMpa,
       pricing_unit: input.pricingUnit,
       gst_percent: input.gstPercent,
-      gst_included: input.gstIncluded,
+      gst_included: true,
       moq: input.moq,
       moq_unit: input.moqUnit,
       unloading: {
@@ -1415,21 +1494,41 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
       updated_at: new Date().toISOString()
     };
 
+    const uploadedImageUrl = await replaceListingImageIfProvided(
+      listing.productId,
+      input.title,
+      input.imageBase64
+    );
+
     const descriptionText =
       input.description ||
       `${input.title} (${input.originOrBrand}) • ${input.isCode} • ${input.compressiveStrengthMpa} • MOQ ${input.moq} ${input.moqUnit}`;
 
-    await prisma.product.update({
-      where: { id: listing.productId },
-      data: {
-        name: input.title,
-        brand: input.originOrBrand,
-        unit: unitLabel,
-        description: descriptionText
-      }
-    });
+    try {
+      await prisma.product.update({
+        where: { id: listing.productId },
+        data: {
+          name: input.title,
+          brand: input.originOrBrand,
+          unit: unitLabel,
+          description: descriptionText,
+          tmtMetadata: { _kind: "bricks", ...bricksMetadata } as any
+        }
+      });
+    } catch (err) {
+      if (!isMissingTmtSchemaError(err)) throw err;
+      await prisma.product.update({
+        where: { id: listing.productId },
+        data: {
+          name: input.title,
+          brand: input.originOrBrand,
+          unit: unitLabel,
+          description: descriptionText
+        }
+      });
+    }
 
-    const priceMinor = Math.round(input.baseRateInr * 100);
+    const priceMinor = Math.max(1, Math.round(minActivePiecePrice * 100));
     let updated: any;
     try {
       updated = await prisma.storeProduct.update({
@@ -1437,7 +1536,7 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
         data: {
           priceMinor,
           stockQuantity: totalStock,
-          minOrderQuantity: Math.max(1, Math.round(input.moq)),
+          minOrderQuantity: storeMinOrderQty,
           deliveryRadiusKm: resolvedRadiusKm
         },
         include: SELLER_LISTING_INCLUDE
@@ -1451,11 +1550,18 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
         data: {
           priceMinor,
           stockQuantity: totalStock,
-          minOrderQuantity: Math.max(1, Math.round(input.moq))
+          minOrderQuantity: storeMinOrderQty
         },
         select: SELLER_LISTING_LEGACY_SELECT
       });
     }
+
+    const finalImageUrl =
+      uploadedImageUrl ??
+      updated.product?.images?.[0]?.url ??
+      listing.product?.images?.[0]?.url ??
+      existingBricks?.imageUrl ??
+      null;
 
     saveFallbackBricksListing({
       listingId: listing.id,
@@ -1471,8 +1577,8 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
       deliveryRadiusKm: resolvedRadiusKm,
       isActive: updated.isActive,
       title: input.title,
-      presetSlug: input.presetSlug ?? existingBricks?.presetSlug,
-      imageUrl: listing.product?.images?.[0]?.url ?? existingBricks?.imageUrl ?? null,
+      presetSlug: input.presetSlug,
+      imageUrl: finalImageUrl,
       metadata: bricksMetadata,
       variants: mappedVariants,
       updatedAt: new Date().toISOString()
@@ -1525,8 +1631,7 @@ sellerRouter.post("/cement-products", async (req, res, next) => {
     const sku = `CEM-${input.brandSlug.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "YARD"}-${randomUUID().slice(0, 5).toUpperCase()}`;
     const productName = `${input.brandName} (50 kg Bags)`;
     const productSlug = `${input.brandSlug}-cement-${randomUUID().slice(0, 8)}`;
-    const activeVariants = input.variants.filter((v) => v.isActive);
-    const totalStockBags = activeVariants.reduce((sum, v) => sum + v.stockBags, 0);
+    const gstMultiplier = input.gstIncluded ? 1 : 1 + input.gstPercent / 100;
     const resolvedRadiusKm = input.deliveryRadiusKm ?? store.serviceRadiusKm ?? 30;
     const isFresh = isBatchDateFresh(input.batchDate);
 
@@ -1537,7 +1642,7 @@ sellerRouter.post("/cement-products", async (req, res, next) => {
       is_code: v.isCode,
       best_for: v.bestFor,
       stage_tags: v.stageTags,
-      base_price_per_bag_inr: Math.round(v.basePricePerBagInr),
+      base_price_per_bag_inr: Math.round(v.basePricePerBagInr * gstMultiplier),
       laminated_extra_per_bag_inr: Math.round(v.laminatedExtraPerBagInr),
       packaging_support: v.packagingSupport,
       default_packaging: v.defaultPackaging,
@@ -1546,12 +1651,24 @@ sellerRouter.post("/cement-products", async (req, res, next) => {
       is_active: v.isActive
     }));
 
+    const activeVariants = mappedVariants.filter((v) => v.is_active !== false);
+    const totalStockBags = activeVariants.reduce((sum, v) => sum + v.stock_bags, 0);
+    const normalizedSlabs = normalizeCementBulkSlabs(
+      input.bulkSlabs.map((s) => ({
+        min_bags: s.minBags,
+        max_bags: s.maxBags ?? null,
+        discount_per_bag_inr: Math.round(s.discountPerBagInr),
+        label: s.label
+      }))
+    );
+    const resolvedBaseBagPrice = Math.round(input.baseBagPriceInr * gstMultiplier);
+
     const cementMetadata: CementMetadata = {
       brand_slug: input.brandSlug,
       brand_name: input.brandName,
       tier: input.tier,
-      base_bag_price_inr: Math.round(input.baseBagPriceInr),
-      gst_included: input.gstIncluded,
+      base_bag_price_inr: resolvedBaseBagPrice,
+      gst_included: true,
       gst_percent: input.gstPercent,
       moq_bags: input.moqBags,
       batch_date: input.batchDate,
@@ -1562,12 +1679,7 @@ sellerRouter.post("/cement-products", async (req, res, next) => {
           input.unloadingMode === "extra" ? Math.round(input.unloadingChargePerBagInr) : 0,
         upper_floor_extra_per_bag_inr: Math.round(input.upperFloorExtraPerBagInr)
       },
-      bulk_slabs: input.bulkSlabs.map((s) => ({
-        min_bags: s.minBags,
-        max_bags: s.maxBags ?? null,
-        discount_per_bag_inr: Math.round(s.discountPerBagInr),
-        label: s.label
-      })),
+      bulk_slabs: normalizedSlabs,
       variants: mappedVariants,
       updated_at: new Date().toISOString()
     };
@@ -1601,7 +1713,11 @@ sellerRouter.post("/cement-products", async (req, res, next) => {
           }
         : {};
 
-    const priceMinor = Math.round(input.baseBagPriceInr * 100);
+    const minActiveBagPrice =
+      activeVariants.length > 0
+        ? Math.min(...activeVariants.map((v) => v.base_price_per_bag_inr))
+        : resolvedBaseBagPrice;
+    const priceMinor = Math.max(1, Math.round(minActiveBagPrice * 100));
     const descriptionText =
       input.description ||
       `${input.brandName} 50 kg bags (${activeVariants.map((v) => v.grade).join(", ")}) • Batch: ${input.batchDate} • MOQ ${input.moqBags} bags`;
@@ -1627,6 +1743,7 @@ sellerRouter.post("/cement-products", async (req, res, next) => {
               brand: input.brandName,
               description: descriptionText,
               unit: "Bag (50kg)",
+              tmtMetadata: { _kind: "cement", ...cementMetadata } as any,
               ...imageCreateBlock
             }
           }
@@ -1703,8 +1820,7 @@ sellerRouter.patch("/cement-products/:listingId", async (req, res, next) => {
     if (!listing) throw new HttpError(404, "LISTING_NOT_FOUND", "Listing not found");
 
     const existingCement = getFallbackCementListingById(listing.id);
-    const activeVariants = input.variants.filter((v) => v.isActive);
-    const totalStockBags = activeVariants.reduce((sum, v) => sum + v.stockBags, 0);
+    const gstMultiplier = input.gstIncluded ? 1 : 1 + input.gstPercent / 100;
     const resolvedRadiusKm = input.deliveryRadiusKm ?? listing.store?.serviceRadiusKm ?? 30;
     const productName = `${input.brandName} (50 kg Bags)`;
     const isFresh = isBatchDateFresh(input.batchDate);
@@ -1716,7 +1832,7 @@ sellerRouter.patch("/cement-products/:listingId", async (req, res, next) => {
       is_code: v.isCode,
       best_for: v.bestFor,
       stage_tags: v.stageTags,
-      base_price_per_bag_inr: Math.round(v.basePricePerBagInr),
+      base_price_per_bag_inr: Math.round(v.basePricePerBagInr * gstMultiplier),
       laminated_extra_per_bag_inr: Math.round(v.laminatedExtraPerBagInr),
       packaging_support: v.packagingSupport,
       default_packaging: v.defaultPackaging,
@@ -1725,12 +1841,24 @@ sellerRouter.patch("/cement-products/:listingId", async (req, res, next) => {
       is_active: v.isActive
     }));
 
+    const activeVariants = mappedVariants.filter((v) => v.is_active !== false);
+    const totalStockBags = activeVariants.reduce((sum, v) => sum + v.stock_bags, 0);
+    const normalizedSlabs = normalizeCementBulkSlabs(
+      input.bulkSlabs.map((s) => ({
+        min_bags: s.minBags,
+        max_bags: s.maxBags ?? null,
+        discount_per_bag_inr: Math.round(s.discountPerBagInr),
+        label: s.label
+      }))
+    );
+    const resolvedBaseBagPrice = Math.round(input.baseBagPriceInr * gstMultiplier);
+
     const cementMetadata: CementMetadata = {
       brand_slug: input.brandSlug,
       brand_name: input.brandName,
       tier: input.tier,
-      base_bag_price_inr: Math.round(input.baseBagPriceInr),
-      gst_included: input.gstIncluded,
+      base_bag_price_inr: resolvedBaseBagPrice,
+      gst_included: true,
       gst_percent: input.gstPercent,
       moq_bags: input.moqBags,
       batch_date: input.batchDate,
@@ -1741,31 +1869,50 @@ sellerRouter.patch("/cement-products/:listingId", async (req, res, next) => {
           input.unloadingMode === "extra" ? Math.round(input.unloadingChargePerBagInr) : 0,
         upper_floor_extra_per_bag_inr: Math.round(input.upperFloorExtraPerBagInr)
       },
-      bulk_slabs: input.bulkSlabs.map((s) => ({
-        min_bags: s.minBags,
-        max_bags: s.maxBags ?? null,
-        discount_per_bag_inr: Math.round(s.discountPerBagInr),
-        label: s.label
-      })),
+      bulk_slabs: normalizedSlabs,
       variants: mappedVariants,
       updated_at: new Date().toISOString()
     };
+
+    const uploadedImageUrl = await replaceListingImageIfProvided(
+      listing.productId,
+      productName,
+      input.imageBase64
+    );
 
     const descriptionText =
       input.description ||
       `${input.brandName} 50 kg bags (${activeVariants.map((v) => v.grade).join(", ")}) • Batch: ${input.batchDate} • MOQ ${input.moqBags} bags`;
 
-    await prisma.product.update({
-      where: { id: listing.productId },
-      data: {
-        name: productName,
-        brand: input.brandName,
-        unit: "Bag (50kg)",
-        description: descriptionText
-      }
-    });
+    try {
+      await prisma.product.update({
+        where: { id: listing.productId },
+        data: {
+          name: productName,
+          brand: input.brandName,
+          unit: "Bag (50kg)",
+          description: descriptionText,
+          tmtMetadata: { _kind: "cement", ...cementMetadata } as any
+        }
+      });
+    } catch (err) {
+      if (!isMissingTmtSchemaError(err)) throw err;
+      await prisma.product.update({
+        where: { id: listing.productId },
+        data: {
+          name: productName,
+          brand: input.brandName,
+          unit: "Bag (50kg)",
+          description: descriptionText
+        }
+      });
+    }
 
-    const priceMinor = Math.round(input.baseBagPriceInr * 100);
+    const minActiveBagPrice =
+      activeVariants.length > 0
+        ? Math.min(...activeVariants.map((v) => v.base_price_per_bag_inr))
+        : resolvedBaseBagPrice;
+    const priceMinor = Math.max(1, Math.round(minActiveBagPrice * 100));
     let updated: any;
     try {
       updated = await prisma.storeProduct.update({
@@ -1793,6 +1940,13 @@ sellerRouter.patch("/cement-products/:listingId", async (req, res, next) => {
       });
     }
 
+    const finalImageUrl =
+      uploadedImageUrl ??
+      updated.product?.images?.[0]?.url ??
+      listing.product?.images?.[0]?.url ??
+      existingCement?.imageUrl ??
+      null;
+
     saveFallbackCementListing({
       listingId: listing.id,
       productId: listing.productId,
@@ -1806,7 +1960,7 @@ sellerRouter.patch("/cement-products/:listingId", async (req, res, next) => {
       storeRadiusKm: listing.store.serviceRadiusKm ?? 25,
       deliveryRadiusKm: resolvedRadiusKm,
       isActive: updated.isActive,
-      imageUrl: listing.product?.images?.[0]?.url ?? existingCement?.imageUrl ?? null,
+      imageUrl: finalImageUrl,
       metadata: cementMetadata,
       variants: mappedVariants,
       updatedAt: new Date().toISOString()

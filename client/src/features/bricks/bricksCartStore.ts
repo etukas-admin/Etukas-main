@@ -39,6 +39,20 @@ export interface BricksCartAddonItem {
   unitPriceInr: number;
   quantity: number;
   categoryLink: string;
+  storeProductId?: string;
+  variantId?: string;
+  variantLabel?: string;
+  storeId?: string;
+  storeName?: string;
+}
+
+export interface BricksResolvedAddonInput extends BricksCrossSellItem {
+  quantity: number;
+  storeProductId?: string;
+  variantId?: string;
+  variantLabel?: string;
+  storeId?: string;
+  storeName?: string;
 }
 
 export interface BricksCartBatch {
@@ -99,7 +113,7 @@ export function computeBricksBatchTotals(batch: BricksCartBatch) {
   const totalPieces = batch.lines.reduce((sum, l) => sum + l.pieces, 0);
   const totalCbm = Number(
     batch.lines
-      .reduce((sum, l) => sum + piecesToCbm(l.pieces, l.blocksPerCbm), 0)
+      .reduce((sum, l) => sum + l.pieces / Math.max(1, l.blocksPerCbm), 0)
       .toFixed(2)
   );
   const totalBrass = cbmToBrass(totalCbm);
@@ -161,7 +175,7 @@ export function upsertBricksCartBatch(params: {
   uomPreference: BricksOrderUom;
   piecesByVariantLabel: Record<string, number>;
   variants: BricksVariant[];
-  addons?: Array<BricksCrossSellItem & { quantity: number }>;
+  addons?: BricksResolvedAddonInput[];
 }): BricksCartBatch | null {
   const { item, uomPreference, piecesByVariantLabel, variants, addons = [] } = params;
   const selectedLines: BricksCartLineItem[] = [];
@@ -198,7 +212,12 @@ export function upsertBricksCartBatch(params: {
       unit: a.unit,
       unitPriceInr: a.unitPriceInr,
       quantity: Math.round(a.quantity),
-      categoryLink: a.categoryLink
+      categoryLink: a.categoryLink,
+      storeProductId: a.storeProductId,
+      variantId: a.variantId,
+      variantLabel: a.variantLabel,
+      storeId: a.storeId,
+      storeName: a.storeName
     }));
 
   const nextBatch: BricksCartBatch = {

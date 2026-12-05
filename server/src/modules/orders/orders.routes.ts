@@ -4,10 +4,17 @@ import { fileURLToPath } from "node:url";
 import crypto, { randomUUID } from "node:crypto";
 import { Router } from "express";
 import {
+  calculateCementUnloadingInr,
+  calculateUnloadingChargeInr,
   cancelOrderSchema,
   checkoutSchema,
+  getApplicableBulkSlab,
+  getApplicableCementBulkSlab,
   orderTrackingUpdateSchema,
   orderReviewSchema,
+  type BricksVariant,
+  type CementPackaging,
+  type CementVariant,
   type CheckoutInput,
   type OrderTrackingUpdateInput,
   type TruckLocationPayload
@@ -24,6 +31,18 @@ import { prisma } from "../../config/prisma.js";
 import { requireAuth, requireRole, type AuthUser } from "../../middleware/auth.js";
 import { isMissingColumnError } from "../../utils/geo.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
+import {
+  decrementBricksMetadataStock,
+  getFallbackBricksListingById,
+  resolveBricksListingMetadata,
+  saveFallbackBricksListing
+} from "../bricks/bricks.store.js";
+import {
+  decrementCementMetadataStock,
+  getFallbackCementListingById,
+  resolveCementListingMetadata,
+  saveFallbackCementListing
+} from "../cement/cement.store.js";
 import { deactivateOrderTripSessions } from "../tracking/tracking.service.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -97,6 +116,7 @@ export interface OrderRecord {
   taxMinor: number;
   discountMinor: number;
   deliveryChargeMinor: number;
+  unloadingChargeMinor?: number;
   protectFeeMinor: number;
   totalMinor: number;
   currency: string;
@@ -382,6 +402,7 @@ export function buildTrackingMetadata(order: OrderRecord) {
     deliveryAddress: order.deliveryAddress,
     paymentMethod: order.paymentMethod,
     paymentStatus: order.paymentStatus,
+    unloadingChargeMinor: order.unloadingChargeMinor ?? 0,
     protectFeeMinor: order.protectFeeMinor,
     vehicleNumber: order.vehicleNumber,
     driverName: order.driverName,
@@ -536,6 +557,7 @@ export function mapDbOrderToRecord(dbOrder: any): OrderRecord {
     taxMinor: dbOrder.taxMinor,
     discountMinor: dbOrder.discountMinor,
     deliveryChargeMinor: dbOrder.deliveryChargeMinor,
+    unloadingChargeMinor: meta.unloadingChargeMinor ?? 0,
     protectFeeMinor: meta.protectFeeMinor ?? 4900,
     totalMinor: dbOrder.totalMinor,
     currency: dbOrder.currency || "INR",
@@ -947,6 +969,10 @@ ordersRouter.post("/", async (req, res, next) => {
       quantity: number;
       variantId?: string;
       variantLabel?: string;
+      packaging?: CementPackaging;
+      includeUnloading?: boolean;
+      unloadingFloor?: "ground" | "upper";
+      upperFloorNumber?: number;
       requestedName?: string;
       imageUrl?: string;
     };
@@ -966,6 +992,10 @@ ordersRouter.post("/", async (req, res, next) => {
           quantity: item.quantity,
           variantId: item.variantId?.trim() || undefined,
           variantLabel: item.variantLabel?.trim() || undefined,
+          packaging: item.packaging,
+          includeUnloading: item.includeUnloading,
+          unloadingFloor: item.unloadingFloor,
+          upperFloorNumber: item.upperFloorNumber,
           requestedName: item.productName,
           imageUrl: item.imageUrl
         });
@@ -1015,9 +1045,334 @@ ordersRouter.post("/", async (req, res, next) => {
 
     const spById = new Map(spList.map((sp) => [sp.id, sp]));
 
-    // Track aggregated stock demands per StoreProduct and per ProductVariant
+    // Track aggregated stock demands per StoreProduct and per ProductVariant / metadata variant
     const requiredStockBySpId = new Map<string, number>();
     const requiredStockByVariantId = new Map<string, { qty: number; label: string; available: number }>();
+    const bricksStockUpdates = new Map<
+      string,
+      { productId: string; meta: ReturnType<typeof resolveBricksListingMetadata> & object; variantQtys: Map<string, number> }
+    >();
+    const cementStockUpdates = new Map<
+      string,
+      { productId: string; meta: ReturnType<typeof resolveCementListingMetadata> & object; variantQtys: Map<string, number> }
+    >();
+    const unloadingMinorByStoreId = new Map<string, number>();
+
+    // Pre-pass: group multi-variant Bricks & Cement lines per StoreProduct so listing-level MOQ, bulk slabs, and unloading match cart totals
+    type ResolvedSpecialLine =
+      | {
+          kind: "bricks";
+          variant: BricksVariant;
+          unitPriceMinor: number;
+          effectiveUnit: string;
+          effectiveProductName: string;
+        }
+      | {
+          kind: "cement";
+          variant: CementVariant;
+          packaging: CementPackaging;
+          unitPriceMinor: number;
+          effectiveUnit: string;
+          effectiveProductName: string;
+        };
+    const resolvedSpecialByLineIdx = new Map<number, ResolvedSpecialLine>();
+
+    const linesBySpId = new Map<string, Array<{ idx: number; line: RequestedLine }>>();
+    for (let idx = 0; idx < requestedLines.length; idx++) {
+      const line = requestedLines[idx];
+      const sp = spById.get(line.storeProductId);
+      if (!sp) {
+        throw new HttpError(
+          404,
+          "LISTING_NOT_AVAILABLE",
+          `Product listing "${line.requestedName || line.storeProductId}" was not found.`
+        );
+      }
+      if (!sp.isActive || !sp.store?.isActive) {
+        throw new HttpError(
+          400,
+          "LISTING_NOT_AVAILABLE",
+          `Product "${sp.product.name}" is currently inactive or unavailable.`
+        );
+      }
+      const list = linesBySpId.get(sp.id) ?? [];
+      list.push({ idx, line });
+      linesBySpId.set(sp.id, list);
+    }
+
+    for (const [spId, entries] of linesBySpId.entries()) {
+      const sp = spById.get(spId)!;
+      const bricksMeta = resolveBricksListingMetadata(sp);
+      const cementMeta = !bricksMeta ? resolveCementListingMetadata(sp) : null;
+
+      if (bricksMeta) {
+        const allVariants = bricksMeta.variants ?? [];
+        const variantQtys = new Map<string, number>();
+        const matchedEntries: Array<{ idx: number; line: RequestedLine; variant: BricksVariant }> = [];
+        let totalPieces = 0;
+        let rawCbm = 0;
+        let includeUnloading = false;
+
+        for (const { idx, line } of entries) {
+          let matched: BricksVariant | undefined;
+          if (line.variantId) {
+            matched = allVariants.find((v) => v.id === line.variantId);
+          }
+          if (!matched && line.variantLabel) {
+            const target = line.variantLabel.toLowerCase();
+            matched = allVariants.find(
+              (v) => v.label.toLowerCase() === target || v.short_label.toLowerCase() === target
+            );
+          }
+          if (!matched && line.requestedName) {
+            const lowerName = line.requestedName.toLowerCase();
+            const sorted = [...allVariants].sort((a, b) => b.label.length - a.label.length);
+            matched = sorted.find(
+              (v) =>
+                lowerName.includes(v.label.toLowerCase()) ||
+                lowerName.includes(v.short_label.toLowerCase())
+            );
+          }
+          if (!matched && allVariants.length === 1) {
+            matched = allVariants[0];
+          }
+          if (!matched || matched.is_active === false) {
+            throw new HttpError(
+              400,
+              "VARIANT_NOT_AVAILABLE",
+              `Selected size variant for "${sp.product.name}" is unavailable.`
+            );
+          }
+          if (matched.min_order_quantity > 1 && line.quantity < matched.min_order_quantity) {
+            throw new HttpError(
+              400,
+              "MIN_ORDER_QUANTITY",
+              `Minimum order quantity for "${sp.product.name} (${matched.label})" is ${matched.min_order_quantity}.`
+            );
+          }
+          const nextVarQty = (variantQtys.get(matched.id) ?? 0) + line.quantity;
+          if (nextVarQty > matched.stock_quantity) {
+            throw new HttpError(
+              400,
+              "INSUFFICIENT_STOCK",
+              `Insufficient stock for "${sp.product.name} (${matched.label})". Available: ${matched.stock_quantity}.`
+            );
+          }
+          variantQtys.set(matched.id, nextVarQty);
+          totalPieces += line.quantity;
+          rawCbm += line.quantity / Math.max(1, matched.blocks_per_cbm);
+          if (line.includeUnloading !== false) {
+            includeUnloading = true;
+          }
+          matchedEntries.push({ idx, line, variant: matched });
+        }
+
+        const totalCbm = Number(rawCbm.toFixed(2));
+        const totalStockNeeded = (requiredStockBySpId.get(sp.id) ?? 0) + totalPieces;
+        if (totalStockNeeded > sp.stockQuantity) {
+          throw new HttpError(
+            400,
+            "INSUFFICIENT_STOCK",
+            `Insufficient stock for "${sp.product.name}". Available: ${sp.stockQuantity}.`
+          );
+        }
+        requiredStockBySpId.set(sp.id, totalStockNeeded);
+
+        const moqRequired = bricksMeta.moq;
+        const moqMet =
+          bricksMeta.moq_unit === "CBM"
+            ? totalCbm + 0.001 >= moqRequired
+            : totalPieces >= moqRequired;
+        if (!moqMet) {
+          throw new HttpError(
+            400,
+            "MIN_ORDER_QUANTITY",
+            `Minimum order quantity for "${sp.product.name}" is ${moqRequired} ${bricksMeta.moq_unit}.`
+          );
+        }
+
+        const slab = getApplicableBulkSlab({
+          totalPieces,
+          totalCbm,
+          slabs: bricksMeta.bulk_slabs ?? []
+        });
+        const discountFactor = slab ? 1 - slab.discount_percent / 100 : 1;
+        const effectiveUnit =
+          bricksMeta.sub_category === "aac-blocks" || bricksMeta.sub_category === "concrete-blocks"
+            ? "block"
+            : "brick";
+
+        for (const entry of matchedEntries) {
+          resolvedSpecialByLineIdx.set(entry.idx, {
+            kind: "bricks",
+            variant: entry.variant,
+            unitPriceMinor: Math.max(
+              1,
+              Math.round(entry.variant.price_per_piece_inr * discountFactor * 100)
+            ),
+            effectiveUnit,
+            effectiveProductName: `${sp.product.name} — ${entry.variant.label}`
+          });
+        }
+
+        bricksStockUpdates.set(sp.id, {
+          productId: sp.productId,
+          meta: bricksMeta,
+          variantQtys
+        });
+
+        if (includeUnloading && bricksMeta.unloading?.mode === "extra") {
+          const unloadingInr = calculateUnloadingChargeInr({
+            totalPieces,
+            totalCbm,
+            subCategory: bricksMeta.sub_category,
+            unloading: bricksMeta.unloading
+          });
+          if (unloadingInr > 0) {
+            unloadingMinorByStoreId.set(
+              sp.store.id,
+              (unloadingMinorByStoreId.get(sp.store.id) ?? 0) + Math.round(unloadingInr * 100)
+            );
+          }
+        }
+      } else if (cementMeta) {
+        const allVariants = cementMeta.variants ?? [];
+        const variantQtys = new Map<string, number>();
+        const matchedEntries: Array<{
+          idx: number;
+          line: RequestedLine;
+          variant: CementVariant;
+          packaging: CementPackaging;
+        }> = [];
+        let totalBags = 0;
+        let floor: "ground" | "upper" = "ground";
+        let upperFloorNumber = 1;
+
+        for (const { idx, line } of entries) {
+          let matched: CementVariant | undefined;
+          if (line.variantId) {
+            matched = allVariants.find((v) => v.id === line.variantId);
+          }
+          if (!matched && line.variantLabel) {
+            const labelLower = line.variantLabel.toLowerCase();
+            matched = allVariants.find(
+              (v) =>
+                labelLower.includes(v.grade.toLowerCase()) ||
+                v.name.toLowerCase() === labelLower
+            );
+          }
+          if (!matched && line.requestedName) {
+            const nameLower = line.requestedName.toLowerCase();
+            matched = allVariants.find(
+              (v) =>
+                nameLower.includes(v.grade.toLowerCase()) ||
+                nameLower.includes(v.name.toLowerCase())
+            );
+          }
+          if (!matched && allVariants.length === 1) {
+            matched = allVariants[0];
+          }
+          if (!matched || matched.is_active === false) {
+            throw new HttpError(
+              400,
+              "VARIANT_NOT_AVAILABLE",
+              `Selected cement grade for "${sp.product.name}" is unavailable.`
+            );
+          }
+
+          const requestedPkg =
+            line.packaging ??
+            (line.variantLabel?.toLowerCase().includes("laminated") ||
+            line.requestedName?.toLowerCase().includes("laminated")
+              ? "laminated"
+              : line.variantLabel?.toLowerCase().includes("hdpe") ||
+                line.requestedName?.toLowerCase().includes("hdpe")
+              ? "hdpe"
+              : matched.default_packaging);
+          const packaging: CementPackaging =
+            matched.packaging_support === "laminated"
+              ? "laminated"
+              : matched.packaging_support === "hdpe"
+              ? "hdpe"
+              : requestedPkg;
+
+          const nextVarQty = (variantQtys.get(matched.id) ?? 0) + line.quantity;
+          if (nextVarQty > matched.stock_bags) {
+            throw new HttpError(
+              400,
+              "INSUFFICIENT_STOCK",
+              `Insufficient stock for "${cementMeta.brand_name} ${matched.grade}". Available: ${matched.stock_bags} bags.`
+            );
+          }
+          variantQtys.set(matched.id, nextVarQty);
+          totalBags += line.quantity;
+
+          if (line.unloadingFloor === "upper") {
+            floor = "upper";
+            upperFloorNumber = Math.max(upperFloorNumber, line.upperFloorNumber ?? 1);
+          }
+          matchedEntries.push({ idx, line, variant: matched, packaging });
+        }
+
+        const totalStockNeeded = (requiredStockBySpId.get(sp.id) ?? 0) + totalBags;
+        if (totalStockNeeded > sp.stockQuantity) {
+          throw new HttpError(
+            400,
+            "INSUFFICIENT_STOCK",
+            `Insufficient stock for "${sp.product.name}". Available: ${sp.stockQuantity} bags.`
+          );
+        }
+        requiredStockBySpId.set(sp.id, totalStockNeeded);
+
+        const moqBags = cementMeta.moq_bags ?? sp.minOrderQuantity;
+        if (totalBags < moqBags) {
+          throw new HttpError(
+            400,
+            "MIN_ORDER_QUANTITY",
+            `Minimum order quantity for "${cementMeta.brand_name || sp.product.name}" is ${moqBags} bags.`
+          );
+        }
+
+        const slab = getApplicableCementBulkSlab(totalBags, cementMeta.bulk_slabs ?? []);
+        const slabDiscountPerBag = slab?.discount_per_bag_inr ?? 0;
+
+        for (const entry of matchedEntries) {
+          const bagPriceInr = Math.max(
+            1,
+            entry.variant.base_price_per_bag_inr +
+              (entry.packaging === "laminated" ? entry.variant.laminated_extra_per_bag_inr : 0) -
+              slabDiscountPerBag
+          );
+          resolvedSpecialByLineIdx.set(entry.idx, {
+            kind: "cement",
+            variant: entry.variant,
+            packaging: entry.packaging,
+            unitPriceMinor: Math.round(bagPriceInr * 100),
+            effectiveUnit: "Bag (50kg)",
+            effectiveProductName: `${cementMeta.brand_name || sp.product.name} — ${entry.variant.name} [${entry.packaging === "laminated" ? "Laminated" : "HDPE"}]`
+          });
+        }
+
+        cementStockUpdates.set(sp.id, {
+          productId: sp.productId,
+          meta: cementMeta,
+          variantQtys
+        });
+
+        const cementUnloadingInr = calculateCementUnloadingInr({
+          totalBags,
+          floor,
+          upperFloorNumber,
+          unloading: cementMeta.unloading
+        });
+        if (cementUnloadingInr > 0) {
+          unloadingMinorByStoreId.set(
+            sp.store.id,
+            (unloadingMinorByStoreId.get(sp.store.id) ?? 0) + Math.round(cementUnloadingInr * 100)
+          );
+        }
+      }
+    }
 
     type ValidatedItem = OrderItemRecord & {
       storeId: string;
@@ -1030,109 +1385,100 @@ ordersRouter.post("/", async (req, res, next) => {
 
     for (let idx = 0; idx < requestedLines.length; idx++) {
       const line = requestedLines[idx];
-      const sp = spById.get(line.storeProductId);
+      const sp = spById.get(line.storeProductId)!;
+      const special = resolvedSpecialByLineIdx.get(idx);
 
-      if (!sp) {
-        throw new HttpError(
-          404,
-          "LISTING_NOT_AVAILABLE",
-          `Product listing "${line.requestedName || line.storeProductId}" was not found.`
-        );
-      }
-
-      if (!sp.isActive || !sp.store?.isActive) {
-        throw new HttpError(
-          400,
-          "LISTING_NOT_AVAILABLE",
-          `Product "${sp.product.name}" is currently inactive or unavailable.`
-        );
-      }
-
-      // Match TMT variant if product defines variants
       let matchedVariant: (typeof sp.product.variants)[number] | undefined;
-      if (sp.product.variants.length > 0) {
-        if (line.variantId) {
-          matchedVariant = sp.product.variants.find((v) => v.id === line.variantId);
-        }
-        if (!matchedVariant && line.variantLabel) {
-          const targetLabel = line.variantLabel.toLowerCase();
-          matchedVariant = sp.product.variants.find((v) => v.label.toLowerCase() === targetLabel);
-        }
-        if (!matchedVariant && line.requestedName) {
-          const lowerName = line.requestedName.toLowerCase();
-          // Prefer longer labels first so "8mm Lite" matches before "8mm"
-          const sortedVariants = [...sp.product.variants].sort((a, b) => b.label.length - a.label.length);
-          matchedVariant = sortedVariants.find((v) => lowerName.includes(v.label.toLowerCase()));
-        }
-        if ((line.variantId || line.variantLabel) && !matchedVariant) {
-          throw new HttpError(
-            400,
-            "VARIANT_NOT_AVAILABLE",
-            `Selected variant for "${sp.product.name}" is not available.`
-          );
-        }
-      }
-
       let unitPriceMinor: number;
       let effectiveUnit: string;
       let effectiveProductName: string;
 
-      if (matchedVariant) {
-        if (!matchedVariant.isActive) {
-          throw new HttpError(
-            400,
-            "VARIANT_NOT_AVAILABLE",
-            `Variant "${matchedVariant.label}" for "${sp.product.name}" is currently unavailable.`
-          );
-        }
-        if (line.quantity < matchedVariant.minOrderQuantity) {
-          throw new HttpError(
-            400,
-            "MIN_ORDER_QUANTITY",
-            `Minimum order quantity for "${sp.product.name} (${matchedVariant.label})" is ${matchedVariant.minOrderQuantity}.`
-          );
-        }
-        const prevVar = requiredStockByVariantId.get(matchedVariant.id)?.qty ?? 0;
-        const nextVarQty = prevVar + line.quantity;
-        if (nextVarQty > matchedVariant.stockQuantity) {
-          throw new HttpError(
-            400,
-            "INSUFFICIENT_STOCK",
-            `Insufficient stock for "${sp.product.name} (${matchedVariant.label})". Available: ${matchedVariant.stockQuantity}.`
-          );
-        }
-        requiredStockByVariantId.set(matchedVariant.id, {
-          qty: nextVarQty,
-          label: `${sp.product.name} (${matchedVariant.label})`,
-          available: matchedVariant.stockQuantity
-        });
-
-        unitPriceMinor = Math.round(matchedVariant.pricePerBundleInr * 100);
-        effectiveUnit = "bundle";
-        effectiveProductName = line.requestedName?.includes(matchedVariant.label)
-          ? line.requestedName
-          : `${sp.product.name} (${matchedVariant.label})`;
+      if (special) {
+        unitPriceMinor = special.unitPriceMinor;
+        effectiveUnit = special.effectiveUnit;
+        effectiveProductName = special.effectiveProductName;
       } else {
-        if (line.quantity < sp.minOrderQuantity) {
-          throw new HttpError(
-            400,
-            "MIN_ORDER_QUANTITY",
-            `Minimum order quantity for "${sp.product.name}" is ${sp.minOrderQuantity}.`
-          );
+        // Match TMT variant if product defines variants
+        if (sp.product.variants.length > 0) {
+          if (line.variantId) {
+            matchedVariant = sp.product.variants.find((v) => v.id === line.variantId);
+          }
+          if (!matchedVariant && line.variantLabel) {
+            const targetLabel = line.variantLabel.toLowerCase();
+            matchedVariant = sp.product.variants.find((v) => v.label.toLowerCase() === targetLabel);
+          }
+          if (!matchedVariant && line.requestedName) {
+            const lowerName = line.requestedName.toLowerCase();
+            // Prefer longer labels first so "8mm Lite" matches before "8mm"
+            const sortedVariants = [...sp.product.variants].sort((a, b) => b.label.length - a.label.length);
+            matchedVariant = sortedVariants.find((v) => lowerName.includes(v.label.toLowerCase()));
+          }
+          if ((line.variantId || line.variantLabel) && !matchedVariant) {
+            throw new HttpError(
+              400,
+              "VARIANT_NOT_AVAILABLE",
+              `Selected variant for "${sp.product.name}" is not available.`
+            );
+          }
         }
-        const nextSpQty = (requiredStockBySpId.get(sp.id) ?? 0) + line.quantity;
-        if (nextSpQty > sp.stockQuantity) {
-          throw new HttpError(
-            400,
-            "INSUFFICIENT_STOCK",
-            `Insufficient stock for "${sp.product.name}". Available: ${sp.stockQuantity}.`
-          );
-        }
-        requiredStockBySpId.set(sp.id, nextSpQty);
 
-        unitPriceMinor = sp.priceMinor;
-        effectiveUnit = sp.product.unit || "piece";
-        effectiveProductName = sp.product.name;
+        if (matchedVariant) {
+          if (!matchedVariant.isActive) {
+            throw new HttpError(
+              400,
+              "VARIANT_NOT_AVAILABLE",
+              `Variant "${matchedVariant.label}" for "${sp.product.name}" is currently unavailable.`
+            );
+          }
+          if (line.quantity < matchedVariant.minOrderQuantity) {
+            throw new HttpError(
+              400,
+              "MIN_ORDER_QUANTITY",
+              `Minimum order quantity for "${sp.product.name} (${matchedVariant.label})" is ${matchedVariant.minOrderQuantity}.`
+            );
+          }
+          const prevVar = requiredStockByVariantId.get(matchedVariant.id)?.qty ?? 0;
+          const nextVarQty = prevVar + line.quantity;
+          if (nextVarQty > matchedVariant.stockQuantity) {
+            throw new HttpError(
+              400,
+              "INSUFFICIENT_STOCK",
+              `Insufficient stock for "${sp.product.name} (${matchedVariant.label})". Available: ${matchedVariant.stockQuantity}.`
+            );
+          }
+          requiredStockByVariantId.set(matchedVariant.id, {
+            qty: nextVarQty,
+            label: `${sp.product.name} (${matchedVariant.label})`,
+            available: matchedVariant.stockQuantity
+          });
+
+          unitPriceMinor = Math.round(matchedVariant.pricePerBundleInr * 100);
+          effectiveUnit = "bundle";
+          effectiveProductName = line.requestedName?.includes(matchedVariant.label)
+            ? line.requestedName
+            : `${sp.product.name} (${matchedVariant.label})`;
+        } else {
+          if (line.quantity < sp.minOrderQuantity) {
+            throw new HttpError(
+              400,
+              "MIN_ORDER_QUANTITY",
+              `Minimum order quantity for "${sp.product.name}" is ${sp.minOrderQuantity}.`
+            );
+          }
+          const nextSpQty = (requiredStockBySpId.get(sp.id) ?? 0) + line.quantity;
+          if (nextSpQty > sp.stockQuantity) {
+            throw new HttpError(
+              400,
+              "INSUFFICIENT_STOCK",
+              `Insufficient stock for "${sp.product.name}". Available: ${sp.stockQuantity}.`
+            );
+          }
+          requiredStockBySpId.set(sp.id, nextSpQty);
+
+          unitPriceMinor = sp.priceMinor;
+          effectiveUnit = sp.product.unit || "piece";
+          effectiveProductName = sp.product.name;
+        }
       }
 
       if (unitPriceMinor <= 0) {
@@ -1142,7 +1488,7 @@ ordersRouter.post("/", async (req, res, next) => {
       validatedItems.push({
         id: `item-${Date.now()}-${idx}`,
         storeProductId: sp.id,
-        variantId: matchedVariant?.id,
+        variantId: special ? special.variant.id : matchedVariant?.id,
         productName: effectiveProductName,
         sku: sp.sku,
         unit: effectiveUnit,
@@ -1240,6 +1586,28 @@ ordersRouter.post("/", async (req, res, next) => {
           }
         }
 
+        // Decrement variant-level stock inside Bricks/Cement JSON metadata if DB supports product.update
+        if (typeof (tx as any).product?.update === "function") {
+          for (const [, upd] of bricksStockUpdates.entries()) {
+            const nextMeta = decrementBricksMetadataStock(upd.meta, upd.variantQtys);
+            try {
+              await (tx as any).product.update({
+                where: { id: upd.productId },
+                data: { tmtMetadata: { _kind: "bricks", ...nextMeta } as any }
+              });
+            } catch {}
+          }
+          for (const [, upd] of cementStockUpdates.entries()) {
+            const nextMeta = decrementCementMetadataStock(upd.meta, upd.variantQtys);
+            try {
+              await (tx as any).product.update({
+                where: { id: upd.productId },
+                data: { tmtMetadata: { _kind: "cement", ...nextMeta } as any }
+              });
+            } catch {}
+          }
+        }
+
         // 3. Create one Order + OrderItems + Payment per store
         const txOrders: OrderRecord[] = [];
 
@@ -1259,8 +1627,9 @@ ordersRouter.post("/", async (req, res, next) => {
           const taxMinor = 0;
           const discountMinor = 0;
           const deliveryChargeMinor = deliveryAllocations[i];
+          const unloadingChargeMinor = unloadingMinorByStoreId.get(groupStoreId) ?? 0;
           const protectFeeMinor = protectAllocations[i];
-          const totalMinor = subtotalMinor + deliveryChargeMinor + protectFeeMinor;
+          const totalMinor = subtotalMinor + deliveryChargeMinor + unloadingChargeMinor + protectFeeMinor;
 
           const newOrder: OrderRecord = {
             id: orderNumber,
@@ -1281,6 +1650,7 @@ ordersRouter.post("/", async (req, res, next) => {
             taxMinor,
             discountMinor,
             deliveryChargeMinor,
+            unloadingChargeMinor,
             protectFeeMinor,
             totalMinor,
             currency: "INR",
@@ -1361,6 +1731,31 @@ ordersRouter.post("/", async (req, res, next) => {
         createdOrders = await persistCheckoutTransaction(false);
       } else {
         throw err;
+      }
+    }
+
+    for (const [spId, upd] of bricksStockUpdates.entries()) {
+      const fb = getFallbackBricksListingById(spId);
+      if (fb) {
+        const nextMeta = decrementBricksMetadataStock(fb.metadata, upd.variantQtys);
+        saveFallbackBricksListing({
+          ...fb,
+          metadata: nextMeta,
+          variants: nextMeta.variants,
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    for (const [spId, upd] of cementStockUpdates.entries()) {
+      const fb = getFallbackCementListingById(spId);
+      if (fb) {
+        const nextMeta = decrementCementMetadataStock(fb.metadata, upd.variantQtys);
+        saveFallbackCementListing({
+          ...fb,
+          metadata: nextMeta,
+          variants: nextMeta.variants,
+          updatedAt: new Date().toISOString()
+        });
       }
     }
 

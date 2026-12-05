@@ -101,6 +101,91 @@ type InventoryRow = {
 
 const DELIVERY_RADIUS_PRESETS = [5, 10, 25, 50, 100] as const;
 
+function defaultUnitForCategory(catId: string): string {
+  switch (catId) {
+    case "cement":
+      return "Bag (50kg)";
+    case "iron":
+      return "Ton";
+    case "bricks":
+      return "piece";
+    case "sand":
+      return "Ton";
+    case "stones":
+      return "Brass";
+    case "tiles":
+      return "Box";
+    case "electricals":
+      return "Unit";
+    case "plumbing":
+      return "Piece";
+    default:
+      return "Unit";
+  }
+}
+
+function isListingLowStock(p: InventoryRow, fullListing?: SellerProductListing): boolean {
+  const bricksMeta = fullListing?.product?.bricksMetadata;
+  if (bricksMeta) {
+    const threshold = bricksMeta.moq_unit === "CBM" ? 200 : Math.max(bricksMeta.moq, 500);
+    return p.stock < threshold;
+  }
+  const cementMeta = fullListing?.product?.cementMetadata;
+  if (cementMeta) {
+    return p.stock < Math.max(cementMeta.moq_bags, 50);
+  }
+  if (fullListing?.product?.tmtMetadata) {
+    return p.stock < 10;
+  }
+  return p.stock < 20;
+}
+
+function formatStockDisplay(qty: number, unit: string, fullListing?: SellerProductListing): string {
+  const bricksMeta = fullListing?.product?.bricksMetadata;
+  if (bricksMeta) {
+    const label =
+      bricksMeta.sub_category === "aac-blocks" || bricksMeta.sub_category === "concrete-blocks"
+        ? qty === 1
+          ? "block"
+          : "blocks"
+        : qty === 1
+        ? "brick"
+        : "bricks";
+    return `${qty.toLocaleString("en-IN")} ${label}`;
+  }
+  if (fullListing?.product?.cementMetadata) {
+    return `${qty.toLocaleString("en-IN")} ${qty === 1 ? "Bag (50kg)" : "Bags (50kg)"}`;
+  }
+  if (fullListing?.product?.tmtMetadata) {
+    return `${qty.toLocaleString("en-IN")} ${qty === 1 ? "bundle" : "bundles"}`;
+  }
+  const lower = unit.toLowerCase();
+  const unitLabel = lower === "units" || lower.includes("(") ? unit : qty === 1 ? unit : `${unit}s`;
+  return `${qty.toLocaleString("en-IN")} ${unitLabel}`;
+}
+
+function formatMinOrderDisplay(p: InventoryRow, fullListing?: SellerProductListing): string {
+  const bricksMeta = fullListing?.product?.bricksMetadata;
+  if (bricksMeta) {
+    return `Min Order: ${bricksMeta.moq.toLocaleString("en-IN")} ${bricksMeta.moq_unit}`;
+  }
+  const cementMeta = fullListing?.product?.cementMetadata;
+  if (cementMeta) {
+    const moq = cementMeta.moq_bags ?? p.minOrderQuantity;
+    return `Min Order: ${moq.toLocaleString("en-IN")} ${moq === 1 ? "Bag (50kg)" : "Bags (50kg)"}`;
+  }
+  const tmtMeta = fullListing?.product?.tmtMetadata;
+  if (tmtMeta?.logistics?.min_order_tons) {
+    return `Min Order: ${tmtMeta.logistics.min_order_tons} Tons`;
+  }
+  const lower = p.unit.toLowerCase();
+  const suffix =
+    lower.includes("(") || lower.endsWith("s") || p.minOrderQuantity === 1
+      ? p.unit
+      : `${p.unit}s`;
+  return `Min Order: ${p.minOrderQuantity.toLocaleString("en-IN")} ${suffix}`;
+}
+
 const VALID_SELLER_TABS = new Set(["overview", "products", "promotions", "store", "orders"] as const);
 type SellerTab = "overview" | "products" | "promotions" | "store" | "orders";
 
@@ -147,7 +232,7 @@ function SellerDashboardContent() {
   // New product form state
   const [newProdName, setNewProdName] = useState("");
   const [newProdCategory, setNewProdCategory] = useState("cement");
-  const [newProdUnit, setNewProdUnit] = useState("Bag");
+  const [newProdUnit, setNewProdUnit] = useState("Bag (50kg)");
   const [newProdPrice, setNewProdPrice] = useState("");
   const [newProdDiscount, setNewProdDiscount] = useState("");
   const [newProdStock, setNewProdStock] = useState("");
@@ -498,7 +583,8 @@ function SellerDashboardContent() {
     onSuccess: () => {
       setTmtError(null);
       setShowAddModal(false);
-      setNewProdCategory("cement");
+      setNewProdCategory("iron");
+      setNewProdUnit(defaultUnitForCategory("iron"));
       void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
       void queryClient.invalidateQueries({ queryKey: ["seller-dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["products"] });
@@ -545,7 +631,8 @@ function SellerDashboardContent() {
     onSuccess: () => {
       setBricksError(null);
       setShowAddModal(false);
-      setNewProdCategory("cement");
+      setNewProdCategory("bricks");
+      setNewProdUnit(defaultUnitForCategory("bricks"));
       void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
       void queryClient.invalidateQueries({ queryKey: ["seller-dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["products"] });
@@ -577,7 +664,8 @@ function SellerDashboardContent() {
     onSuccess: () => {
       setCementError(null);
       setShowAddModal(false);
-      setNewProdCategory("sand");
+      setNewProdCategory("cement");
+      setNewProdUnit(defaultUnitForCategory("cement"));
       void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
       void queryClient.invalidateQueries({ queryKey: ["seller-dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["products"] });
@@ -623,6 +711,16 @@ function SellerDashboardContent() {
   const contactPerson = dashboardData?.contactPerson || profileData?.contactPerson || "Partner";
   const verificationStatus = profileData?.verificationStatus || dashboardData?.verificationStatus || "PENDING";
   const primaryStore = profileData?.stores?.[0];
+
+  const openAddMaterialModal = (preferredCat?: string) => {
+    const targetCat = preferredCat ?? (selectedCategory !== "all" ? selectedCategory : "cement");
+    setNewProdCategory(targetCat);
+    setNewProdUnit(defaultUnitForCategory(targetCat));
+    setTmtError(null);
+    setBricksError(null);
+    setCementError(null);
+    setShowAddModal(true);
+  };
 
   const handleAddProduct = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1486,7 +1584,10 @@ function SellerDashboardContent() {
               const activeCategoryCount = new Set(
                 inventoryRows.map((p) => p.category).filter((cat) => cat && cat !== "all")
               ).size;
-              const lowStockCount = inventoryRows.filter((p) => p.stock < 20).length;
+              const lowStockCount = inventoryRows.filter((p) => {
+                const fullListing = (sellerProductsQuery.data ?? []).find((l) => l.id === p.id);
+                return isListingLowStock(p, fullListing);
+              }).length;
               const totalOrdersCount = dashboardData?.totalOrders ?? partnerOrders.length;
               const totalRevenueMinor = dashboardData?.revenueMinor ?? 0;
 
@@ -1550,7 +1651,7 @@ function SellerDashboardContent() {
                       {lowStockCount} <span className="text-sm font-bold text-gray-500 sm:text-base">items</span>
                     </div>
                     <div className="mt-1 text-[11px] font-semibold text-red-600 sm:text-xs">
-                      {lowStockCount === 0 ? "All stock healthy" : "Low stock (< 20)"}
+                      {lowStockCount === 0 ? "All stock healthy" : `${lowStockCount} below threshold`}
                     </div>
                   </div>
                 </div>
@@ -1633,7 +1734,7 @@ function SellerDashboardContent() {
                 <p className="text-sm text-gray-500">Sell Cement, Iron, Bricks, Sand, Stones, Tiles, and more to local builders</p>
               </div>
               <Button
-                onClick={() => setShowAddModal(true)}
+                onClick={() => openAddMaterialModal()}
                 className="bg-orange-500 hover:bg-orange-600 flex items-center gap-2"
               >
                 <Plus size={18} /> Add New Material
@@ -1767,8 +1868,8 @@ function SellerDashboardContent() {
                                 ? `₹${tmtMeta.base_rate_per_ton_inr.toLocaleString("en-IN")} / Ton`
                                 : `₹${p.price.toLocaleString("en-IN")} / ${p.unit}`}
                             </span>
-                            <span className={`font-bold ${p.stock < 20 ? "text-red-600" : "text-emerald-700"}`}>
-                              {p.stock} {tmtMeta ? "bundles" : "units"}
+                            <span className={`font-bold ${isListingLowStock(p, fullListing) ? "text-red-600" : "text-emerald-700"}`}>
+                              {formatStockDisplay(p.stock, p.unit, fullListing)}
                             </span>
                           </div>
                         </div>
@@ -1949,12 +2050,12 @@ function SellerDashboardContent() {
                         )}
                       </td>
                       <td className="px-6 py-4">
-                        <span className={`inline-flex items-center gap-1.5 font-bold ${p.stock < 20 ? "text-red-600" : "text-emerald-700"}`}>
-                          {p.stock} {fullListing?.product?.tmtMetadata ? "bundles" : "units"}
-                          {p.stock < 20 && <AlertTriangle size={14} />}
+                        <span className={`inline-flex items-center gap-1.5 font-bold ${isListingLowStock(p, fullListing) ? "text-red-600" : "text-emerald-700"}`}>
+                          {formatStockDisplay(p.stock, p.unit, fullListing)}
+                          {isListingLowStock(p, fullListing) && <AlertTriangle size={14} />}
                         </span>
                         <div className="text-[11px] font-semibold text-gray-500 mt-0.5">
-                          Min Order: {p.minOrderQuantity} {p.unit}s
+                          {formatMinOrderDisplay(p, fullListing)}
                         </div>
                         <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-orange-50 border border-orange-200 px-2 py-0.5 text-[11px] font-bold text-orange-800">
                           <MapPin size={11} className="text-orange-600" />
@@ -2113,8 +2214,7 @@ function SellerDashboardContent() {
                           value={newProdCategory}
                           onChange={(e) => {
                             setNewProdCategory(e.target.value);
-                            const found = MATERIAL_CATEGORIES.find((c) => c.id === e.target.value);
-                            if (found?.unit) setNewProdUnit(found.unit);
+                            setNewProdUnit(defaultUnitForCategory(e.target.value));
                           }}
                           className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold shadow-sm focus:border-orange-500 focus:outline-none"
                         >
@@ -2150,8 +2250,7 @@ function SellerDashboardContent() {
                           value={newProdCategory}
                           onChange={(e) => {
                             setNewProdCategory(e.target.value);
-                            const found = MATERIAL_CATEGORIES.find((c) => c.id === e.target.value);
-                            if (found?.unit) setNewProdUnit(found.unit);
+                            setNewProdUnit(defaultUnitForCategory(e.target.value));
                           }}
                           className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold shadow-sm focus:border-orange-500 focus:outline-none"
                         >
@@ -2187,8 +2286,7 @@ function SellerDashboardContent() {
                           value={newProdCategory}
                           onChange={(e) => {
                             setNewProdCategory(e.target.value);
-                            const found = MATERIAL_CATEGORIES.find((c) => c.id === e.target.value);
-                            if (found?.unit) setNewProdUnit(found.unit);
+                            setNewProdUnit(defaultUnitForCategory(e.target.value));
                           }}
                           className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold shadow-sm focus:border-orange-500 focus:outline-none"
                         >
@@ -2224,8 +2322,7 @@ function SellerDashboardContent() {
                         value={newProdCategory}
                         onChange={(e) => {
                           setNewProdCategory(e.target.value);
-                          const found = MATERIAL_CATEGORIES.find((c) => c.id === e.target.value);
-                          if (found?.unit) setNewProdUnit(found.unit);
+                          setNewProdUnit(defaultUnitForCategory(e.target.value));
                         }}
                         className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold shadow-sm focus:border-orange-500 focus:outline-none"
                       >

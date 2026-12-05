@@ -6,8 +6,10 @@ import {
   calculateCementUnloadingInr,
   CEMENT_MASTER_BRANDS,
   getApplicableCementBulkSlab,
+  getDefaultOpc53PriceForBrand,
   getNextCementBulkSlab,
   isBatchDateFresh,
+  normalizeCementBulkSlabs,
   recommendCementVehicle,
   tonsToBags
 } from "../../types/cement";
@@ -15,6 +17,7 @@ import {
   clearCementCartBatches,
   computeCementBatchTotals,
   readCementCartBatches,
+  setCementBatchUnloading,
   updateCementBatchLineQuantity,
   upsertCementCartBatch
 } from "./cementCartStore";
@@ -203,5 +206,28 @@ describe("cementCartStore multi-grade batch operations", () => {
     updateCementBatchLineQuantity(batch!.id, ppc.id, 0);
     const updated = readCementCartBatches();
     expect(updated[0].lines).toHaveLength(1);
+
+    setCementBatchUnloading(batch!.id, "upper", 3);
+    const withUpper = readCementCartBatches();
+    expect(withUpper[0].unloadingFloor).toBe("upper");
+    expect(withUpper[0].upperFloorNumber).toBe(3);
+  });
+
+  it("normalizes contiguous cement bulk slabs and extracts default OPC 53 rate", () => {
+    const normalized = normalizeCementBulkSlabs([
+      { min_bags: 200, discount_per_bag_inr: 22 },
+      { min_bags: 50, discount_per_bag_inr: 12 },
+      { min_bags: 10, discount_per_bag_inr: 0 }
+    ]);
+    expect(normalized).toEqual([
+      { min_bags: 10, max_bags: 49, discount_per_bag_inr: 0, label: "10–49 Bags" },
+      { min_bags: 50, max_bags: 199, discount_per_bag_inr: 12, label: "50–199 Bags" },
+      { min_bags: 200, max_bags: null, discount_per_bag_inr: 22, label: "200+ Bags" }
+    ]);
+
+    const ultratech = CEMENT_MASTER_BRANDS.find((b) => b.slug === "ultratech-cement")!;
+    expect(getDefaultOpc53PriceForBrand(ultratech)).toBe(
+      ultratech.variants.find((v) => v.grade === "OPC 53")!.base_price_per_bag_inr
+    );
   });
 });

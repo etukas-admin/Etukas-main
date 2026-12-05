@@ -46,7 +46,7 @@ export function useBricksCatalog(params?: {
     }));
   }, [params?.subCategory, params?.q]);
 
-  const items = query.data && query.data.length > 0 ? query.data : fallbackItems;
+  const items = query.data !== undefined ? query.data : fallbackItems;
 
   return {
     ...query,

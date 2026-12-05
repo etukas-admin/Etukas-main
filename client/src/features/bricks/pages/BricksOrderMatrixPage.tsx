@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Calculator,
   CheckCircle2,
+  ExternalLink,
   Info,
   MapPin,
   Minus,
@@ -13,11 +15,13 @@ import {
   ShieldCheck,
   ShoppingCart,
   Sparkles,
+  Store,
   Tag,
   Truck
 } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Skeleton } from "../../../components/ui/Skeleton";
+import { marketplaceApi } from "../../../services/api";
 import {
   ADDRESS_CHANGE_EVENT,
   getDeliveryLabel,
@@ -38,8 +42,13 @@ import {
 } from "../../../types/bricks";
 import { BricksVisualBadge } from "../components/BricksVisualBadge";
 import { WallAreaCalculatorModal } from "../components/WallAreaCalculatorModal";
-import { upsertBricksCartBatch } from "../bricksCartStore";
-import { useBricksItemDetail } from "../useBricksCatalog";
+import {
+  upsertBricksCartBatch,
+  useBricksCart,
+  type BricksResolvedAddonInput
+} from "../bricksCartStore";
+import { useBricksCatalog, useBricksItemDetail } from "../useBricksCatalog";
+import { useCementBrands } from "../../cement/useCementCatalog";
 import { cn } from "../../../lib/utils";
 
 const BRICK_QUICK_PRESETS = [500, 1000, 2000, 3000] as const;
@@ -51,14 +60,20 @@ export function BricksOrderMatrixPage() {
     categorySlug: string;
     itemSlug: string;
   }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const bricksCart = useBricksCart();
 
   const [activeAddress, setActiveAddress] = useState(getSelectedAddress);
   const [deliveryLabel, setDeliveryLabel] = useState(getDeliveryLabel);
+  const [selectedOfferId, setSelectedOfferId] = useState<string>(
+    () => searchParams.get("seller") || ""
+  );
   const [uom, setUom] = useState<BricksOrderUom>("pieces");
   const [piecesByLabel, setPiecesByLabel] = useState<Record<string, number>>({});
+  const [cbmDraftByLabel, setCbmDraftByLabel] = useState<Record<string, string>>({});
   const [selectedAddonIds, setSelectedAddonIds] = useState<Record<string, boolean>>({});
   const [addonQtyOverrides, setAddonQtyOverrides] = useState<Record<string, number>>({});
+  const [hydratedBatchId, setHydratedBatchId] = useState<string | null>(null);
   const [isCalcOpen, setIsCalcOpen] = useState(false);
   const [calcAppliedBanner, setCalcAppliedBanner] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -77,24 +92,112 @@ export function BricksOrderMatrixPage() {
     };
   }, []);
 
-  const { item, isLoading } = useBricksItemDetail(categorySlug, itemSlug, {
-    city: activeAddress?.city || activeAddress?.district,
+  const locationCity = activeAddress?.city || activeAddress?.district;
+
+  const { item: defaultItem, offers, isLoading } = useBricksItemDetail(categorySlug, itemSlug, {
+    city: locationCity,
     latitude: activeAddress?.latitude,
     longitude: activeAddress?.longitude
   });
 
-  // Set default UOM when item loads (AAC defaults to CBM or Pieces seamlessly)
+  const item = useMemo(() => {
+    if (offers.length > 0 && selectedOfferId) {
+      return offers.find((o) => o.store_product_id === selectedOfferId) ?? offers[0] ?? defaultItem;
+    }
+    return defaultItem;
+  }, [defaultItem, offers, selectedOfferId]);
+
+  const hasLiveSeller = Boolean(item?.has_live_seller_listing && item?.store_product_id);
+
+  // Alternate live-seller bricks for fallback suggestions if current item has no seller yet
+  const { items: allBricksItems } = useBricksCatalog({
+    subCategory: "all",
+    city: locationCity,
+    latitude: activeAddress?.latitude,
+    longitude: activeAddress?.longitude
+  });
+  const liveAlternateBricks = useMemo(
+    () =>
+      allBricksItems.filter(
+        (b) =>
+          b.has_live_seller_listing &&
+          Boolean(b.store_product_id) &&
+          b.slug !== item?.slug
+      ),
+    [allBricksItems, item?.slug]
+  );
+
+  // Live marketplace add-ons resolution (Cement + Sand/Mortar)
+  const { brands: cementBrands } = useCementBrands({
+    city: locationCity,
+    latitude: activeAddress?.latitude,
+    longitude: activeAddress?.longitude
+  });
+  const sandProductsQuery = useQuery({
+    queryKey: ["bricks-cross-sell-sand", locationCity],
+    queryFn: ({ signal }) =>
+      marketplaceApi.products({ category: "sand-aggregates", city: locationCity, pageSize: 8 }, { signal }),
+    staleTime: 60_000,
+    retry: 1
+  });
+  const mortarProductsQuery = useQuery({
+    queryKey: ["bricks-cross-sell-mortar", locationCity],
+    queryFn: ({ signal }) =>
+      marketplaceApi.products({ q: "mortar", city: locationCity, pageSize: 8 }, { signal }),
+    staleTime: 60_000,
+    retry: 1
+  });
+
+  // Set default UOM when item loads
   useEffect(() => {
     if (!item) return;
     setUom(item.sub_category === "aac-blocks" ? "cbm" : "pieces");
-  }, [item?.slug]);
+  }, [item?.slug, item?.sub_category]);
 
   const variants: BricksVariant[] = useMemo(() => {
     if (!item) return [];
     return item.variants.filter((v) => v.is_active !== false);
   }, [item]);
 
-  // Apply ?calcQty=...&calcVariant=... from Hub Wall Calculator if provided
+  // Hydrate existing cart batch when editing/re-visiting this item & seller (unless ?calcQty= overrides)
+  const existingMatchingBatch = useMemo(() => {
+    if (!item) return undefined;
+    const expectedStoreId = item.store_id || `bricks-yard-${item.slug}`;
+    const expectedId = `${item.category_slug}__${item.slug}__${expectedStoreId}`;
+    return bricksCart.batches.find(
+      (b) =>
+        b.id === expectedId ||
+        (b.itemSlug === item.slug &&
+          Boolean(item.store_product_id) &&
+          b.storeProductId === item.store_product_id)
+    );
+  }, [bricksCart.batches, item]);
+
+  useEffect(() => {
+    if (!item || !existingMatchingBatch) return;
+    const calcQty = Number(searchParams.get("calcQty") || "0");
+    if (Number.isFinite(calcQty) && calcQty > 0) return;
+    const hydrateKey = `${existingMatchingBatch.id}__${existingMatchingBatch.updatedAt}`;
+    if (hydratedBatchId === hydrateKey) return;
+
+    const nextPieces: Record<string, number> = {};
+    for (const line of existingMatchingBatch.lines) {
+      nextPieces[line.label] = line.pieces;
+    }
+    const nextAddons: Record<string, boolean> = {};
+    const nextAddonQtys: Record<string, number> = {};
+    for (const addon of existingMatchingBatch.addons) {
+      nextAddons[addon.id] = true;
+      nextAddonQtys[addon.id] = addon.quantity;
+    }
+    setPiecesByLabel(nextPieces);
+    setSelectedAddonIds(nextAddons);
+    setAddonQtyOverrides(nextAddonQtys);
+    setUom(existingMatchingBatch.uomPreference);
+    setHydratedBatchId(hydrateKey);
+  }, [item, existingMatchingBatch, hydratedBatchId, searchParams]);
+
+  // Apply ?calcQty=...&calcVariant=... from Hub Wall Calculator and strip query params once consumed
   useEffect(() => {
     const calcQty = Number(searchParams.get("calcQty") || "0");
     const calcVariant = searchParams.get("calcVariant");
@@ -104,13 +207,18 @@ export function BricksOrderMatrixPage() {
       (calcVariant && variants.find((v) => v.label === calcVariant)) || variants[0];
     if (matched) {
       setPiecesByLabel({ [matched.label]: Math.round(calcQty) });
+      setCbmDraftByLabel({});
       setCalcAppliedBanner(
         `Applied Wall Calculator estimate: ${Math.round(calcQty).toLocaleString(
           "en-IN"
         )} pcs to ${matched.short_label}`
       );
+      const next = new URLSearchParams(searchParams);
+      next.delete("calcQty");
+      next.delete("calcVariant");
+      setSearchParams(next, { replace: true });
     }
-  }, [item, variants, searchParams]);
+  }, [item, variants, searchParams, setSearchParams]);
 
   const setVariantPieces = (label: string, pieces: number, maxStock?: number) => {
     const clamped = Math.max(0, Math.round(pieces));
@@ -128,6 +236,12 @@ export function BricksOrderMatrixPage() {
     delta: number,
     maxStock?: number
   ) => {
+    setCbmDraftByLabel((prev) => {
+      if (prev[label] === undefined) return prev;
+      const next = { ...prev };
+      delete next[label];
+      return next;
+    });
     const current = piecesByLabel[label] ?? 0;
     setVariantPieces(label, current + delta, maxStock);
   };
@@ -172,7 +286,7 @@ export function BricksOrderMatrixPage() {
       if (qty <= 0) continue;
       selectedRows += 1;
       totalPieces += qty;
-      totalCbm += piecesToCbm(qty, v.blocks_per_cbm);
+      totalCbm += qty / Math.max(1, v.blocks_per_cbm);
       totalWeightKg += qty * v.weight_per_piece_kg;
       materialSubtotalInr += qty * v.price_per_piece_inr;
     }
@@ -224,18 +338,97 @@ export function BricksOrderMatrixPage() {
     };
   }, [item, variants, piecesByLabel]);
 
-  const crossSellSuggestions = useMemo(() => {
+  // Reset manual add-on overrides & selections when main brick/block order goes back to zero
+  useEffect(() => {
+    if (totals.totalPieces === 0) {
+      setAddonQtyOverrides({});
+    }
+  }, [totals.totalPieces]);
+
+  const crossSellSuggestions = useMemo<
+    Array<
+      ReturnType<typeof computeBricksCrossSellItems>[number] & {
+        storeProductId?: string;
+        variantId?: string;
+        variantLabel?: string;
+        storeId?: string;
+        storeName?: string;
+      }
+    >
+  >(() => {
     if (!item) return [];
-    return computeBricksCrossSellItems({
+    const baseSuggestions = computeBricksCrossSellItems({
       subCategory: item.sub_category,
       totalPieces: totals.totalPieces,
       totalCbm: totals.totalCbm
     });
-  }, [item, totals.totalPieces, totals.totalCbm]);
 
-  const activeAddons = useMemo(() => {
+    const liveCementBrand = cementBrands.find(
+      (b) => b.has_live_seller_listing && Boolean(b.store_product_id) && b.variants.length > 0
+    );
+    const liveCementVariant =
+      liveCementBrand?.variants.find((v) => v.is_active !== false && v.grade === "PPC") ??
+      liveCementBrand?.variants.find((v) => v.is_active !== false);
+
+    const liveSandListing = sandProductsQuery.data?.find(
+      (sp) => Boolean(sp.id) && Boolean(sp.store?.id)
+    );
+    const liveMortarListing = mortarProductsQuery.data?.find(
+      (sp) => Boolean(sp.id) && Boolean(sp.store?.id)
+    );
+
+    return baseSuggestions.map((addon) => {
+      if (addon.id === "addon-opc-ppc-cement" && liveCementBrand && liveCementVariant) {
+        return {
+          ...addon,
+          name: `${liveCementBrand.name} — ${liveCementVariant.name}`,
+          subtitle: `Supplied by ${liveCementBrand.store_name || liveCementBrand.name}`,
+          unitPriceInr: liveCementVariant.base_price_per_bag_inr,
+          storeProductId: liveCementBrand.store_product_id,
+          variantId: liveCementVariant.id,
+          variantLabel: `${liveCementVariant.grade} (${liveCementVariant.default_packaging.toUpperCase()})`,
+          storeId: liveCementBrand.store_id,
+          storeName: liveCementBrand.store_name
+        };
+      }
+      if (addon.id === "addon-plastering-msand" && liveSandListing) {
+        return {
+          ...addon,
+          name: liveSandListing.product.name,
+          subtitle: `Supplied by ${liveSandListing.store.name}`,
+          unit: liveSandListing.product.unit || addon.unit,
+          unitPriceInr: Math.max(1, Math.round(liveSandListing.priceMinor / 100)),
+          storeProductId: liveSandListing.id,
+          storeId: liveSandListing.store.id,
+          storeName: liveSandListing.store.name
+        };
+      }
+      if (addon.id === "addon-aac-jointing-mortar" && liveMortarListing) {
+        return {
+          ...addon,
+          name: liveMortarListing.product.name,
+          subtitle: `Supplied by ${liveMortarListing.store.name}`,
+          unit: liveMortarListing.product.unit || addon.unit,
+          unitPriceInr: Math.max(1, Math.round(liveMortarListing.priceMinor / 100)),
+          storeProductId: liveMortarListing.id,
+          storeId: liveMortarListing.store.id,
+          storeName: liveMortarListing.store.name
+        };
+      }
+      return addon;
+    });
+  }, [
+    item,
+    totals.totalPieces,
+    totals.totalCbm,
+    cementBrands,
+    sandProductsQuery.data,
+    mortarProductsQuery.data
+  ]);
+
+  const activeAddons = useMemo<BricksResolvedAddonInput[]>(() => {
     return crossSellSuggestions
-      .filter((s) => selectedAddonIds[s.id])
+      .filter((s) => Boolean(s.storeProductId) && selectedAddonIds[s.id])
       .map((s) => {
         const qty = addonQtyOverrides[s.id] ?? s.recommendedQty;
         return {
@@ -258,7 +451,7 @@ export function BricksOrderMatrixPage() {
   const isMoqSatisfied = useMemo(() => {
     if (!item || totals.totalPieces === 0) return true;
     if (item.moq_unit === "CBM") {
-      return totals.totalCbm >= item.moq;
+      return totals.totalCbm + 0.001 >= item.moq;
     }
     return totals.totalPieces >= item.moq;
   }, [item, totals.totalPieces, totals.totalCbm]);
@@ -267,6 +460,7 @@ export function BricksOrderMatrixPage() {
     if (!item || variants.length === 0) return;
     const firstActive =
       variants.find((v) => (piecesByLabel[v.label] ?? 0) > 0) ?? variants[0];
+    setCbmDraftByLabel({});
     if (item.moq_unit === "CBM") {
       const neededPieces = cbmToPieces(item.moq, firstActive.blocks_per_cbm);
       setVariantPieces(firstActive.label, neededPieces, firstActive.stock_quantity);
@@ -276,7 +470,9 @@ export function BricksOrderMatrixPage() {
   };
 
   const handleAddToCart = () => {
-    if (!item || totals.totalPieces === 0 || isSubmitting) return;
+    if (!item || !hasLiveSeller || totals.totalPieces === 0 || !isMoqSatisfied || isSubmitting) {
+      return;
+    }
     setIsSubmitting(true);
     try {
       const batch = upsertBricksCartBatch({
@@ -289,13 +485,15 @@ export function BricksOrderMatrixPage() {
 
       if (batch) {
         setCartNotice(
-          `Added ${totals.totalPieces.toLocaleString("en-IN")} ${
+          `${existingMatchingBatch ? "Updated cart batch:" : "Added"} ${totals.totalPieces.toLocaleString(
+            "en-IN"
+          )} ${
             item.sub_category === "aac-blocks" || item.sub_category === "concrete-blocks"
               ? "blocks"
               : "bricks"
           } (${totals.totalCbm.toFixed(2)} CBM) of ${item.name}${
             activeAddons.length > 0 ? ` + ${activeAddons.length} add-on(s)` : ""
-          } to your cart.`
+          } in your cart.`
         );
       }
     } finally {
@@ -426,7 +624,10 @@ export function BricksOrderMatrixPage() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setUom("pieces")}
+                    onClick={() => {
+                      setUom("pieces");
+                      setCbmDraftByLabel({});
+                    }}
                     className={cn(
                       "rounded-lg px-3 py-1.5 text-xs font-extrabold transition",
                       uom === "pieces"
@@ -438,7 +639,10 @@ export function BricksOrderMatrixPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setUom("cbm")}
+                    onClick={() => {
+                      setUom("cbm");
+                      setCbmDraftByLabel({});
+                    }}
                     className={cn(
                       "rounded-lg px-3 py-1.5 text-xs font-extrabold transition",
                       uom === "cbm"
@@ -456,6 +660,90 @@ export function BricksOrderMatrixPage() {
       </section>
 
       <div className="mx-auto max-w-7xl space-y-4 px-4 py-5 lg:px-6">
+        {/* Marketplace Seller Picker or Reference-Only Guard */}
+        {offers.length > 1 ? (
+          <div className="rounded-2xl border border-gray-200 bg-white p-3.5 shadow-xs">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-black text-etukas-black">
+              <Store size={14} className="text-etukas-red" />
+              <span>Choose Verified Local Seller ({offers.length} stores available)</span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {offers.map((offer) => {
+                const selected = offer.store_product_id === item.store_product_id;
+                return (
+                  <button
+                    key={offer.store_product_id}
+                    type="button"
+                    onClick={() => setSelectedOfferId(offer.store_product_id || "")}
+                    className={cn(
+                      "rounded-xl border p-2.5 text-left text-xs transition",
+                      selected
+                        ? "border-etukas-red bg-etukas-pink/60 ring-1 ring-etukas-red/30"
+                        : "border-gray-200 bg-gray-50 hover:border-gray-300"
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="truncate font-black text-etukas-black">
+                        {offer.store_name}
+                      </strong>
+                      <span className="shrink-0 font-black text-etukas-red">
+                        ₹
+                        {(offer.supports_cbm_toggle
+                          ? offer.starting_price_per_cbm_inr
+                          : offer.starting_price_per_piece_inr
+                        ).toLocaleString("en-IN")}
+                        /{offer.supports_cbm_toggle ? "CBM" : "pc"}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-gray-500">
+                      {offer.store_city}
+                      {offer.distance_km != null ? ` • ${offer.distance_km} km` : ""} •{" "}
+                      {offer.moq_label}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : !hasLiveSeller ? (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 shadow-xs">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-700" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div>
+                  <strong className="font-extrabold">
+                    Indicative Market Rate — No Verified Seller Stocked Yet
+                  </strong>
+                  <p className="mt-0.5 leading-relaxed text-amber-900">
+                    Use the size matrix and Wall Area Calculator below to estimate load volume &amp; budget. To place a live order right away, select a verified local seller listing below.
+                  </p>
+                </div>
+                {liveAlternateBricks.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-amber-900">
+                      Available Local Sellers:
+                    </span>
+                    {liveAlternateBricks.slice(0, 4).map((alt) => (
+                      <Link
+                        key={`${alt.category_slug}-${alt.slug}-${alt.store_product_id}`}
+                        to={`/products/bricks-blocks/${encodeURIComponent(
+                          alt.category_slug
+                        )}/${encodeURIComponent(alt.slug)}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-extrabold text-etukas-black hover:border-etukas-red hover:text-etukas-red"
+                      >
+                        <span>
+                          {alt.origin_or_brand} ({alt.store_name || alt.store_city})
+                        </span>
+                        <ArrowRight size={11} />
+                      </Link>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         {/* 2%–5% Breakage Allowance Note (Clay & Fly Ash Bricks) */}
         {item.show_breakage_note ? (
           <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-950">
@@ -703,10 +991,31 @@ export function BricksOrderMatrixPage() {
                           min={0}
                           step="0.5"
                           aria-label={`${v.label} cubic meters`}
-                          value={cbmValue || ""}
+                          value={
+                            cbmDraftByLabel[v.label] !== undefined
+                              ? cbmDraftByLabel[v.label]
+                              : cbmValue || ""
+                          }
                           placeholder="0.0"
-                          onChange={(e) =>
-                            setVariantCbm(v, parseFloat(e.target.value || "0"))
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setCbmDraftByLabel((prev) => ({ ...prev, [v.label]: raw }));
+                            if (raw.trim() === "") {
+                              setVariantCbm(v, 0);
+                              return;
+                            }
+                            const parsed = parseFloat(raw);
+                            if (!Number.isNaN(parsed) && parsed >= 0) {
+                              setVariantCbm(v, parsed);
+                            }
+                          }}
+                          onBlur={() =>
+                            setCbmDraftByLabel((prev) => {
+                              if (prev[v.label] === undefined) return prev;
+                              const next = { ...prev };
+                              delete next[v.label];
+                              return next;
+                            })
                           }
                           className="h-9 w-16 border-y border-gray-200 bg-white px-1 text-center text-sm font-extrabold tabular-nums text-etukas-black outline-none focus:bg-red-50/40"
                         />
@@ -950,10 +1259,34 @@ export function BricksOrderMatrixPage() {
                                 min={0}
                                 step="0.5"
                                 aria-label={`${v.label} cubic meters`}
-                                value={cbmValue || ""}
+                                value={
+                                  cbmDraftByLabel[v.label] !== undefined
+                                    ? cbmDraftByLabel[v.label]
+                                    : cbmValue || ""
+                                }
                                 placeholder="0.0"
-                                onChange={(e) =>
-                                  setVariantCbm(v, parseFloat(e.target.value || "0"))
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setCbmDraftByLabel((prev) => ({
+                                    ...prev,
+                                    [v.label]: raw
+                                  }));
+                                  if (raw.trim() === "") {
+                                    setVariantCbm(v, 0);
+                                    return;
+                                  }
+                                  const parsed = parseFloat(raw);
+                                  if (!Number.isNaN(parsed) && parsed >= 0) {
+                                    setVariantCbm(v, parsed);
+                                  }
+                                }}
+                                onBlur={() =>
+                                  setCbmDraftByLabel((prev) => {
+                                    if (prev[v.label] === undefined) return prev;
+                                    const next = { ...prev };
+                                    delete next[v.label];
+                                    return next;
+                                  })
                                 }
                                 className="h-9 w-16 border-y border-gray-200 bg-white px-1 text-center text-sm font-extrabold tabular-nums text-etukas-black outline-none focus:bg-red-50/40"
                               />
@@ -1089,7 +1422,9 @@ export function BricksOrderMatrixPage() {
 
           <div className="mt-3.5 grid gap-3 md:grid-cols-2">
             {crossSellSuggestions.map((addon) => {
-              const isAdded = Boolean(selectedAddonIds[addon.id]);
+              const hasAddonSeller = Boolean(addon.storeProductId);
+              const isAdded = hasAddonSeller && Boolean(selectedAddonIds[addon.id]);
+              const isOverridden = addonQtyOverrides[addon.id] !== undefined;
               const qty = addonQtyOverrides[addon.id] ?? addon.recommendedQty;
               const subtotal = qty * addon.unitPriceInr;
 
@@ -1105,9 +1440,16 @@ export function BricksOrderMatrixPage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-sm font-black text-etukas-black">
-                        {addon.name}
-                      </h3>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-sm font-black text-etukas-black">
+                          {addon.name}
+                        </h3>
+                        {hasAddonSeller ? (
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                            Live Seller
+                          </span>
+                        ) : null}
+                      </div>
                       <p className="text-[11px] text-gray-500">{addon.subtitle}</p>
                       <span className="mt-1 inline-block rounded bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                         {addon.reason}
@@ -1124,58 +1466,90 @@ export function BricksOrderMatrixPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2.5">
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAddonQtyOverrides((prev) => ({
-                            ...prev,
-                            [addon.id]: Math.max(1, qty - 1)
-                          }))
-                        }
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-xs font-bold text-gray-700 hover:bg-etukas-pink"
-                      >
-                        -
-                      </button>
-                      <span className="min-w-12 text-center text-xs font-black tabular-nums">
-                        {qty} {addon.unit.split(" ")[0]}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAddonQtyOverrides((prev) => ({
-                            ...prev,
-                            [addon.id]: qty + 1
-                          }))
-                        }
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-xs font-bold text-gray-700 hover:bg-etukas-pink"
-                      >
-                        +
-                      </button>
-                    </div>
+                    {hasAddonSeller ? (
+                      <>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAddonQtyOverrides((prev) => ({
+                                ...prev,
+                                [addon.id]: Math.max(1, qty - 1)
+                              }))
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-xs font-bold text-gray-700 hover:bg-etukas-pink"
+                          >
+                            -
+                          </button>
+                          <span className="min-w-12 text-center text-xs font-black tabular-nums">
+                            {qty} {addon.unit.split(" ")[0]}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAddonQtyOverrides((prev) => ({
+                                ...prev,
+                                [addon.id]: qty + 1
+                              }))
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-xs font-bold text-gray-700 hover:bg-etukas-pink"
+                          >
+                            +
+                          </button>
+                          {isOverridden ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAddonQtyOverrides((prev) => {
+                                  const next = { ...prev };
+                                  delete next[addon.id];
+                                  return next;
+                                })
+                              }
+                              className="text-[10px] font-bold text-orange-700 hover:underline"
+                            >
+                              Reset Auto
+                            </button>
+                          ) : null}
+                        </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-black text-gray-700 tabular-nums">
-                        ₹{subtotal.toLocaleString("en-IN")}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedAddonIds((prev) => ({
-                            ...prev,
-                            [addon.id]: !prev[addon.id]
-                          }))
-                        }
-                        className={cn(
-                          "rounded-xl px-3 py-1.5 text-xs font-extrabold transition",
-                          isAdded
-                            ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                            : "bg-etukas-black text-white hover:bg-gray-800"
-                        )}
-                      >
-                        {isAdded ? "Included ✓" : "+ Add with Order"}
-                      </button>
-                    </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-black text-gray-700 tabular-nums">
+                            ₹{subtotal.toLocaleString("en-IN")}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedAddonIds((prev) => ({
+                                ...prev,
+                                [addon.id]: !prev[addon.id]
+                              }))
+                            }
+                            className={cn(
+                              "rounded-xl px-3 py-1.5 text-xs font-extrabold transition",
+                              isAdded
+                                ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                                : "bg-etukas-black text-white hover:bg-gray-800"
+                            )}
+                          >
+                            {isAdded ? "Included ✓" : "+ Add with Order"}
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex w-full items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-gray-500">
+                          Est. needed: <strong>{qty} {addon.unit.split(" ")[0]}</strong>
+                        </span>
+                        <Link
+                          to={addon.categoryLink}
+                          className="inline-flex items-center gap-1 rounded-xl border border-etukas-red/30 bg-etukas-pink/70 px-3 py-1.5 text-xs font-extrabold text-etukas-red hover:bg-etukas-pink"
+                        >
+                          <span>Browse Local Sellers</span>
+                          <ExternalLink size={12} />
+                        </Link>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -1192,7 +1566,7 @@ export function BricksOrderMatrixPage() {
       >
         <div className="mx-auto flex max-w-7xl flex-col gap-2.5 px-3 py-2.5 sm:px-4 sm:py-3 md:flex-row md:items-center md:justify-between lg:px-6">
           {/* Metrics */}
-          <div className="grid grid-cols-4 items-center gap-2 md:flex md:items-center md:gap-5">
+          <div className="grid grid-cols-2 items-center gap-x-3 gap-y-1.5 sm:grid-cols-4 md:flex md:items-center md:gap-5">
             <div>
               <span className="block text-[9px] font-bold uppercase tracking-wider text-red-100/80 sm:text-[10px]">
                 Pieces / Vol
@@ -1205,7 +1579,7 @@ export function BricksOrderMatrixPage() {
               </span>
             </div>
 
-            <div className="border-l border-white/20 pl-2 md:pl-4">
+            <div className="border-l border-white/20 pl-3 md:pl-4">
               <span className="block text-[9px] font-bold uppercase tracking-wider text-red-100/80 sm:text-[10px]">
                 Est. Weight
               </span>
@@ -1217,7 +1591,7 @@ export function BricksOrderMatrixPage() {
               </span>
             </div>
 
-            <div className="border-l border-white/20 pl-2 md:pl-4">
+            <div className="sm:border-l sm:border-white/20 sm:pl-2 md:pl-4">
               <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-red-100/80 sm:text-[10px]">
                 <Truck size={10} /> Vehicle Fit
               </span>
@@ -1231,7 +1605,7 @@ export function BricksOrderMatrixPage() {
               ) : null}
             </div>
 
-            <div className="border-l border-white/20 pl-2 text-right md:pl-4 md:text-left">
+            <div className="border-l border-white/20 pl-3 text-left md:pl-4">
               <span className="block text-[9px] font-bold uppercase tracking-wider text-red-100/80 sm:text-[10px]">
                 Total (incl. GST)
               </span>
@@ -1250,21 +1624,27 @@ export function BricksOrderMatrixPage() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              disabled={totals.totalPieces === 0 || isSubmitting}
+              disabled={!hasLiveSeller || totals.totalPieces === 0 || !isMoqSatisfied || isSubmitting}
               onClick={handleAddToCart}
               className={cn(
                 "flex w-full items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black shadow-md transition sm:text-sm md:w-auto",
-                totals.totalPieces === 0
-                  ? "cursor-not-allowed bg-white/25 text-white/70"
+                !hasLiveSeller || totals.totalPieces === 0 || !isMoqSatisfied
+                  ? "cursor-not-allowed bg-white/25 text-white/75"
                   : "bg-white text-etukas-red hover:bg-amber-50 active:scale-[0.98]"
               )}
             >
               <ShoppingCart size={15} />
               <span>
-                {isSubmitting
+                {!hasLiveSeller
+                  ? "No Local Seller Stock Yet"
+                  : isSubmitting
                   ? "Adding to Cart..."
                   : totals.totalPieces === 0
                   ? "Select Quantity"
+                  : !isMoqSatisfied
+                  ? `Min Order: ${item.moq.toLocaleString("en-IN")} ${item.moq_unit}`
+                  : existingMatchingBatch
+                  ? "Update Cart Batch"
                   : "Add to Cart"}
               </span>
               <ArrowRight size={15} />

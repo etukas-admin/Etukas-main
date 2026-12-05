@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Info, MapPin, Minus, Plus, Store, Tag, Trash2, Truck } from "lucide-react";
+import { AlertTriangle, Info, MapPin, Minus, Plus, Store, Tag, Trash2, Truck } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatMoney } from "../../lib/utils";
 import { piecesToCbm } from "../../types/bricks";
@@ -79,7 +79,11 @@ export function BricksCartBatchCard({
           <Link
             to={`/products/bricks-blocks/${encodeURIComponent(
               batch.categorySlug
-            )}/${encodeURIComponent(batch.itemSlug)}`}
+            )}/${encodeURIComponent(batch.itemSlug)}${
+              batch.storeProductId
+                ? `?seller=${encodeURIComponent(batch.storeProductId)}`
+                : ""
+            }`}
             className="rounded-xl border border-etukas-red/30 bg-white px-3 py-1.5 text-xs font-bold text-etukas-red transition hover:bg-etukas-pink"
           >
             Edit Sizes
@@ -95,11 +99,35 @@ export function BricksCartBatchCard({
         </div>
       </div>
 
+      {!batch.storeProductId ? (
+        <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">
+          <AlertTriangle size={14} className="shrink-0 text-amber-700" />
+          <span>
+            Reference rate batch without a live seller listing — select a live local seller or remove this batch before checkout.
+          </span>
+        </div>
+      ) : null}
+
       {/* Size Lines */}
       <div className="divide-y divide-gray-100 px-4">
         {batch.lines.map((line) => {
           const lineCbm = piecesToCbm(line.pieces, line.blocksPerCbm);
           const lineTotalMinor = Math.round(line.pieces * line.pricePerPieceInr * 100);
+          const candidatePieces = Math.max(0, line.pieces - stepSize);
+          const nextTotalPieces = totals.totalPieces - (line.pieces - candidatePieces);
+          const nextTotalCbm =
+            batch.lines.reduce(
+              (sum, l) =>
+                sum +
+                (l.label === line.label ? candidatePieces : l.pieces) /
+                  Math.max(1, l.blocksPerCbm),
+              0
+            );
+          const wouldDropBelowMoq =
+            nextTotalPieces > 0 &&
+            (batch.moqUnit === "CBM"
+              ? nextTotalCbm + 0.001 < batch.moq
+              : nextTotalPieces < batch.moq);
 
           return (
             <div
@@ -127,14 +155,20 @@ export function BricksCartBatchCard({
                   <button
                     type="button"
                     aria-label={`Decrease ${line.label} quantity`}
+                    disabled={line.pieces <= 0 || wouldDropBelowMoq}
+                    title={
+                      wouldDropBelowMoq
+                        ? `Minimum batch order is ${batch.moq} ${batch.moqUnit}`
+                        : undefined
+                    }
                     onClick={() =>
                       onUpdateLineQuantity(
                         batch.id,
                         line.label,
-                        Math.max(0, line.pieces - stepSize)
+                        candidatePieces
                       )
                     }
-                    className="flex h-8 w-8 items-center justify-center rounded-l-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-etukas-pink hover:text-etukas-red"
+                    className="flex h-8 w-8 items-center justify-center rounded-l-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-etukas-pink hover:text-etukas-red disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Minus size={13} />
                   </button>

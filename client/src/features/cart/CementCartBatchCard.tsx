@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Info, MapPin, Minus, Plus, Store, Tag, Trash2, Truck } from "lucide-react";
+import { AlertTriangle, Info, Layers, MapPin, Minus, Plus, Store, Tag, Trash2, Truck } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatMoney } from "../../lib/utils";
-import { bagsToTons } from "../../types/cement";
+import { bagsToTons, type CementUnloadingFloor } from "../../types/cement";
 import {
   computeCementBatchTotals,
   type CementCartBatch
@@ -11,12 +11,18 @@ import {
 interface CementCartBatchCardProps {
   batch: CementCartBatch;
   onUpdateLineQuantity: (batchId: string, variantId: string, bags: number) => void;
+  onSetUnloading?: (
+    batchId: string,
+    floor: CementUnloadingFloor,
+    upperFloorNumber?: number
+  ) => void;
   onRemoveBatch: (batchId: string) => void;
 }
 
 export function CementCartBatchCard({
   batch,
   onUpdateLineQuantity,
+  onSetUnloading,
   onRemoveBatch
 }: CementCartBatchCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -73,7 +79,11 @@ export function CementCartBatchCard({
 
         <div className="flex items-center gap-2">
           <Link
-            to={`/products/cement/${encodeURIComponent(batch.brandSlug)}`}
+            to={`/products/cement/${encodeURIComponent(batch.brandSlug)}${
+              batch.storeProductId
+                ? `?seller=${encodeURIComponent(batch.storeProductId)}`
+                : ""
+            }`}
             className="rounded-xl border border-etukas-red/30 bg-white px-3 py-1.5 text-xs font-bold text-etukas-red transition hover:bg-etukas-pink"
           >
             Edit Grades
@@ -89,6 +99,15 @@ export function CementCartBatchCard({
         </div>
       </div>
 
+      {!batch.storeProductId ? (
+        <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">
+          <AlertTriangle size={14} className="shrink-0 text-amber-700" />
+          <span>
+            Reference rate batch without a live seller listing — select a live local seller or remove this batch before checkout.
+          </span>
+        </div>
+      ) : null}
+
       {/* Grade Lines */}
       <div className="divide-y divide-gray-100 px-4">
         {batch.lines.map((line) => {
@@ -97,6 +116,9 @@ export function CementCartBatchCard({
             (line.packaging === "laminated" ? line.laminatedExtraPerBagInr : 0) -
             totals.slabDiscountPerBag;
           const lineTotalMinor = Math.round(line.bags * effectiveUnit * 100);
+          const candidateBags = Math.max(0, line.bags - 5);
+          const nextTotalBags = totals.totalBags - (line.bags - candidateBags);
+          const wouldDropBelowMoq = nextTotalBags > 0 && nextTotalBags < batch.moqBags;
 
           return (
             <div
@@ -130,14 +152,20 @@ export function CementCartBatchCard({
                   <button
                     type="button"
                     aria-label={`Decrease ${line.name} bags`}
+                    disabled={line.bags <= 0 || wouldDropBelowMoq}
+                    title={
+                      wouldDropBelowMoq
+                        ? `Minimum batch order is ${batch.moqBags} bags`
+                        : undefined
+                    }
                     onClick={() =>
                       onUpdateLineQuantity(
                         batch.id,
                         line.variantId,
-                        Math.max(0, line.bags - 5)
+                        candidateBags
                       )
                     }
-                    className="flex h-8 w-8 items-center justify-center rounded-l-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-etukas-pink hover:text-etukas-red"
+                    className="flex h-8 w-8 items-center justify-center rounded-l-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-etukas-pink hover:text-etukas-red disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Minus size={13} />
                   </button>
@@ -207,6 +235,57 @@ export function CementCartBatchCard({
             </span>
           </div>
         </div>
+
+        {onSetUnloading ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-bold text-gray-700">
+              <Layers size={13} className="text-etukas-red" />
+              Unloading Floor:
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onSetUnloading(batch.id, "ground", 1)}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                  batch.unloadingFloor === "ground"
+                    ? "border-etukas-red bg-etukas-pink text-etukas-red"
+                    : "border-gray-200 bg-gray-50 text-gray-600"
+                }`}
+              >
+                Ground Floor
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onSetUnloading(batch.id, "upper", Math.max(1, batch.upperFloorNumber || 1))
+                }
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                  batch.unloadingFloor === "upper"
+                    ? "border-etukas-red bg-etukas-pink text-etukas-red"
+                    : "border-gray-200 bg-gray-50 text-gray-600"
+                }`}
+              >
+                Upper Floor (+₹{batch.unloading.upper_floor_extra_per_bag_inr}/bag/floor)
+              </button>
+              {batch.unloadingFloor === "upper" ? (
+                <select
+                  aria-label="Upper floor number"
+                  value={batch.upperFloorNumber || 1}
+                  onChange={(e) =>
+                    onSetUnloading(batch.id, "upper", Number(e.target.value) || 1)
+                  }
+                  className="h-7 rounded-lg border border-gray-300 bg-white px-2 text-[11px] font-extrabold text-etukas-black"
+                >
+                  {[1, 2, 3, 4].map((fl) => (
+                    <option key={fl} value={fl}>
+                      Floor {fl}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
         <p className="flex items-center gap-1.5 text-[11px] text-gray-500">
           <Info size={12} className="shrink-0 text-etukas-red" />

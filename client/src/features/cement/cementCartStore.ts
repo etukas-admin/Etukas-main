@@ -237,6 +237,26 @@ export function removeCementCartBatch(batchId: string): void {
   writeCementCartBatches(existing.filter((b) => b.id !== batchId));
 }
 
+export function setCementBatchUnloading(
+  batchId: string,
+  unloadingFloor: CementUnloadingFloor,
+  upperFloorNumber: number = 1
+): void {
+  const safeFloorNum = Math.max(1, Math.min(20, Math.round(upperFloorNumber)));
+  const existing = readCementCartBatches();
+  const next = existing.map((batch) =>
+    batch.id === batchId
+      ? {
+          ...batch,
+          unloadingFloor,
+          upperFloorNumber: unloadingFloor === "upper" ? safeFloorNum : 1,
+          updatedAt: new Date().toISOString()
+        }
+      : batch
+  );
+  writeCementCartBatches(next);
+}
+
 export function clearCementCartBatches(): void {
   writeCementCartBatches([]);
 }
@@ -286,6 +306,7 @@ export function useCementCart() {
     summary,
     upsertBatch: upsertCementCartBatch,
     updateLineQuantity: updateCementBatchLineQuantity,
+    setBatchUnloading: setCementBatchUnloading,
     removeBatch: removeCementCartBatch,
     clearAll: clearCementCartBatches
   };

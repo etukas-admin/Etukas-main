@@ -49,7 +49,7 @@ export function useCementBrands(params?: {
     }));
   }, [params?.tier, params?.stage, params?.q]);
 
-  const brands = query.data && query.data.length > 0 ? query.data : fallbackBrands;
+  const brands = query.data !== undefined ? query.data : fallbackBrands;
 
   return {
     ...query,

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Calculator,
   Check,
@@ -182,7 +182,9 @@ export function TmtSellerConfigurator({
 
   // Image upload / auto-suggested brand banner state
   const [imageBase64, setImageBase64] = useState<string | undefined>(undefined);
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(
+    editingListing?.product?.images?.[0]?.url ?? null
+  );
   const [rawImage, setRawImage] = useState<string | null>(null);
   const [showCropModal, setShowCropModal] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
@@ -249,6 +251,15 @@ export function TmtSellerConfigurator({
       })
     );
   };
+
+  useEffect(() => {
+    if (
+      filteredBrands.length > 0 &&
+      !filteredBrands.some((b) => b.slug === selectedBrandSlug)
+    ) {
+      handleSelectBrand(filteredBrands[0].slug);
+    }
+  }, [filteredBrands, selectedBrandSlug]);
 
   const toggleGrade = (grade: TmtGrade) => {
     if (editingListing) {
@@ -461,30 +472,43 @@ export function TmtSellerConfigurator({
                 className="h-9 w-full rounded-lg border border-gray-300 bg-white pl-8 pr-3 text-xs font-medium outline-none focus:border-orange-500"
               />
             </div>
-            <select
-              value={selectedBrandSlug}
-              onChange={(e) => handleSelectBrand(e.target.value)}
-              className="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-bold text-gray-900 shadow-xs focus:border-orange-500 focus:outline-none"
-            >
-              <optgroup label="Tier-1 National Primary Brands">
-                {filteredBrands
-                  .filter((b) => b.tier === "primary")
-                  .map((b) => (
-                    <option key={b.slug} value={b.slug}>
-                      {b.name} — {b.manufacturer}
-                    </option>
-                  ))}
-              </optgroup>
-              <optgroup label="Telangana & AP Regional Brands">
-                {filteredBrands
-                  .filter((b) => b.tier === "regional")
-                  .map((b) => (
-                    <option key={b.slug} value={b.slug}>
-                      {b.name} — {b.origin_region}
-                    </option>
-                  ))}
-              </optgroup>
-            </select>
+            {filteredBrands.length === 0 ? (
+              <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <span>No steel brand matching &ldquo;{brandSearch}&rdquo;.</span>
+                <button
+                  type="button"
+                  onClick={() => setBrandSearch("")}
+                  className="font-bold text-orange-700 underline"
+                >
+                  Clear search
+                </button>
+              </div>
+            ) : (
+              <select
+                value={selectedBrandSlug}
+                onChange={(e) => handleSelectBrand(e.target.value)}
+                className="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-bold text-gray-900 shadow-xs focus:border-orange-500 focus:outline-none"
+              >
+                <optgroup label="Tier-1 National Primary Brands">
+                  {filteredBrands
+                    .filter((b) => b.tier === "primary")
+                    .map((b) => (
+                      <option key={b.slug} value={b.slug}>
+                        {b.name} — {b.manufacturer}
+                      </option>
+                    ))}
+                </optgroup>
+                <optgroup label="Telangana & AP Regional Brands">
+                  {filteredBrands
+                    .filter((b) => b.tier === "regional")
+                    .map((b) => (
+                      <option key={b.slug} value={b.slug}>
+                        {b.name} — {b.origin_region}
+                      </option>
+                    ))}
+                </optgroup>
+              </select>
+            )}
           </div>
 
           {/* Grade Multi-Select + Rod Length */}

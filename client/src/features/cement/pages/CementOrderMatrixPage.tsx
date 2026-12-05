@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   Sparkles,
+  Store,
   Tag,
   Truck
 } from "lucide-react";
@@ -42,8 +43,8 @@ import {
 } from "../../../types/cement";
 import { CementBrandVisual } from "../components/CementBrandVisual";
 import { CementBagCalculatorDrawer } from "../components/CementBagCalculatorDrawer";
-import { upsertCementCartBatch } from "../cementCartStore";
-import { useCementBrandDetail } from "../useCementCatalog";
+import { upsertCementCartBatch, useCementCart } from "../cementCartStore";
+import { useCementBrandDetail, useCementBrands } from "../useCementCatalog";
 import { cn } from "../../../lib/utils";
 
 const BAG_QUICK_PRESETS = [
@@ -62,18 +63,24 @@ const TON_QUICK_PRESETS = [
 
 export function CementOrderMatrixPage() {
   const { brandSlug } = useParams<{ brandSlug: string }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const cementCart = useCementCart();
 
   const [activeAddress, setActiveAddress] = useState(getSelectedAddress);
   const [deliveryLabel, setDeliveryLabel] = useState(getDeliveryLabel);
+  const [selectedOfferId, setSelectedOfferId] = useState<string>(
+    () => searchParams.get("seller") || ""
+  );
   const [uom, setUom] = useState<CementOrderUom>("bags");
   const [bagsByVariantId, setBagsByVariantId] = useState<Record<string, number>>({});
+  const [tonDraftByVariantId, setTonDraftByVariantId] = useState<Record<string, string>>({});
   const [packagingByVariantId, setPackagingByVariantId] = useState<
     Record<string, CementPackaging>
   >({});
   const [unloadingFloor, setUnloadingFloor] =
     useState<CementUnloadingFloor>("ground");
   const [upperFloorNumber, setUpperFloorNumber] = useState<number>(1);
+  const [hydratedBatchId, setHydratedBatchId] = useState<string | null>(null);
   const [isCalcOpen, setIsCalcOpen] = useState(false);
   const [calcBanner, setCalcBanner] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -92,18 +99,80 @@ export function CementOrderMatrixPage() {
     };
   }, []);
 
-  const { brand, isLoading } = useCementBrandDetail(brandSlug, {
-    city: activeAddress?.city || activeAddress?.district,
+  const locationCity = activeAddress?.city || activeAddress?.district;
+
+  const { brand: defaultBrand, offers, isLoading } = useCementBrandDetail(brandSlug, {
+    city: locationCity,
     latitude: activeAddress?.latitude,
     longitude: activeAddress?.longitude
   });
+
+  const brand = useMemo(() => {
+    if (offers.length > 0 && selectedOfferId) {
+      return offers.find((o) => o.store_product_id === selectedOfferId) ?? offers[0] ?? defaultBrand;
+    }
+    return defaultBrand;
+  }, [defaultBrand, offers, selectedOfferId]);
+
+  const hasLiveSeller = Boolean(brand?.has_live_seller_listing && brand?.store_product_id);
+
+  const { brands: allBrands } = useCementBrands({
+    city: locationCity,
+    latitude: activeAddress?.latitude,
+    longitude: activeAddress?.longitude
+  });
+  const liveAlternateBrands = useMemo(
+    () =>
+      allBrands.filter(
+        (b) =>
+          b.has_live_seller_listing &&
+          Boolean(b.store_product_id) &&
+          b.slug !== brand?.slug
+      ),
+    [allBrands, brand?.slug]
+  );
 
   const variants: CementVariant[] = useMemo(() => {
     if (!brand) return [];
     return brand.variants.filter((v) => v.is_active !== false);
   }, [brand]);
 
-  // Apply ?calcBags=...&calcGrade=... from Hub Bag Calculator if present
+  // Hydrate existing cart batch on load / seller selection (unless ?calcBags= overrides)
+  const existingMatchingBatch = useMemo(() => {
+    if (!brand) return undefined;
+    const expectedStoreId = brand.store_id || `cement-depot-${brand.slug}`;
+    const expectedId = `${brand.slug}__${expectedStoreId}`;
+    return cementCart.batches.find(
+      (b) =>
+        b.id === expectedId ||
+        (b.brandSlug === brand.slug &&
+          Boolean(brand.store_product_id) &&
+          b.storeProductId === brand.store_product_id)
+    );
+  }, [cementCart.batches, brand]);
+
+  useEffect(() => {
+    if (!brand || !existingMatchingBatch) return;
+    const calcBags = Number(searchParams.get("calcBags") || "0");
+    if (Number.isFinite(calcBags) && calcBags > 0) return;
+    const hydrateKey = `${existingMatchingBatch.id}__${existingMatchingBatch.updatedAt}`;
+    if (hydratedBatchId === hydrateKey) return;
+
+    const nextBags: Record<string, number> = {};
+    const nextPkg: Record<string, CementPackaging> = {};
+    for (const line of existingMatchingBatch.lines) {
+      nextBags[line.variantId] = line.bags;
+      nextPkg[line.variantId] = line.packaging;
+    }
+    setBagsByVariantId(nextBags);
+    setPackagingByVariantId(nextPkg);
+    setUom(existingMatchingBatch.uomPreference);
+    setUnloadingFloor(existingMatchingBatch.unloadingFloor);
+    setUpperFloorNumber(existingMatchingBatch.upperFloorNumber);
+    setHydratedBatchId(hydrateKey);
+  }, [brand, existingMatchingBatch, hydratedBatchId, searchParams]);
+
+  // Apply ?calcBags=...&calcGrade=... from Hub Bag Calculator and strip query params once consumed
   useEffect(() => {
     const calcBags = Number(searchParams.get("calcBags") || "0");
     const calcGrade = searchParams.get("calcGrade") as CementGrade | null;
@@ -114,13 +183,18 @@ export function CementOrderMatrixPage() {
       (calcGrade && variants.find((v) => v.grade === calcGrade)) ?? variants[0];
     if (matched) {
       setBagsByVariantId({ [matched.id]: Math.round(calcBags) });
+      setTonDraftByVariantId({});
       setCalcBanner(
         `Applied Bag Calculator estimate: ${Math.round(calcBags)} bags (${bagsToTons(
           Math.round(calcBags)
         ).toFixed(2)} MT) to ${matched.name}`
       );
+      const next = new URLSearchParams(searchParams);
+      next.delete("calcBags");
+      next.delete("calcGrade");
+      setSearchParams(next, { replace: true });
     }
-  }, [brand, variants, searchParams]);
+  }, [brand, variants, searchParams, setSearchParams]);
 
   const setVariantBags = (variantId: string, bags: number, maxStock?: number) => {
     const clamped = Math.max(0, Math.round(bags));
@@ -138,6 +212,12 @@ export function CementOrderMatrixPage() {
     delta: number,
     maxStock?: number
   ) => {
+    setTonDraftByVariantId((prev) => {
+      if (prev[variantId] === undefined) return prev;
+      const next = { ...prev };
+      delete next[variantId];
+      return next;
+    });
     const current = bagsByVariantId[variantId] ?? 0;
     setVariantBags(variantId, current + delta, maxStock);
   };
@@ -230,13 +310,16 @@ export function CementOrderMatrixPage() {
 
   const handleMeetMoq = () => {
     if (!brand || variants.length === 0) return;
+    setTonDraftByVariantId({});
     const firstActive =
       variants.find((v) => (bagsByVariantId[v.id] ?? 0) > 0) ?? variants[0];
     setVariantBags(firstActive.id, brand.moq_bags, firstActive.stock_bags);
   };
 
   const handleAddToCart = () => {
-    if (!brand || totals.totalBags === 0 || isSubmitting) return;
+    if (!brand || !hasLiveSeller || totals.totalBags === 0 || !isMoqSatisfied || isSubmitting) {
+      return;
+    }
     setIsSubmitting(true);
     try {
       const resolvedPackaging: Record<string, CementPackaging> = {};
@@ -255,9 +338,11 @@ export function CementOrderMatrixPage() {
 
       if (batch) {
         setCartNotice(
-          `Added ${totals.totalBags.toLocaleString("en-IN")} bags (${totals.totalTons.toFixed(
-            2
-          )} MT) of ${brand.name} across ${totals.selectedRows} grade(s) to your cart.`
+          `${existingMatchingBatch ? "Updated cart batch:" : "Added"} ${totals.totalBags.toLocaleString(
+            "en-IN"
+          )} bags (${totals.totalTons.toFixed(2)} MT) of ${brand.name} across ${
+            totals.selectedRows
+          } grade(s) in your cart.`
         );
       }
     } finally {
@@ -346,9 +431,15 @@ export function CementOrderMatrixPage() {
                       BIS {code}
                     </span>
                   ))}
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800 ring-1 ring-emerald-200">
-                    <ShieldCheck size={12} /> {CEMENT_FRESHNESS_GUARANTEE}
-                  </span>
+                  {brand.is_fresh_stock ? (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800 ring-1 ring-emerald-200">
+                      <ShieldCheck size={12} /> {CEMENT_FRESHNESS_GUARANTEE} (Batch: {brand.batch_date})
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800 ring-1 ring-amber-200">
+                      <AlertTriangle size={12} /> Stock Batch Date: {brand.batch_date} ({brand.freshness_days}d old)
+                    </span>
+                  )}
                   <span className="rounded-lg bg-etukas-pink px-2 py-0.5 text-[11px] font-extrabold text-etukas-red">
                     MOQ: {brand.moq_bags} Bags
                   </span>
@@ -377,7 +468,10 @@ export function CementOrderMatrixPage() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setUom("bags")}
+                  onClick={() => {
+                    setUom("bags");
+                    setTonDraftByVariantId({});
+                  }}
                   className={cn(
                     "rounded-lg px-3 py-1.5 text-xs font-extrabold transition",
                     uom === "bags"
@@ -389,7 +483,10 @@ export function CementOrderMatrixPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setUom("tons")}
+                  onClick={() => {
+                    setUom("tons");
+                    setTonDraftByVariantId({});
+                  }}
                   className={cn(
                     "rounded-lg px-3 py-1.5 text-xs font-extrabold transition",
                     uom === "tons"
@@ -406,6 +503,83 @@ export function CementOrderMatrixPage() {
       </section>
 
       <div className="mx-auto max-w-7xl space-y-4 px-4 py-5 lg:px-6">
+        {/* Multi-Seller Picker OR Indicative Reference Guard */}
+        {offers.length > 1 ? (
+          <div className="rounded-2xl border border-gray-200 bg-white p-3.5 shadow-xs">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-black text-etukas-black">
+              <Store size={14} className="text-etukas-red" />
+              <span>Choose Verified Local Cement Depot ({offers.length} stores)</span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {offers.map((offer) => {
+                const selected = offer.store_product_id === brand.store_product_id;
+                return (
+                  <button
+                    key={offer.store_product_id}
+                    type="button"
+                    onClick={() => setSelectedOfferId(offer.store_product_id || "")}
+                    className={cn(
+                      "rounded-xl border p-2.5 text-left text-xs transition",
+                      selected
+                        ? "border-etukas-red bg-etukas-pink/60 ring-1 ring-etukas-red/30"
+                        : "border-gray-200 bg-gray-50 hover:border-gray-300"
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="truncate font-black text-etukas-black">
+                        {offer.store_name}
+                      </strong>
+                      <span className="shrink-0 font-black text-etukas-red">
+                        ₹{offer.starting_price_per_bag_inr.toLocaleString("en-IN")}/bag
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-gray-500">
+                      {offer.store_city}
+                      {offer.distance_km != null ? ` • ${offer.distance_km} km` : ""} • MOQ{" "}
+                      {offer.moq_bags} bags
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : !hasLiveSeller ? (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 shadow-xs">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-700" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div>
+                  <strong className="font-extrabold">
+                    Indicative Market Rate — No Verified Depot Stocked Yet
+                  </strong>
+                  <p className="mt-0.5 leading-relaxed text-amber-900">
+                    Use the grade matrix and bag calculator below to plan your RCC slab or masonry requirement. Select an active verified seller below to place an instant order.
+                  </p>
+                </div>
+                {liveAlternateBrands.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-amber-900">
+                      Live Verified Sellers:
+                    </span>
+                    {liveAlternateBrands.slice(0, 4).map((alt) => (
+                      <Link
+                        key={`${alt.slug}-${alt.store_product_id}`}
+                        to={`/products/cement/${encodeURIComponent(alt.slug)}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-extrabold text-etukas-black hover:border-etukas-red hover:text-etukas-red"
+                      >
+                        <span>
+                          {alt.name} ({alt.store_name || alt.store_city})
+                        </span>
+                        <ArrowRight size={11} />
+                      </Link>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         {/* Dynamic Bulk Slab Pricing Strip */}
         <section
           aria-label="Bulk slab pricing"
@@ -434,53 +608,71 @@ export function CementOrderMatrixPage() {
           </div>
 
           <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {brand.bulk_slabs.map((slab) => {
-              const active = totals.appliedSlab?.min_bags === slab.min_bags;
-              const samplePrice =
-                brand.starting_price_per_bag_inr - slab.discount_per_bag_inr;
-              return (
-                <div
-                  key={slab.label}
-                  className={cn(
-                    "flex items-center justify-between rounded-xl border px-3 py-2 text-xs transition",
-                    active
-                      ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-300"
-                      : "border-gray-200 bg-gray-50"
-                  )}
-                >
-                  <div>
-                    <span
-                      className={cn(
-                        "block font-black",
-                        active ? "text-emerald-900" : "text-etukas-black"
-                      )}
-                    >
-                      {slab.label}
-                    </span>
-                    <span className="text-[10px] font-semibold text-gray-500">
-                      {slab.discount_per_bag_inr === 0
-                        ? "Standard Depot Rate"
-                        : `Save ₹${slab.discount_per_bag_inr} / bag`}
-                    </span>
-                  </div>
-                  <div className="text-right">
-                    <span
-                      className={cn(
-                        "text-sm font-black tabular-nums",
-                        active ? "text-emerald-700" : "text-etukas-black"
-                      )}
-                    >
-                      From ₹{samplePrice}/bag
-                    </span>
-                    {active ? (
-                      <span className="block text-[10px] font-extrabold text-emerald-700">
-                        ACTIVE TIER ✓
+            {(() => {
+              const firstSlab = brand.bulk_slabs[0];
+              const displaySlabs =
+                firstSlab && firstSlab.min_bags > brand.moq_bags
+                  ? [
+                      {
+                        min_bags: brand.moq_bags,
+                        max_bags: firstSlab.min_bags - 1,
+                        discount_per_bag_inr: 0,
+                        label: `${brand.moq_bags}–${firstSlab.min_bags - 1} Bags`
+                      },
+                      ...brand.bulk_slabs
+                    ]
+                  : brand.bulk_slabs;
+              return displaySlabs.map((slab) => {
+                const active = totals.appliedSlab
+                  ? totals.appliedSlab.min_bags === slab.min_bags
+                  : totals.totalBags >= slab.min_bags &&
+                    (slab.max_bags == null || totals.totalBags <= slab.max_bags);
+                const samplePrice =
+                  brand.starting_price_per_bag_inr - slab.discount_per_bag_inr;
+                return (
+                  <div
+                    key={slab.label}
+                    className={cn(
+                      "flex items-center justify-between rounded-xl border px-3 py-2 text-xs transition",
+                      active
+                        ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-300"
+                        : "border-gray-200 bg-gray-50"
+                    )}
+                  >
+                    <div>
+                      <span
+                        className={cn(
+                          "block font-black",
+                          active ? "text-emerald-900" : "text-etukas-black"
+                        )}
+                      >
+                        {slab.label}
                       </span>
-                    ) : null}
+                      <span className="text-[10px] font-semibold text-gray-500">
+                        {slab.discount_per_bag_inr === 0
+                          ? "Standard Depot Rate"
+                          : `Save ₹${slab.discount_per_bag_inr} / bag`}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span
+                        className={cn(
+                          "text-sm font-black tabular-nums",
+                          active ? "text-emerald-700" : "text-etukas-black"
+                        )}
+                      >
+                        From ₹{samplePrice}/bag
+                      </span>
+                      {active ? (
+                        <span className="block text-[10px] font-extrabold text-emerald-700">
+                          ACTIVE TIER ✓
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              });
+            })()}
           </div>
         </section>
 
@@ -744,10 +936,31 @@ export function CementOrderMatrixPage() {
                           min={0}
                           step="0.5"
                           aria-label={`${v.name} metric tons`}
-                          value={tons || ""}
+                          value={
+                            tonDraftByVariantId[v.id] !== undefined
+                              ? tonDraftByVariantId[v.id]
+                              : tons || ""
+                          }
                           placeholder="0.0"
-                          onChange={(e) =>
-                            setVariantTons(v, parseFloat(e.target.value || "0"))
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setTonDraftByVariantId((prev) => ({ ...prev, [v.id]: raw }));
+                            if (raw.trim() === "") {
+                              setVariantTons(v, 0);
+                              return;
+                            }
+                            const parsed = parseFloat(raw);
+                            if (!Number.isNaN(parsed) && parsed >= 0) {
+                              setVariantTons(v, parsed);
+                            }
+                          }}
+                          onBlur={() =>
+                            setTonDraftByVariantId((prev) => {
+                              if (prev[v.id] === undefined) return prev;
+                              const next = { ...prev };
+                              delete next[v.id];
+                              return next;
+                            })
                           }
                           className="h-9 w-16 border-y border-gray-200 bg-white px-1 text-center text-sm font-extrabold tabular-nums text-etukas-black outline-none focus:bg-red-50/40"
                         />
@@ -1017,13 +1230,34 @@ export function CementOrderMatrixPage() {
                                 min={0}
                                 step="0.5"
                                 aria-label={`${v.name} metric tons`}
-                                value={tons || ""}
+                                value={
+                                  tonDraftByVariantId[v.id] !== undefined
+                                    ? tonDraftByVariantId[v.id]
+                                    : tons || ""
+                                }
                                 placeholder="0.0"
-                                onChange={(e) =>
-                                  setVariantTons(
-                                    v,
-                                    parseFloat(e.target.value || "0")
-                                  )
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setTonDraftByVariantId((prev) => ({
+                                    ...prev,
+                                    [v.id]: raw
+                                  }));
+                                  if (raw.trim() === "") {
+                                    setVariantTons(v, 0);
+                                    return;
+                                  }
+                                  const parsed = parseFloat(raw);
+                                  if (!Number.isNaN(parsed) && parsed >= 0) {
+                                    setVariantTons(v, parsed);
+                                  }
+                                }}
+                                onBlur={() =>
+                                  setTonDraftByVariantId((prev) => {
+                                    if (prev[v.id] === undefined) return prev;
+                                    const next = { ...prev };
+                                    delete next[v.id];
+                                    return next;
+                                  })
                                 }
                                 className="h-9 w-16 border-y border-gray-200 bg-white px-1 text-center text-sm font-extrabold tabular-nums text-etukas-black outline-none focus:bg-red-50/40"
                               />
@@ -1160,7 +1394,7 @@ export function CementOrderMatrixPage() {
         className="fixed inset-x-0 bottom-[calc(3.55rem+env(safe-area-inset-bottom,0px))] z-30 border-t border-red-900/40 bg-gradient-to-r from-[#8f1419] via-[#C52228] to-[#9e141a] text-white shadow-[0_-6px_24px_rgba(0,0,0,0.22)] md:bottom-0 md:pb-safe"
       >
         <div className="mx-auto flex max-w-7xl flex-col gap-2.5 px-3 py-2.5 sm:px-4 sm:py-3 md:flex-row md:items-center md:justify-between lg:px-6">
-          <div className="grid grid-cols-4 items-center gap-2 md:flex md:items-center md:gap-5">
+          <div className="grid grid-cols-2 items-center gap-x-3 gap-y-1.5 sm:grid-cols-4 md:flex md:items-center md:gap-5">
             <div>
               <span className="block text-[9px] font-bold uppercase tracking-wider text-red-100/80 sm:text-[10px]">
                 Total Bags
@@ -1173,7 +1407,7 @@ export function CementOrderMatrixPage() {
               </span>
             </div>
 
-            <div className="border-l border-white/20 pl-2 md:pl-4">
+            <div className="border-l border-white/20 pl-3 md:pl-4">
               <span className="block text-[9px] font-bold uppercase tracking-wider text-red-100/80 sm:text-[10px]">
                 Bulk Savings
               </span>
@@ -1185,7 +1419,7 @@ export function CementOrderMatrixPage() {
               </span>
             </div>
 
-            <div className="border-l border-white/20 pl-2 md:pl-4">
+            <div className="sm:border-l sm:border-white/20 sm:pl-2 md:pl-4">
               <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-red-100/80 sm:text-[10px]">
                 <Truck size={10} /> Vehicle Fit
               </span>
@@ -1199,7 +1433,7 @@ export function CementOrderMatrixPage() {
               ) : null}
             </div>
 
-            <div className="border-l border-white/20 pl-2 text-right md:pl-4 md:text-left">
+            <div className="border-l border-white/20 pl-3 text-left md:pl-4">
               <span className="block text-[9px] font-bold uppercase tracking-wider text-red-100/80 sm:text-[10px]">
                 Total (incl. GST)
               </span>
@@ -1217,21 +1451,27 @@ export function CementOrderMatrixPage() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              disabled={totals.totalBags === 0 || isSubmitting}
+              disabled={!hasLiveSeller || totals.totalBags === 0 || !isMoqSatisfied || isSubmitting}
               onClick={handleAddToCart}
               className={cn(
                 "flex w-full items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black shadow-md transition sm:text-sm md:w-auto",
-                totals.totalBags === 0
-                  ? "cursor-not-allowed bg-white/25 text-white/70"
+                !hasLiveSeller || totals.totalBags === 0 || !isMoqSatisfied
+                  ? "cursor-not-allowed bg-white/25 text-white/75"
                   : "bg-white text-etukas-red hover:bg-amber-50 active:scale-[0.98]"
               )}
             >
               <ShoppingCart size={15} />
               <span>
-                {isSubmitting
+                {!hasLiveSeller
+                  ? "No Local Seller Stock Yet"
+                  : isSubmitting
                   ? "Adding..."
                   : totals.totalBags === 0
                   ? "Select Bags to Order"
+                  : !isMoqSatisfied
+                  ? `Min Order: ${brand.moq_bags} Bags`
+                  : existingMatchingBatch
+                  ? "Update Cart Batch"
                   : "Add Selected Bags to Cart"}
               </span>
               <ArrowRight size={15} />

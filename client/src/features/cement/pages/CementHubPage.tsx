@@ -94,10 +94,16 @@ function CementBrandCard({ brand }: { brand: CementBrandCatalogItem }) {
             </div>
 
             <div className="text-right">
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                {brand.has_live_seller_listing ? "Live Depot" : "Live Rate"}
-              </span>
+              {brand.has_live_seller_listing && brand.store_product_id ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                  Verified Seller
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  Indicative Rate
+                </span>
+              )}
               <p className="mt-1 flex items-center justify-end gap-1 text-[10px] font-semibold text-gray-500">
                 <Truck size={10} className="text-etukas-red" />
                 <span className="max-w-[105px] truncate">
@@ -121,9 +127,13 @@ function CementBrandCard({ brand }: { brand: CementBrandCatalogItem }) {
           {brand.has_live_seller_listing && brand.store_name ? (
             <p className="mt-1.5 flex items-center justify-center gap-1 text-[10px] font-semibold text-gray-500">
               <CheckCircle2 size={11} className="text-emerald-600" />
-              <span>Depot: {brand.store_name}</span>
+              <span>Seller: {brand.store_name}</span>
             </p>
-          ) : null}
+          ) : (
+            <p className="mt-1.5 text-center text-[10px] font-medium text-amber-700">
+              Reference estimate • Check live local sellers
+            </p>
+          )}
         </div>
       </div>
     </article>
@@ -149,6 +159,19 @@ export function CementHubPage() {
   const [isCalcOpen, setIsCalcOpen] = useState(false);
 
   useEffect(() => {
+    const paramStage = (searchParams.get("stage") as CementStageFilter | null) ?? "all";
+    const normalized: CementStageFilter =
+      paramStage === "rcc" ||
+      paramStage === "brickwork" ||
+      paramStage === "waterproof"
+        ? paramStage
+        : "all";
+    if (normalized !== selectedStage) {
+      setSelectedStage(normalized);
+    }
+  }, [searchParams, selectedStage]);
+
+  useEffect(() => {
     const syncLocation = () => {
       setActiveAddress(getSelectedAddress());
       setDeliveryLabel(getDeliveryLabel());
@@ -167,6 +190,14 @@ export function CementHubPage() {
     tier: selectedTier,
     stage: selectedStage,
     q: searchQuery,
+    city: activeAddress?.city || activeAddress?.district,
+    latitude: activeAddress?.latitude,
+    longitude: activeAddress?.longitude
+  });
+
+  const { brands: allBrands } = useCementBrands({
+    tier: "all",
+    stage: "all",
     city: activeAddress?.city || activeAddress?.district,
     latitude: activeAddress?.latitude,
     longitude: activeAddress?.longitude
@@ -445,12 +476,13 @@ export function CementHubPage() {
       <CementBagCalculatorDrawer
         isOpen={isCalcOpen}
         onClose={() => setIsCalcOpen(false)}
-        onApply={({ bags, recommendedGrade }) => {
-          const target = brands[0];
-          if (!target) return;
+        brands={allBrands}
+        onApply={({ bags, recommendedGrade, brandSlug }) => {
+          const targetSlug = brandSlug || brands[0]?.slug || allBrands[0]?.slug;
+          if (!targetSlug) return;
           navigate(
             `/products/cement/${encodeURIComponent(
-              target.slug
+              targetSlug
             )}?calcBags=${bags}&calcGrade=${encodeURIComponent(recommendedGrade)}`
           );
         }}

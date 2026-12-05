@@ -35,6 +35,21 @@ import { useCartQuery } from "../cart/useCart";
 import { clearTmtCartBatches } from "../tmt/tmtCartStore";
 import { clearBricksCartBatches } from "../bricks/bricksCartStore";
 import { clearCementCartBatches } from "../cement/cementCartStore";
+import {
+  calculateUnloadingChargeInr,
+  getApplicableBulkSlab,
+  type BricksBulkSlab,
+  type BricksSubCategory,
+  type BricksUnloadingConfig
+} from "../../types/bricks";
+import {
+  calculateCementUnloadingInr,
+  getApplicableCementBulkSlab,
+  type CementBulkSlab,
+  type CementPackaging,
+  type CementUnloadingConfig,
+  type CementUnloadingFloor
+} from "../../types/cement";
 import { getSelectedAddress, DEFAULT_CONSTRUCTION_SITE, type DeliveryAddress } from "../location/locationStore";
 import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 import { formatMoney } from "../../lib/utils";
@@ -106,7 +121,12 @@ export function CheckoutPage() {
         imageUrl: item.imageUrl || item.storeProduct?.product?.images?.[0]?.url || FALLBACK_PRODUCT_IMAGE,
         category: item.category || item.storeProduct?.product?.category?.name || "Building Material",
         storeId: item.storeId || item.storeProduct?.store?.id || "",
-        storeName: item.storeName || item.storeProduct?.store?.name || "Etukas Verified Partner Store"
+        storeName: item.storeName || item.storeProduct?.store?.name || "Etukas Verified Partner Store",
+        packaging: item.packaging as CementPackaging | undefined,
+        includeUnloading: item.includeUnloading as boolean | undefined,
+        unloadingFloor: item.unloadingFloor as CementUnloadingFloor | undefined,
+        upperFloorNumber: item.upperFloorNumber as number | undefined,
+        _batchPricing: item._batchPricing
       }));
     }
     if (cartQuery.data && cartQuery.data.items.length > 0) {
@@ -186,19 +206,151 @@ export function CheckoutPage() {
   // ─── Placed Order State ───
   const [placedOrder, setPlacedOrder] = useState<OrderRecord | null>(null);
 
-  // ─── Calculations ───
-  const sellingPriceMinor = useMemo(
-    () => items.reduce((sum, it) => sum + it.originalPriceMinor * it.quantity, 0),
-    [items]
-  );
-  const discountedPriceMinor = useMemo(
-    () => items.reduce((sum, it) => sum + it.priceMinor * it.quantity, 0),
-    [items]
-  );
-  const discountMinor = sellingPriceMinor - discountedPriceMinor;
+  const resolvedPricing = useMemo(() => {
+    const groupBySp = new Map<string, any[]>();
+    for (const it of items) {
+      if (!it.storeProductId || !it._batchPricing) continue;
+      const list = groupBySp.get(it.storeProductId) ?? [];
+      list.push(it);
+      groupBySp.set(it.storeProductId, list);
+    }
+
+    const effectivePriceByItemId = new Map<string, number>();
+    const canDecrementByItemId = new Map<string, boolean>();
+    let unloadingTotalMinor = 0;
+
+    for (const [, group] of groupBySp.entries()) {
+      const sampleMeta = group[0]._batchPricing;
+      if (sampleMeta?.kind === "bricks") {
+        const meta = sampleMeta as {
+          kind: "bricks";
+          subCategory: BricksSubCategory;
+          basePiecePriceInr: number;
+          blocksPerCbm: number;
+          moq: number;
+          moqUnit: "Bricks" | "CBM" | "Blocks";
+          bulkSlabs: BricksBulkSlab[];
+          unloading: BricksUnloadingConfig;
+        };
+        const totalPieces = group.reduce((s, x) => s + x.quantity, 0);
+        const totalCbm = Number(
+          group
+            .reduce(
+              (s, x) => s + x.quantity / Math.max(1, x._batchPricing?.blocksPerCbm || 450),
+              0
+            )
+            .toFixed(2)
+        );
+        const slab = getApplicableBulkSlab({
+          totalPieces,
+          totalCbm,
+          slabs: meta.bulkSlabs ?? []
+        });
+        const factor = slab ? 1 - slab.discount_percent / 100 : 1;
+
+        for (const it of group) {
+          const pieceRate = it._batchPricing.basePiecePriceInr;
+          effectivePriceByItemId.set(
+            it.id,
+            Math.max(1, Math.round(pieceRate * factor * 100))
+          );
+          const candidateQty = it.quantity - 1;
+          const nextTotalPieces = totalPieces - 1;
+          const nextTotalCbm = Number(
+            group
+              .reduce(
+                (s, x) =>
+                  s +
+                  (x.id === it.id ? candidateQty : x.quantity) /
+                    Math.max(1, x._batchPricing?.blocksPerCbm || 450),
+                0
+              )
+              .toFixed(2)
+          );
+          const moqOk =
+            meta.moqUnit === "CBM"
+              ? nextTotalCbm + 0.001 >= meta.moq
+              : nextTotalPieces >= meta.moq;
+          canDecrementByItemId.set(it.id, candidateQty >= 1 && moqOk);
+        }
+
+        if (group.some((x) => x.includeUnloading !== false) && meta.unloading?.mode === "extra") {
+          unloadingTotalMinor +=
+            calculateUnloadingChargeInr({
+              totalPieces,
+              totalCbm,
+              subCategory: meta.subCategory,
+              unloading: meta.unloading
+            }) * 100;
+        }
+      } else if (sampleMeta?.kind === "cement") {
+        const meta = sampleMeta as {
+          kind: "cement";
+          basePricePerBagInr: number;
+          laminatedExtraPerBagInr: number;
+          packaging: CementPackaging;
+          moqBags: number;
+          bulkSlabs: CementBulkSlab[];
+          unloading: CementUnloadingConfig;
+          unloadingFloor: CementUnloadingFloor;
+          upperFloorNumber: number;
+        };
+        const totalBags = group.reduce((s, x) => s + x.quantity, 0);
+        const slab = getApplicableCementBulkSlab(totalBags, meta.bulkSlabs ?? []);
+        const slabDiscount = slab?.discount_per_bag_inr ?? 0;
+
+        for (const it of group) {
+          const m = it._batchPricing;
+          const bagInr = Math.max(
+            1,
+            m.basePricePerBagInr +
+              (m.packaging === "laminated" ? m.laminatedExtraPerBagInr : 0) -
+              slabDiscount
+          );
+          effectivePriceByItemId.set(it.id, Math.round(bagInr * 100));
+          const candidateQty = it.quantity - 1;
+          canDecrementByItemId.set(
+            it.id,
+            candidateQty >= 1 && totalBags - 1 >= meta.moqBags
+          );
+        }
+
+        unloadingTotalMinor +=
+          calculateCementUnloadingInr({
+            totalBags,
+            floor: meta.unloadingFloor,
+            upperFloorNumber: meta.upperFloorNumber,
+            unloading: meta.unloading
+          }) * 100;
+      }
+    }
+
+    const sellingPriceMinor = items.reduce(
+      (sum, it) => sum + it.originalPriceMinor * it.quantity,
+      0
+    );
+    const discountedPriceMinor = items.reduce((sum, it) => {
+      const unitPrice = effectivePriceByItemId.get(it.id) ?? it.priceMinor;
+      return sum + unitPrice * it.quantity;
+    }, 0);
+
+    return {
+      effectivePriceByItemId,
+      canDecrementByItemId,
+      sellingPriceMinor,
+      discountedPriceMinor,
+      unloadingTotalMinor
+    };
+  }, [items]);
+
+  const sellingPriceMinor = resolvedPricing.sellingPriceMinor;
+  const discountedPriceMinor = resolvedPricing.discountedPriceMinor;
+  const unloadingTotalMinor = resolvedPricing.unloadingTotalMinor;
+  const discountMinor = Math.max(0, sellingPriceMinor - discountedPriceMinor);
   const protectPromiseFeeMinor = 4900; // ₹49 nominal protection & site inspection fee
   const deliveryFeeMinor = discountedPriceMinor > 500000 ? 0 : 25000; // Free delivery above ₹5000
-  const totalAmountMinor = discountedPriceMinor + protectPromiseFeeMinor + deliveryFeeMinor;
+  const totalAmountMinor =
+    discountedPriceMinor + unloadingTotalMinor + protectPromiseFeeMinor + deliveryFeeMinor;
   const totalSavingsMinor = discountMinor;
 
   // ─── Order Creation Mutation ───
@@ -208,14 +360,16 @@ export function CheckoutPage() {
       return res;
     },
     onSuccess: (data) => {
-      if ((location.state as any)?.hasTmtItems) {
-        clearTmtCartBatches();
-      }
-      if ((location.state as any)?.hasBricksItems) {
-        clearBricksCartBatches();
-      }
-      if ((location.state as any)?.hasCementItems) {
-        clearCementCartBatches();
+      if (!directItem) {
+        if ((location.state as any)?.hasTmtItems) {
+          clearTmtCartBatches();
+        }
+        if ((location.state as any)?.hasBricksItems) {
+          clearBricksCartBatches();
+        }
+        if ((location.state as any)?.hasCementItems) {
+          clearCementCartBatches();
+        }
       }
       setPlacedOrder(data.order);
       void queryClient.invalidateQueries({ queryKey: ["cart"] });
@@ -258,6 +412,10 @@ export function CheckoutPage() {
         variantLabel: it.variantLabel,
         brandSlug: it.brandSlug,
         grade: it.grade,
+        packaging: it.packaging,
+        includeUnloading: it.includeUnloading,
+        unloadingFloor: it.unloadingFloor,
+        upperFloorNumber: it.upperFloorNumber,
         productName: it.productName,
         unit: it.unit,
         quantity: it.quantity,
@@ -600,7 +758,12 @@ export function CheckoutPage() {
 
             {/* Product Item Cards (Screenshot 1) */}
             <div className="space-y-3">
-              {items.map((item) => (
+              {items.map((item) => {
+                const effectiveItemPriceMinor =
+                  resolvedPricing.effectivePriceByItemId.get(item.id) ?? item.priceMinor;
+                const canDecrementItem =
+                  resolvedPricing.canDecrementByItemId.get(item.id) ?? item.quantity > 1;
+                return (
                 <div
                   key={item.id}
                   className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 shadow-xs space-y-3.5"
@@ -653,7 +816,7 @@ export function CheckoutPage() {
                           {formatMoney(item.originalPriceMinor * item.quantity)}
                         </span>
                         <span className="text-sm sm:text-base font-black text-gray-900">
-                          {formatMoney(item.priceMinor * item.quantity)}
+                          {formatMoney(effectiveItemPriceMinor * item.quantity)}
                         </span>
                       </div>
 
@@ -669,7 +832,7 @@ export function CheckoutPage() {
                       <button
                         type="button"
                         onClick={() => updateItemQty(item.id, item.quantity - 1)}
-                        disabled={item.quantity <= 1}
+                        disabled={!canDecrementItem}
                         className="flex h-7 w-7 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 disabled:opacity-30 active:scale-95"
                       >
                         <Minus size={14} />
@@ -687,7 +850,7 @@ export function CheckoutPage() {
                     </div>
 
                     <div className="text-right text-xs font-bold text-gray-500">
-                      Total: <span className="font-black text-gray-900">{formatMoney(item.priceMinor * item.quantity)}</span>
+                      Total: <span className="font-black text-gray-900">{formatMoney(effectiveItemPriceMinor * item.quantity)}</span>
                     </div>
                   </div>
 
@@ -708,7 +871,8 @@ export function CheckoutPage() {
                     <span className="text-gray-400 font-bold">&gt;</span>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* WOW! Savings Zone (Screenshot 1) */}
@@ -756,6 +920,14 @@ export function CheckoutPage() {
                     {deliveryFeeMinor === 0 ? "FREE" : formatMoney(deliveryFeeMinor)}
                   </span>
                 </div>
+                {unloadingTotalMinor > 0 ? (
+                  <div className="flex justify-between">
+                    <span>Site Unloading &amp; Floor Shifting</span>
+                    <span className="font-semibold text-gray-900">
+                      {formatMoney(unloadingTotalMinor)}
+                    </span>
+                  </div>
+                ) : null}
 
                 <div className="flex justify-between border-t border-gray-200 pt-2.5 text-sm sm:text-base font-black text-gray-900">
                   <span>Total Amount</span>

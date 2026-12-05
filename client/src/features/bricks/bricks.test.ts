@@ -275,4 +275,39 @@ describe("bricksCartStore batch operations", () => {
     expect(updated[0].addons).toHaveLength(0);
     expect(updated[0].lines[0].pieces).toBe(2500);
   });
+
+  it("preserves live seller add-on storeProductId and sums unrounded CBM across sizes", () => {
+    const birla = BRICKS_MASTER_CATALOG.find((i) => i.slug === "birla-aerocon")!;
+    const v1 = birla.variants[0]; // 83.3 blocks/CBM
+    const v2 = birla.variants[1]; // 55.5 blocks/CBM
+    const mortar = computeBricksCrossSellItems({
+      subCategory: "aac-blocks",
+      totalPieces: 200,
+      totalCbm: 3
+    })[0];
+
+    const batch = upsertBricksCartBatch({
+      item: { ...birla, store_product_id: "sp-aac-1", store_id: "store-1" },
+      uomPreference: "cbm",
+      piecesByVariantLabel: {
+        [v1.label]: 100, // 1.20048 CBM
+        [v2.label]: 100  // 1.80180 CBM -> sum = 3.00228 -> 3.00 CBM
+      },
+      variants: birla.variants,
+      addons: [
+        {
+          ...mortar,
+          quantity: 2,
+          storeProductId: "sp-mortar-99",
+          storeId: "store-mortar-1",
+          storeName: "Sri Mortar Supply"
+        }
+      ]
+    });
+
+    expect(batch).not.toBeNull();
+    expect(batch!.addons[0].storeProductId).toBe("sp-mortar-99");
+    const totals = computeBricksBatchTotals(batch!);
+    expect(totals.totalCbm).toBe(3);
+  });
 });

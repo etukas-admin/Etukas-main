@@ -128,11 +128,20 @@ export function BricksSellerConfigurator({
   const initialSubCategory: BricksSubCategory =
     existingMeta?.sub_category ?? "red-clay-bricks";
   const initialSubInfo = getBricksSubCategoryInfo(initialSubCategory);
+  const initialMatchingPreset = existingMeta
+    ? BRICKS_MASTER_CATALOG.find(
+        (p) =>
+          p.sub_category === existingMeta.sub_category &&
+          p.slug === existingMeta.item_slug
+      )
+    : BRICKS_MASTER_CATALOG.find((p) => p.slug === "karimnagar-red-bricks");
 
   const [subCategory, setSubCategory] =
     useState<BricksSubCategory>(initialSubCategory);
   const [presetSlug, setPresetSlug] = useState<string>(
-    existingMeta?.item_slug ?? "karimnagar-red-bricks"
+    existingMeta
+      ? initialMatchingPreset?.slug ?? "custom"
+      : "karimnagar-red-bricks"
   );
   const [title, setTitle] = useState<string>(
     editingListing?.product?.name ?? "Karimnagar 1st Class Chamber Red Bricks"
@@ -213,7 +222,9 @@ export function BricksSellerConfigurator({
   );
 
   const [imageBase64, setImageBase64] = useState<string | undefined>(undefined);
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(
+    editingListing?.product?.images?.[0]?.url ?? null
+  );
   const [rawImage, setRawImage] = useState<string | null>(null);
   const [showCropModal, setShowCropModal] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
@@ -268,6 +279,9 @@ export function BricksSellerConfigurator({
 
   const handleSelectPreset = (slug: string) => {
     setPresetSlug(slug);
+    if (slug === "custom") {
+      return;
+    }
     const preset = BRICKS_MASTER_CATALOG.find((item) => item.slug === slug);
     if (!preset) return;
     setTitle(preset.name);
@@ -302,9 +316,7 @@ export function BricksSellerConfigurator({
   };
 
   const handleAutoCalculatePrices = () => {
-    const rawRate = Math.max(1, Number(baseRateInr) || 1);
-    const gstFactor = gstIncluded ? 1 : 1 + (Number(gstPercent) || 0) / 100;
-    const effectiveRate = rawRate * gstFactor;
+    const effectiveRate = Math.max(1, Number(baseRateInr) || 1);
 
     setRows((prev) =>
       prev.map((row, idx) => {
@@ -393,7 +405,7 @@ export function BricksSellerConfigurator({
 
     const payload: SellerBricksListingInput = {
       subCategory,
-      presetSlug: presetSlug || undefined,
+      presetSlug: presetSlug && presetSlug !== "custom" ? presetSlug : undefined,
       title: title.trim(),
       originOrBrand: originOrBrand.trim(),
       kilnMark: kilnMark.trim() || undefined,
@@ -507,6 +519,7 @@ export function BricksSellerConfigurator({
                   {p.name} ({p.origin_or_brand})
                 </option>
               ))}
+              <option value="custom">+ Custom / Own Kiln or Regional Brand</option>
             </select>
           </div>
 
@@ -517,10 +530,28 @@ export function BricksSellerConfigurator({
             <Input
               required
               value={originOrBrand}
-              onChange={(e) => setOriginOrBrand(e.target.value)}
+              onChange={(e) => {
+                const nextOrigin = e.target.value;
+                setOriginOrBrand(nextOrigin);
+                if (presetSlug && presetSlug !== "custom") {
+                  const matchedPreset = BRICKS_MASTER_CATALOG.find((p) => p.slug === presetSlug);
+                  if (
+                    matchedPreset &&
+                    nextOrigin.trim().toLowerCase() !==
+                      matchedPreset.origin_or_brand.toLowerCase()
+                  ) {
+                    setPresetSlug("custom");
+                  }
+                }
+              }}
               placeholder="e.g. Karimnagar, Kadiyam, SVB or Birla Aerocon, UltraTech, NCL"
               className="mt-1 h-9 bg-white text-xs font-bold"
             />
+            {presetSlug === "custom" ? (
+              <p className="mt-1 text-[10px] font-semibold text-orange-700">
+                Custom Kiln / Brand mode — this listing creates its own card in {getBricksSubCategoryInfo(subCategory).shortName}.
+              </p>
+            ) : null}
           </div>
 
           <div>
@@ -746,8 +777,17 @@ export function BricksSellerConfigurator({
                 onChange={(e) => setGstIncluded(e.target.checked)}
                 className="h-4 w-4 accent-orange-500"
               />
-              <span>Entered rate is already GST-inclusive</span>
+              <span>Entered rates are already GST-inclusive</span>
             </label>
+            {!gstIncluded ? (
+              <p className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                Ex-kiln rates will automatically include +{Number(gstPercent) || 0}% GST on buyer pages &amp; checkout (e.g.{" "}
+                {pricingUnit === "cbm"
+                  ? `₹${Math.round((Number(baseRateInr) || 0) * (1 + (Number(gstPercent) || 0) / 100)).toLocaleString("en-IN")}/CBM`
+                  : `₹${(Math.round((Number(baseRateInr) || 0) * (1 + (Number(gstPercent) || 0) / 100) * 100) / 100).toFixed(2)}/pc`}
+                ).
+              </p>
+            ) : null}
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-gray-800">
               <input
                 type="checkbox"

@@ -3,6 +3,7 @@ import { ArrowRight, Calculator, CheckCircle2, Info, Truck, X } from "lucide-rea
 import {
   calculateCementBagEstimate,
   recommendCementVehicle,
+  type CementBrandCatalogItem,
   type CementCalculatorTab,
   type CementGrade
 } from "../../../types/cement";
@@ -12,10 +13,12 @@ interface CementBagCalculatorDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   brandName?: string;
+  brands?: CementBrandCatalogItem[];
   onApply?: (result: {
     bags: number;
     recommendedGrade: CementGrade;
     tab: CementCalculatorTab;
+    brandSlug?: string;
   }) => void;
 }
 
@@ -23,9 +26,11 @@ export function CementBagCalculatorDrawer({
   isOpen,
   onClose,
   brandName,
+  brands,
   onApply
 }: CementBagCalculatorDrawerProps) {
   const [tab, setTab] = useState<CementCalculatorTab>("rcc");
+  const [selectedBrandSlug, setSelectedBrandSlug] = useState<string>("");
 
   // RCC Slab / Concrete inputs
   const [rccAreaSqFt, setRccAreaSqFt] = useState("1000");
@@ -39,6 +44,22 @@ export function CementBagCalculatorDrawer({
   // Plastering inputs
   const [plasterAreaSqFt, setPlasterAreaSqFt] = useState("800");
   const [plasterThicknessMm, setPlasterThicknessMm] = useState<"12mm" | "15mm">("12mm");
+
+  const resolvedBrands = brands ?? [];
+  const defaultLiveBrand =
+    resolvedBrands.find((b) => b.has_live_seller_listing && b.store_product_id) ??
+    resolvedBrands[0];
+  const effectiveBrandSlug =
+    selectedBrandSlug && resolvedBrands.some((b) => b.slug === selectedBrandSlug)
+      ? selectedBrandSlug
+      : defaultLiveBrand?.slug ?? "";
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!selectedBrandSlug && defaultLiveBrand) {
+      setSelectedBrandSlug(defaultLiveBrand.slug);
+    }
+  }, [isOpen, selectedBrandSlug, defaultLiveBrand]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -126,6 +147,28 @@ export function CementBagCalculatorDrawer({
 
         {/* Body */}
         <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+          {!brandName && resolvedBrands.length > 0 ? (
+            <div className="rounded-2xl border border-gray-200 bg-white p-3.5">
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-gray-600">
+                Target Cement Brand for Order
+              </label>
+              <select
+                value={effectiveBrandSlug}
+                onChange={(e) => setSelectedBrandSlug(e.target.value)}
+                className="mt-1.5 h-9 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-xs font-black text-etukas-black outline-none focus:border-etukas-red focus:bg-white"
+              >
+                {resolvedBrands.map((b) => (
+                  <option key={b.slug} value={b.slug}>
+                    {b.name} — From ₹{b.starting_price_per_bag_inr}/bag
+                    {b.has_live_seller_listing && b.store_name
+                      ? ` (${b.store_name})`
+                      : " (Reference)"}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
           {/* 3 Quick Tabs */}
           <div
             role="tablist"
@@ -391,7 +434,8 @@ export function CementBagCalculatorDrawer({
                 onApply({
                   bags: estimate.recommendedBags,
                   recommendedGrade: estimate.recommendedGrade,
-                  tab
+                  tab,
+                  brandSlug: effectiveBrandSlug || undefined
                 });
                 onClose();
               }}

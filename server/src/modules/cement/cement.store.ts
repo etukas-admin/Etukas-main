@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
   brandMatchesStageFilter,
   CEMENT_BAGS_PER_TON,
+  CEMENT_CATEGORY_SLUG,
   CEMENT_MASTER_BRANDS,
   findMasterCementBrandBySlug,
   getBatchAgeDays,
@@ -14,6 +15,8 @@ import {
   type CementStageFilter,
   type CementVariant
 } from "@etukas/shared";
+import { prisma } from "../../config/prisma.js";
+import { isMissingTmtSchemaError } from "../tmt/tmt.store.js";
 import { evaluateProductDeliveryRange } from "../../utils/geo.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -162,14 +165,122 @@ function mapLiveRecordToCementOffer(params: {
   };
 }
 
+export function resolveCementListingMetadata(sp: {
+  id: string;
+  product?: { category?: { slug?: string } | null; tmtMetadata?: any } | null;
+}): CementMetadata | null {
+  const rawMeta = (sp.product as any)?.tmtMetadata as (CementMetadata & { _kind?: string }) | null | undefined;
+  const catSlug = sp.product?.category?.slug;
+  if (rawMeta?._kind === "cement" || (catSlug === CEMENT_CATEGORY_SLUG && rawMeta?.brand_slug)) {
+    return rawMeta;
+  }
+  return getFallbackCementListingById(sp.id)?.metadata ?? null;
+}
+
+export function decrementCementMetadataStock(
+  meta: CementMetadata,
+  variantBagQtys: Map<string, number>
+): CementMetadata {
+  return {
+    ...meta,
+    variants: (meta.variants ?? []).map((v) => {
+      const dec = variantBagQtys.get(v.id) ?? 0;
+      if (dec <= 0) return v;
+      return { ...v, stock_bags: Math.max(0, v.stock_bags - dec) };
+    }),
+    updated_at: new Date().toISOString()
+  };
+}
+
 export async function fetchLiveCementOffers(location?: {
   city?: string;
   latitude?: number;
   longitude?: number;
 }): Promise<CementBrandCatalogItem[]> {
   const offers: CementBrandCatalogItem[] = [];
+  const seenListingIds = new Set<string>();
+
+  try {
+    const dbListings = await prisma.storeProduct.findMany({
+      where: {
+        isActive: true,
+        store: {
+          isActive: true,
+          sellerProfile: { verificationStatus: "APPROVED" }
+        },
+        product: {
+          category: { slug: CEMENT_CATEGORY_SLUG }
+        }
+      },
+      include: {
+        store: true,
+        product: {
+          include: {
+            category: true,
+            images: { orderBy: { sortOrder: "asc" }, take: 1 }
+          }
+        }
+      },
+      orderBy: { updatedAt: "desc" }
+    });
+
+    for (const row of dbListings) {
+      const fallback = getFallbackCementListingById(row.id);
+      const rawMeta = (row.product as any)?.tmtMetadata as (CementMetadata & { _kind?: string }) | null;
+      const meta =
+        rawMeta && (rawMeta._kind === "cement" || rawMeta.brand_slug)
+          ? rawMeta
+          : fallback?.metadata;
+      if (!meta?.brand_slug) continue;
+
+      const range = evaluateProductDeliveryRange({
+        customerLat: location?.latitude,
+        customerLng: location?.longitude,
+        customerCity: location?.city,
+        storeLat: row.store.latitude != null ? Number(row.store.latitude) : null,
+        storeLng: row.store.longitude != null ? Number(row.store.longitude) : null,
+        storeCity: row.store.city,
+        productRadiusKm: (row as any).deliveryRadiusKm,
+        storeRadiusKm: row.store.serviceRadiusKm
+      });
+
+      if (
+        location?.latitude !== undefined &&
+        location?.longitude !== undefined &&
+        !range.isDeliverable
+      ) {
+        continue;
+      }
+
+      seenListingIds.add(row.id);
+      const rec: FallbackCementListingRecord = {
+        listingId: row.id,
+        productId: row.product.id,
+        sellerProfileId: row.store.sellerProfileId,
+        storeId: row.store.id,
+        storeName: row.store.name,
+        storeCity: row.store.city,
+        storeState: row.store.state,
+        storeLat: row.store.latitude != null ? Number(row.store.latitude) : null,
+        storeLng: row.store.longitude != null ? Number(row.store.longitude) : null,
+        storeRadiusKm: row.store.serviceRadiusKm ?? 25,
+        deliveryRadiusKm: (row as any).deliveryRadiusKm ?? row.store.serviceRadiusKm ?? 25,
+        isActive: row.isActive,
+        imageUrl: row.product.images?.[0]?.url || fallback?.imageUrl || null,
+        metadata: meta,
+        variants: meta.variants ?? fallback?.variants ?? [],
+        updatedAt: row.updatedAt.toISOString()
+      };
+      offers.push(mapLiveRecordToCementOffer({ rec, distanceKm: range.distanceKm }));
+    }
+  } catch (err) {
+    if (!isMissingTmtSchemaError(err)) {
+      // Fallback gracefully when DB is offline in local dev / tests
+    }
+  }
+
   for (const rec of loadFallbackCementListings()) {
-    if (!rec.isActive) continue;
+    if (!rec.isActive || seenListingIds.has(rec.listingId)) continue;
     const range = evaluateProductDeliveryRange({
       customerLat: location?.latitude,
       customerLng: location?.longitude,

@@ -163,6 +163,47 @@ export function defaultCementBulkSlabs(): CementBulkSlab[] {
   ];
 }
 
+export function normalizeCementBulkSlabs(
+  slabs: ReadonlyArray<{
+    min_bags: number;
+    max_bags?: number | null;
+    discount_per_bag_inr: number;
+    label?: string;
+  }>
+): CementBulkSlab[] {
+  const deduped = new Map<number, number>();
+  for (const slab of slabs) {
+    const minBags = Math.round(Number(slab.min_bags) || 0);
+    const discount = Math.max(0, Math.round(Number(slab.discount_per_bag_inr) || 0));
+    if (minBags <= 0) continue;
+    const prev = deduped.get(minBags);
+    if (prev === undefined || discount > prev) {
+      deduped.set(minBags, discount);
+    }
+  }
+
+  const sorted = Array.from(deduped.entries()).sort((a, b) => a[0] - b[0]);
+  return sorted.map(([minBags, discount], idx) => {
+    const nextMin = sorted[idx + 1]?.[0];
+    const maxBags = nextMin !== undefined ? nextMin - 1 : null;
+    const label =
+      maxBags !== null ? `${minBags}–${maxBags} Bags` : `${minBags}+ Bags`;
+    return {
+      min_bags: minBags,
+      max_bags: maxBags,
+      discount_per_bag_inr: discount,
+      label
+    };
+  });
+}
+
+export function getDefaultOpc53PriceForBrand(
+  brand: Pick<CementBrandCatalogItem, "variants" | "starting_price_per_bag_inr">
+): number {
+  const opc = brand.variants.find((v) => v.grade === "OPC 53");
+  return opc ? opc.base_price_per_bag_inr : brand.starting_price_per_bag_inr;
+}
+
 export function buildCementVariantsForBrand(params: {
   brandSlug: string;
   baseOpc53PriceInr: number;

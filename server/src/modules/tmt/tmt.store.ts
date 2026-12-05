@@ -243,7 +243,8 @@ export async function fetchLiveTmtOffers(location?: {
     });
 
     for (const row of dbListings) {
-      const meta = (row.product as any).tmtMetadata as TmtMetadata | null;
+      const meta = (row.product as any).tmtMetadata as (TmtMetadata & { _kind?: string }) | null;
+      if (meta?._kind && meta._kind !== "tmt") continue;
       if (!meta?.brand_slug) continue;
 
       const range = evaluateProductDeliveryRange({

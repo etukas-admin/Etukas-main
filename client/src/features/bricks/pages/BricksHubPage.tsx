@@ -18,6 +18,7 @@ import {
   getSelectedAddress
 } from "../../location/locationStore";
 import {
+  BRICKS_MASTER_CATALOG,
   BRICKS_SUBCATEGORIES,
   type BricksCatalogItem,
   type BricksSubCategory
@@ -104,10 +105,16 @@ function BrickCatalogCard({ item }: { item: BricksCatalogItem }) {
             </div>
 
             <div className="text-right">
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                {item.has_live_seller_listing ? "Live Depot" : "Live Rate"}
-              </span>
+              {item.has_live_seller_listing && item.store_product_id ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                  Verified Seller
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  Indicative Rate
+                </span>
+              )}
               <p className="mt-1 flex items-center justify-end gap-1 text-[10px] font-semibold text-gray-500">
                 <Truck size={10} className="text-etukas-red" />
                 <span className="truncate max-w-[110px]">
@@ -131,9 +138,13 @@ function BrickCatalogCard({ item }: { item: BricksCatalogItem }) {
           {item.has_live_seller_listing && item.store_name ? (
             <p className="mt-1.5 flex items-center justify-center gap-1 text-[10px] font-semibold text-gray-500">
               <CheckCircle2 size={11} className="text-emerald-600" />
-              <span>Depot: {item.store_name}</span>
+              <span>Seller: {item.store_name}</span>
             </p>
-          ) : null}
+          ) : (
+            <p className="mt-1.5 text-center text-[10px] font-medium text-amber-700">
+              Reference estimate • Check live local sellers
+            </p>
+          )}
         </div>
       </div>
     </article>
@@ -159,6 +170,20 @@ export function BricksHubPage() {
   const [isCalcOpen, setIsCalcOpen] = useState(false);
 
   useEffect(() => {
+    const paramType = (searchParams.get("type") as SubCategoryTab | null) ?? "all";
+    const normalized: SubCategoryTab =
+      paramType === "red-clay-bricks" ||
+      paramType === "fly-ash-bricks" ||
+      paramType === "aac-blocks" ||
+      paramType === "concrete-blocks"
+        ? paramType
+        : "all";
+    if (normalized !== selectedSubCategory) {
+      setSelectedSubCategory(normalized);
+    }
+  }, [searchParams, selectedSubCategory]);
+
+  useEffect(() => {
     const syncLocation = () => {
       setActiveAddress(getSelectedAddress());
       setDeliveryLabel(getDeliveryLabel());
@@ -176,6 +201,13 @@ export function BricksHubPage() {
   const { items, isLoading } = useBricksCatalog({
     subCategory: selectedSubCategory,
     q: searchQuery,
+    city: activeAddress?.city || activeAddress?.district,
+    latitude: activeAddress?.latitude,
+    longitude: activeAddress?.longitude
+  });
+
+  const { items: allCatalogItems } = useBricksCatalog({
+    subCategory: "all",
     city: activeAddress?.city || activeAddress?.district,
     latitude: activeAddress?.latitude,
     longitude: activeAddress?.longitude
@@ -430,9 +462,18 @@ export function BricksHubPage() {
         }
         allowSubCategorySwitch={true}
         onApply={({ subCategory, variantLabel, pieces }) => {
+          const liveMatch = allCatalogItems.find(
+            (i) =>
+              i.sub_category === subCategory &&
+              i.has_live_seller_listing &&
+              Boolean(i.store_product_id)
+          );
           const target =
-            items.find((i) => i.sub_category === subCategory) ??
-            items[0];
+            liveMatch ??
+            allCatalogItems.find((i) => i.sub_category === subCategory) ??
+            BRICKS_MASTER_CATALOG.find((i) => i.sub_category === subCategory) ??
+            allCatalogItems[0] ??
+            BRICKS_MASTER_CATALOG[0];
           if (!target) return;
           navigate(
             `/products/bricks-blocks/${encodeURIComponent(

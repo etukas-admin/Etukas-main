@@ -1146,6 +1146,7 @@ export type OrderRecord = {
   taxMinor: number;
   discountMinor: number;
   deliveryChargeMinor: number;
+  unloadingChargeMinor?: number;
   protectFeeMinor: number;
   totalMinor: number;
   currency: string;

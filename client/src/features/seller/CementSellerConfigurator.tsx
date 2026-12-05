@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Calculator,
   CalendarCheck,
@@ -22,7 +22,9 @@ import {
   CEMENT_MASTER_BRANDS,
   defaultCementBulkSlabs,
   findMasterCementBrandBySlug,
+  getDefaultOpc53PriceForBrand,
   isBatchDateFresh,
+  normalizeCementBulkSlabs,
   type CementBrandTier,
   type CementGrade,
   type CementPackaging,
@@ -126,7 +128,7 @@ export function CementSellerConfigurator({
     existingMeta?.brand_slug ?? defaultBrand.slug
   );
   const [baseBagPrice, setBaseBagPrice] = useState<string>(
-    String(existingMeta?.base_bag_price_inr ?? defaultBrand.starting_price_per_bag_inr)
+    String(existingMeta?.base_bag_price_inr ?? getDefaultOpc53PriceForBrand(defaultBrand))
   );
   const [gstIncluded, setGstIncluded] = useState<boolean>(
     existingMeta?.gst_included ?? true
@@ -178,7 +180,9 @@ export function CementSellerConfigurator({
   );
 
   const [imageBase64, setImageBase64] = useState<string | undefined>(undefined);
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(
+    editingListing?.product?.images?.[0]?.url ?? null
+  );
   const [rawImage, setRawImage] = useState<string | null>(null);
   const [showCropModal, setShowCropModal] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
@@ -204,15 +208,22 @@ export function CementSellerConfigurator({
     setSelectedBrandSlug(slug);
     const brand = findMasterCementBrandBySlug(slug);
     if (!brand) return;
-    setBaseBagPrice(String(brand.starting_price_per_bag_inr));
+    setBaseBagPrice(String(getDefaultOpc53PriceForBrand(brand)));
     setMoqBags(String(brand.moq_bags));
     setRows(buildInitialRows(slug, null));
   };
 
+  useEffect(() => {
+    if (
+      filteredBrands.length > 0 &&
+      !filteredBrands.some((b) => b.slug === selectedBrandSlug)
+    ) {
+      handleSelectBrand(filteredBrands[0].slug);
+    }
+  }, [filteredBrands, selectedBrandSlug]);
+
   const handleAutoCalculatePrices = () => {
-    const base = Math.max(100, Number(baseBagPrice) || 300);
-    const gstFactor = gstIncluded ? 1 : 1 + (Number(gstPercent) || 28) / 100;
-    const effectiveOpcPrice = Math.round(base * gstFactor);
+    const effectiveOpcPrice = Math.max(100, Math.round(Number(baseBagPrice) || 300));
 
     setRows((prev) =>
       prev.map((row) => {
@@ -275,6 +286,17 @@ export function CementSellerConfigurator({
     e.preventDefault();
     if (activeRowCount === 0) return;
 
+    const normalizedSlabs = normalizeCementBulkSlabs(
+      bulkSlabs
+        .filter((s) => s.minBags > 0)
+        .map((s) => ({
+          min_bags: Math.round(s.minBags),
+          max_bags: s.maxBags ? Math.round(s.maxBags) : null,
+          discount_per_bag_inr: Math.max(0, Math.round(s.discountPerBagInr)),
+          label: s.label.trim()
+        }))
+    );
+
     const payload: SellerCementListingInput = {
       brandSlug: selectedBrand.slug,
       brandName: selectedBrand.name,
@@ -300,14 +322,12 @@ export function CementSellerConfigurator({
       description: description.trim() || undefined,
       imageBase64,
       suggestedImageUrl: imageBase64 ? undefined : "/images/pngimages/cement.webp",
-      bulkSlabs: bulkSlabs
-        .filter((s) => s.minBags > 0 && s.label.trim())
-        .map((s) => ({
-          minBags: Math.round(s.minBags),
-          maxBags: s.maxBags ? Math.round(s.maxBags) : null,
-          discountPerBagInr: Math.max(0, Math.round(s.discountPerBagInr)),
-          label: s.label.trim()
-        })),
+      bulkSlabs: normalizedSlabs.map((s) => ({
+        minBags: s.min_bags,
+        maxBags: s.max_bags ?? null,
+        discountPerBagInr: s.discount_per_bag_inr,
+        label: s.label
+      })),
       variants: rows.map((r) => ({
         grade: r.grade,
         name: r.name,
@@ -363,30 +383,43 @@ export function CementSellerConfigurator({
                 className="h-9 w-full rounded-lg border border-gray-300 bg-white pl-8 pr-3 text-xs font-medium outline-none focus:border-orange-500"
               />
             </div>
-            <select
-              value={selectedBrandSlug}
-              onChange={(e) => handleSelectBrand(e.target.value)}
-              className="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-bold text-gray-900 shadow-xs focus:border-orange-500 focus:outline-none"
-            >
-              <optgroup label="Tier-1 National & Premium Brands">
-                {filteredBrands
-                  .filter((b) => b.tier === "tier1")
-                  .map((b) => (
-                    <option key={b.slug} value={b.slug}>
-                      {b.name} — {b.manufacturer}
-                    </option>
-                  ))}
-              </optgroup>
-              <optgroup label="Popular Regional & Value Brands (TS & AP)">
-                {filteredBrands
-                  .filter((b) => b.tier === "regional")
-                  .map((b) => (
-                    <option key={b.slug} value={b.slug}>
-                      {b.name} — {b.origin_region}
-                    </option>
-                  ))}
-              </optgroup>
-            </select>
+            {filteredBrands.length === 0 ? (
+              <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <span>No cement brand matching &ldquo;{brandSearch}&rdquo;.</span>
+                <button
+                  type="button"
+                  onClick={() => setBrandSearch("")}
+                  className="font-bold text-orange-700 underline"
+                >
+                  Clear search
+                </button>
+              </div>
+            ) : (
+              <select
+                value={selectedBrandSlug}
+                onChange={(e) => handleSelectBrand(e.target.value)}
+                className="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-bold text-gray-900 shadow-xs focus:border-orange-500 focus:outline-none"
+              >
+                <optgroup label="Tier-1 National & Premium Brands">
+                  {filteredBrands
+                    .filter((b) => b.tier === "tier1")
+                    .map((b) => (
+                      <option key={b.slug} value={b.slug}>
+                        {b.name} — {b.manufacturer}
+                      </option>
+                    ))}
+                </optgroup>
+                <optgroup label="Popular Regional & Value Brands (TS & AP)">
+                  {filteredBrands
+                    .filter((b) => b.tier === "regional")
+                    .map((b) => (
+                      <option key={b.slug} value={b.slug}>
+                        {b.name} — {b.origin_region}
+                      </option>
+                    ))}
+                </optgroup>
+              </select>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -458,6 +491,12 @@ export function CementSellerConfigurator({
             </button>
           </div>
         </div>
+
+        {!gstIncluded ? (
+          <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-semibold text-amber-900">
+            Excl.-GST bag rates automatically add +{Number(gstPercent) || 28}% GST on the buyer store (e.g. Base OPC 53 ₹{baseBagPrice} → ₹{Math.round((Number(baseBagPrice) || 0) * (1 + (Number(gstPercent) || 28) / 100)).toLocaleString("en-IN")}/bag Incl. GST). Click &ldquo;Auto-Fill Grades&rdquo; to preview updated grade rows below.
+          </p>
+        ) : null}
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div>
