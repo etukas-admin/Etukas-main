@@ -17,6 +17,10 @@ import type {
   SellerTmtListingInput,
   SellerTmtQuickRateInput,
   BatchAddTmtCartInput,
+  BricksCatalogItem,
+  BricksMetadata,
+  BricksSubCategory,
+  SellerBricksListingInput,
   PartnerPromotion,
   PartnerPromotionInput,
   PartnerPromotionUpdateInput
@@ -488,6 +492,45 @@ export const marketplaceApi = {
       { signal: options?.signal }
     );
   },
+  bricksCatalog: (
+    params?: {
+      subCategory?: BricksSubCategory | "all";
+      q?: string;
+      city?: string;
+      latitude?: number;
+      longitude?: number;
+    },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.subCategory) query.set("subCategory", params.subCategory);
+    if (params?.q) query.set("q", params.q);
+    if (params?.city) query.set("city", params.city);
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    const qs = query.toString();
+    return api<BricksCatalogItem[]>(qs ? `/bricks/catalog?${qs}` : "/bricks/catalog", {
+      signal: options?.signal
+    });
+  },
+  bricksItemBySlug: (
+    categorySlug: string,
+    itemSlug: string,
+    params?: { city?: string; latitude?: number; longitude?: number },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.city) query.set("city", params.city);
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    const qs = query.toString();
+    return api<{ item: BricksCatalogItem; offers: BricksCatalogItem[] }>(
+      `/bricks/catalog/${encodeURIComponent(categorySlug)}/${encodeURIComponent(itemSlug)}${
+        qs ? `?${qs}` : ""
+      }`,
+      { signal: options?.signal }
+    );
+  },
   sellerRegStep1: (body: { contactPerson: string; mobile: string; email: string }) =>
     api<SellerRegistrationResult>("/seller-registration/step1", { method: "POST", body: JSON.stringify(body) }),
   sellerRegStep2: (body: Record<string, unknown>) =>
@@ -539,6 +582,16 @@ export const marketplaceApi = {
     }),
   sellerQuickUpdateTmtRate: (listingId: string, body: SellerTmtQuickRateInput) =>
     api<SellerProductListing>(`/seller/tmt-products/${encodeURIComponent(listingId)}/quick-rate`, {
+      method: "PATCH",
+      body: JSON.stringify(body)
+    }),
+  sellerCreateBricksListing: (body: SellerBricksListingInput) =>
+    api<SellerProductListing>("/seller/bricks-products", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  sellerUpdateBricksListing: (listingId: string, body: SellerBricksListingInput) =>
+    api<SellerProductListing>(`/seller/bricks-products/${encodeURIComponent(listingId)}`, {
       method: "PATCH",
       body: JSON.stringify(body)
     }),
@@ -970,6 +1023,7 @@ export type SellerProductListing = {
     unit: string;
     brand?: string | null;
     tmtMetadata?: TmtMetadata | null;
+    bricksMetadata?: BricksMetadata | null;
     variants?: TmtVariant[];
     images: { id: string; url: string; altText: string; sortOrder: number; metadata?: { imageData?: string; mimeType?: string; sizeBytes?: number } | null }[];
     category: Category;

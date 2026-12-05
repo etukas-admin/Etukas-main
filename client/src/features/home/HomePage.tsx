@@ -43,6 +43,7 @@ const homeCategories: readonly HomeCategory[] = [
   {
     name: "Bricks & Blocks",
     slug: "bricks-blocks",
+    href: "/products/bricks-blocks",
     image: "/images/pngimages/bricks-blocks.webp",
     icon: BricksBlocksIcon,
     bg: "from-orange-50 to-amber-100/70 border-orange-200/60",

@@ -5,14 +5,17 @@ import { getStoredUser, type User } from "../../services/api";
 import { getDefaultHomeForUser } from "../../lib/authRoles";
 import { useCartQuery } from "../../features/cart/useCart";
 import { useTmtCart } from "../../features/tmt/tmtCartStore";
+import { useBricksCart } from "../../features/bricks/bricksCartStore";
 
 export function BottomNav() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => getStoredUser());
   const cartQuery = useCartQuery();
   const tmtCart = useTmtCart();
+  const bricksCart = useBricksCart();
   const cartCount =
     (cartQuery.data?.items.reduce((acc, item) => acc + item.quantity, 0) ?? 0) +
-    tmtCart.summary.totalBundles;
+    tmtCart.summary.totalBundles +
+    bricksCart.summary.totalLines;
 
   useEffect(() => {
     const handleAuthChange = () => setCurrentUser(getStoredUser());

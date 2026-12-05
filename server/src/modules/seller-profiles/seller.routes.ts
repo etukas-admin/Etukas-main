@@ -11,11 +11,16 @@ import {
   type OrderRecord
 } from "../orders/orders.routes.js";
 import {
+  BRICKS_BREAKAGE_NOTE,
+  BRICKS_CATEGORY_SLUG,
   calcWeightPerMeterKg,
   orderTrackingUpdateSchema,
+  sellerBricksListingSchema,
   sellerTmtListingSchema,
   sellerTmtQuickRateSchema,
   TMT_CATEGORY_SLUG,
+  type BricksMetadata,
+  type BricksVariant,
   type TmtMetadata,
   type TmtVariant
 } from "@etukas/shared";
@@ -33,6 +38,10 @@ import {
   recalculateTmtVariantsFromQuickRate,
   saveFallbackTmtListing
 } from "../tmt/tmt.store.js";
+import {
+  getFallbackBricksListingById,
+  saveFallbackBricksListing
+} from "../bricks/bricks.store.js";
 
 export const sellerRouter = Router();
 sellerRouter.use(requireAuth, requireRole(Role.SELLER, Role.MANUFACTURER, Role.ADMIN));
@@ -331,6 +340,7 @@ function mapDbVariantsToTmt(variants?: any[]): TmtVariant[] | undefined {
 
 function formatSellerListing(listing: any) {
   const fallbackTmt = getFallbackTmtListingById(listing.id);
+  const fallbackBricks = getFallbackBricksListingById(listing.id);
   const mappedVariants =
     mapDbVariantsToTmt(listing.product?.variants) ?? fallbackTmt?.variants;
   const resolvedTmtMetadata =
@@ -344,6 +354,7 @@ function formatSellerListing(listing: any) {
     product: {
       ...listing.product,
       tmtMetadata: resolvedTmtMetadata,
+      bricksMetadata: fallbackBricks?.metadata ?? null,
       ...(mappedVariants ? { variants: mappedVariants } : {}),
       images: (listing.product?.images ?? []).map((img: any) => ({
         id: img.id,
@@ -580,6 +591,15 @@ sellerRouter.patch("/products/:id", async (req, res, next) => {
         where: { id: listing.id },
         data: Object.keys(legacyFields).length > 0 ? legacyFields : {},
         select: SELLER_LISTING_LEGACY_SELECT
+      });
+    }
+    const fallbackBricks = getFallbackBricksListingById(listing.id);
+    if (fallbackBricks) {
+      saveFallbackBricksListing({
+        ...fallbackBricks,
+        isActive: updated.isActive,
+        deliveryRadiusKm: updated.deliveryRadiusKm ?? fallbackBricks.deliveryRadiusKm,
+        updatedAt: new Date().toISOString()
       });
     }
     return sendOk(res, formatSellerListing(updated));
@@ -1072,6 +1092,369 @@ sellerRouter.patch("/tmt-products/:listingId/quick-rate", async (req, res, next)
       isActive: updated.isActive,
       metadata: updatedMetadata,
       variants: updatedVariants,
+      updatedAt: new Date().toISOString()
+    });
+
+    return sendOk(res, formatSellerListing(updated));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ─── Bricks & Blocks Seller Configurator Endpoints ────────────────────────────
+
+function slugifyBricksPart(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
+sellerRouter.post("/bricks-products", async (req, res, next) => {
+  try {
+    const input = sellerBricksListingSchema.parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const profileStores = Array.isArray((profile as any).stores) ? (profile as any).stores : [];
+    const store =
+      profileStores[0] ??
+      (await prisma.store.findFirst({
+        where: { sellerProfileId: profile.id },
+        orderBy: { createdAt: "asc" }
+      }));
+    if (!store) throw new HttpError(404, "STORE_NOT_FOUND", "Store not found");
+
+    const approved = profile.verificationStatus === VerificationStatus.APPROVED;
+    if (approved && !store.isActive) {
+      throw new HttpError(
+        409,
+        "STORE_INACTIVE",
+        "Your partner account is approved, but the store is inactive. Contact Etukas support."
+      );
+    }
+
+    const parsedImage = parseSellerBase64Image(input.imageBase64);
+    const dbCategory = await prisma.category.upsert({
+      where: { slug: BRICKS_CATEGORY_SLUG },
+      update: { isActive: true },
+      create: {
+        name: "Bricks and blocks",
+        slug: BRICKS_CATEGORY_SLUG,
+        icon: "LayoutGrid",
+        isActive: true
+      }
+    });
+
+    const productId = randomUUID();
+    const imageId = parsedImage ? randomUUID() : undefined;
+    const itemSlug = input.presetSlug || slugifyBricksPart(`${input.originOrBrand}-${input.title}`) || `bricks-${randomUUID().slice(0, 6)}`;
+    const sku = `BRK-${slugifyBricksPart(input.originOrBrand).toUpperCase().replace(/-/g, "").slice(0, 6) || "YARD"}-${randomUUID().slice(0, 5).toUpperCase()}`;
+    const productSlug = `${itemSlug}-${randomUUID().slice(0, 8)}`;
+    const activeVariants = input.variants.filter((v) => v.isActive);
+    const totalStock = activeVariants.reduce((sum, v) => sum + v.stockQuantity, 0);
+    const resolvedRadiusKm = input.deliveryRadiusKm ?? store.serviceRadiusKm ?? 30;
+    const unitLabel = input.pricingUnit === "cbm" ? "CBM" : input.subCategory === "concrete-blocks" ? "block" : "piece";
+
+    const mappedVariants: BricksVariant[] = input.variants.map((v) => ({
+      id: `${productId}-${slugifyBricksPart(v.label) || randomUUID().slice(0, 5)}`,
+      label: v.label,
+      short_label: v.shortLabel,
+      dimensions_label: v.dimensionsLabel,
+      thickness_mm: v.thicknessMm,
+      blocks_per_cbm: v.blocksPerCbm,
+      weight_per_piece_kg: v.weightPerPieceKg,
+      price_per_piece_inr: Math.round(v.pricePerPieceInr * 100) / 100,
+      price_per_cbm_inr: Math.round(v.pricePerCbmInr),
+      common_use: v.commonUse,
+      stock_quantity: v.stockQuantity,
+      min_order_quantity: v.minOrderQuantity,
+      is_active: v.isActive
+    }));
+
+    const bricksMetadata: BricksMetadata = {
+      sub_category: input.subCategory,
+      item_slug: itemSlug,
+      origin_or_brand: input.originOrBrand,
+      kiln_mark: input.kilnMark?.trim() || undefined,
+      is_code: input.isCode,
+      compressive_strength_mpa: input.compressiveStrengthMpa,
+      pricing_unit: input.pricingUnit,
+      gst_percent: input.gstPercent,
+      gst_included: input.gstIncluded,
+      moq: input.moq,
+      moq_unit: input.moqUnit,
+      unloading: {
+        mode: input.unloadingMode,
+        charge_per_1000_bricks_inr:
+          input.unloadingMode === "extra" ? Math.round(input.unloadingChargePer1000Inr) : 0,
+        charge_per_cbm_inr:
+          input.unloadingMode === "extra" && input.unloadingChargePerCbmInr
+            ? Math.round(input.unloadingChargePerCbmInr)
+            : undefined
+      },
+      bulk_slabs: input.bulkSlabs.map((s) => ({
+        min_qty: s.minQty,
+        unit: s.unit,
+        discount_percent: s.discountPercent,
+        label: s.label
+      })),
+      breakage_allowance_note: input.includeBreakageNote ? BRICKS_BREAKAGE_NOTE : undefined,
+      variants: mappedVariants,
+      updated_at: new Date().toISOString()
+    };
+
+    const imageCreateBlock =
+      parsedImage && imageId
+        ? {
+            images: {
+              create: {
+                id: imageId,
+                url: `/api/v1/products/${productId}/images/${imageId}`,
+                altText: input.title,
+                sortOrder: 0,
+                metadata: {
+                  imageData: parsedImage.buffer.toString("base64"),
+                  mimeType: parsedImage.mimeType,
+                  sizeBytes: parsedImage.sizeBytes
+                }
+              }
+            }
+          }
+        : input.suggestedImageUrl
+        ? {
+            images: {
+              create: {
+                url: input.suggestedImageUrl,
+                altText: input.title,
+                sortOrder: 0
+              }
+            }
+          }
+        : {};
+
+    const priceMinor = Math.round(input.baseRateInr * 100);
+    const descriptionText =
+      input.description ||
+      `${input.title} (${input.originOrBrand}) • ${input.isCode} • ${input.compressiveStrengthMpa} • MOQ ${input.moq} ${input.moqUnit}`;
+
+    let listing: any;
+    try {
+      listing = await prisma.storeProduct.create({
+        data: {
+          sku,
+          priceMinor,
+          discountMinor: 0,
+          stockQuantity: totalStock,
+          minOrderQuantity: Math.max(1, Math.round(input.moq)),
+          deliveryRadiusKm: resolvedRadiusKm,
+          isActive: approved,
+          store: { connect: { id: store.id } },
+          product: {
+            create: {
+              id: productId,
+              categoryId: dbCategory.id,
+              name: input.title,
+              slug: productSlug,
+              brand: input.originOrBrand,
+              description: descriptionText,
+              unit: unitLabel,
+              ...imageCreateBlock
+            }
+          }
+        },
+        include: SELLER_LISTING_INCLUDE
+      });
+    } catch (err) {
+      if (!isMissingTmtSchemaError(err) && !isMissingColumnError(err, "deliveryRadiusKm")) {
+        throw err;
+      }
+      listing = await prisma.storeProduct.create({
+        data: {
+          sku,
+          priceMinor,
+          discountMinor: 0,
+          stockQuantity: totalStock,
+          minOrderQuantity: Math.max(1, Math.round(input.moq)),
+          isActive: approved,
+          store: { connect: { id: store.id } },
+          product: {
+            create: {
+              id: productId,
+              categoryId: dbCategory.id,
+              name: input.title,
+              slug: productSlug,
+              brand: input.originOrBrand,
+              description: descriptionText,
+              unit: unitLabel,
+              ...imageCreateBlock
+            }
+          }
+        },
+        select: SELLER_LISTING_LEGACY_SELECT
+      });
+    }
+
+    const storedImageUrl =
+      listing.product?.images?.[0]?.url ??
+      (imageId ? `/api/v1/products/${productId}/images/${imageId}` : input.suggestedImageUrl ?? null);
+
+    saveFallbackBricksListing({
+      listingId: listing.id,
+      productId: listing.productId,
+      sellerProfileId: profile.id,
+      storeId: store.id,
+      storeName: store.name,
+      storeCity: store.city,
+      storeState: store.state,
+      storeLat: store.latitude != null ? Number(store.latitude) : null,
+      storeLng: store.longitude != null ? Number(store.longitude) : null,
+      storeRadiusKm: store.serviceRadiusKm ?? 25,
+      deliveryRadiusKm: resolvedRadiusKm,
+      isActive: listing.isActive,
+      title: input.title,
+      presetSlug: input.presetSlug,
+      imageUrl: storedImageUrl,
+      metadata: bricksMetadata,
+      variants: mappedVariants,
+      updatedAt: new Date().toISOString()
+    });
+
+    return sendCreated(res, formatSellerListing(listing));
+  } catch (error) {
+    next(error);
+  }
+});
+
+sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
+  try {
+    const input = sellerBricksListingSchema.parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const listing = await prisma.storeProduct.findFirst({
+      where: { id: req.params.listingId, store: { sellerProfileId: profile.id } },
+      include: { store: true, product: { include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } } } }
+    });
+    if (!listing) throw new HttpError(404, "LISTING_NOT_FOUND", "Listing not found");
+
+    const existingBricks = getFallbackBricksListingById(listing.id);
+    const activeVariants = input.variants.filter((v) => v.isActive);
+    const totalStock = activeVariants.reduce((sum, v) => sum + v.stockQuantity, 0);
+    const resolvedRadiusKm = input.deliveryRadiusKm ?? listing.store?.serviceRadiusKm ?? 30;
+    const itemSlug =
+      input.presetSlug ||
+      existingBricks?.metadata.item_slug ||
+      slugifyBricksPart(`${input.originOrBrand}-${input.title}`) ||
+      `bricks-${listing.id.slice(0, 6)}`;
+    const unitLabel = input.pricingUnit === "cbm" ? "CBM" : input.subCategory === "concrete-blocks" ? "block" : "piece";
+
+    const mappedVariants: BricksVariant[] = input.variants.map((v) => ({
+      id: `${listing.productId}-${slugifyBricksPart(v.label) || randomUUID().slice(0, 5)}`,
+      label: v.label,
+      short_label: v.shortLabel,
+      dimensions_label: v.dimensionsLabel,
+      thickness_mm: v.thicknessMm,
+      blocks_per_cbm: v.blocksPerCbm,
+      weight_per_piece_kg: v.weightPerPieceKg,
+      price_per_piece_inr: Math.round(v.pricePerPieceInr * 100) / 100,
+      price_per_cbm_inr: Math.round(v.pricePerCbmInr),
+      common_use: v.commonUse,
+      stock_quantity: v.stockQuantity,
+      min_order_quantity: v.minOrderQuantity,
+      is_active: v.isActive
+    }));
+
+    const bricksMetadata: BricksMetadata = {
+      sub_category: input.subCategory,
+      item_slug: itemSlug,
+      origin_or_brand: input.originOrBrand,
+      kiln_mark: input.kilnMark?.trim() || undefined,
+      is_code: input.isCode,
+      compressive_strength_mpa: input.compressiveStrengthMpa,
+      pricing_unit: input.pricingUnit,
+      gst_percent: input.gstPercent,
+      gst_included: input.gstIncluded,
+      moq: input.moq,
+      moq_unit: input.moqUnit,
+      unloading: {
+        mode: input.unloadingMode,
+        charge_per_1000_bricks_inr:
+          input.unloadingMode === "extra" ? Math.round(input.unloadingChargePer1000Inr) : 0,
+        charge_per_cbm_inr:
+          input.unloadingMode === "extra" && input.unloadingChargePerCbmInr
+            ? Math.round(input.unloadingChargePerCbmInr)
+            : undefined
+      },
+      bulk_slabs: input.bulkSlabs.map((s) => ({
+        min_qty: s.minQty,
+        unit: s.unit,
+        discount_percent: s.discountPercent,
+        label: s.label
+      })),
+      breakage_allowance_note: input.includeBreakageNote ? BRICKS_BREAKAGE_NOTE : undefined,
+      variants: mappedVariants,
+      updated_at: new Date().toISOString()
+    };
+
+    const descriptionText =
+      input.description ||
+      `${input.title} (${input.originOrBrand}) • ${input.isCode} • ${input.compressiveStrengthMpa} • MOQ ${input.moq} ${input.moqUnit}`;
+
+    await prisma.product.update({
+      where: { id: listing.productId },
+      data: {
+        name: input.title,
+        brand: input.originOrBrand,
+        unit: unitLabel,
+        description: descriptionText
+      }
+    });
+
+    const priceMinor = Math.round(input.baseRateInr * 100);
+    let updated: any;
+    try {
+      updated = await prisma.storeProduct.update({
+        where: { id: listing.id },
+        data: {
+          priceMinor,
+          stockQuantity: totalStock,
+          minOrderQuantity: Math.max(1, Math.round(input.moq)),
+          deliveryRadiusKm: resolvedRadiusKm
+        },
+        include: SELLER_LISTING_INCLUDE
+      });
+    } catch (err) {
+      if (!isMissingTmtSchemaError(err) && !isMissingColumnError(err, "deliveryRadiusKm")) {
+        throw err;
+      }
+      updated = await prisma.storeProduct.update({
+        where: { id: listing.id },
+        data: {
+          priceMinor,
+          stockQuantity: totalStock,
+          minOrderQuantity: Math.max(1, Math.round(input.moq))
+        },
+        select: SELLER_LISTING_LEGACY_SELECT
+      });
+    }
+
+    saveFallbackBricksListing({
+      listingId: listing.id,
+      productId: listing.productId,
+      sellerProfileId: profile.id,
+      storeId: listing.storeId,
+      storeName: listing.store.name,
+      storeCity: listing.store.city,
+      storeState: listing.store.state,
+      storeLat: listing.store.latitude != null ? Number(listing.store.latitude) : null,
+      storeLng: listing.store.longitude != null ? Number(listing.store.longitude) : null,
+      storeRadiusKm: listing.store.serviceRadiusKm ?? 25,
+      deliveryRadiusKm: resolvedRadiusKm,
+      isActive: updated.isActive,
+      title: input.title,
+      presetSlug: input.presetSlug ?? existingBricks?.presetSlug,
+      imageUrl: listing.product?.images?.[0]?.url ?? existingBricks?.imageUrl ?? null,
+      metadata: bricksMetadata,
+      variants: mappedVariants,
       updatedAt: new Date().toISOString()
     });
 

@@ -17,6 +17,14 @@ export const queryKeys = {
     brandDetail: (slug: string, params?: Record<string, unknown>) =>
       ["tmt", "brand", slug, params ?? {}] as const
   },
+  bricks: {
+    catalog: (params?: Record<string, unknown>) => ["bricks", "catalog", params ?? {}] as const,
+    itemDetail: (
+      categorySlug: string,
+      itemSlug: string,
+      params?: Record<string, unknown>
+    ) => ["bricks", "item", categorySlug, itemSlug, params ?? {}] as const
+  },
   products: {
     all: ["products"] as const,
     list: (params?: Record<string, unknown>) => ["products", params ?? {}] as const,

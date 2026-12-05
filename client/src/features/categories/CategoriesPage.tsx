@@ -65,6 +65,7 @@ import {
   type ServiceDirectoryItem
 } from "./categoryVisuals";
 import { TMT_MASTER_BRANDS } from "../../types/tmt";
+import { BRICKS_MASTER_CATALOG, BRICKS_SUBCATEGORIES } from "../../types/bricks";
 
 function CategoryThumbnail({
   category,
@@ -1252,16 +1253,75 @@ export function CategoriesPage() {
                     to={
                       activeMaterialCategory.slug === "steel-iron-bars"
                         ? "/categories/tmt-steel"
+                        : activeMaterialCategory.slug === "bricks-blocks"
+                        ? "/products/bricks-blocks"
                         : `/products?category=${encodeURIComponent(activeMaterialCategory.slug)}`
                     }
                     className="focus-ring inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-xl bg-etukas-red px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 sm:self-auto"
                   >
                     {activeMaterialCategory.slug === "steel-iron-bars"
                       ? "TMT Brands & Order"
+                      : activeMaterialCategory.slug === "bricks-blocks"
+                      ? "Bricks & Blocks Hub"
                       : "View All"}{" "}
                     <ArrowRight size={14} />
                   </Link>
                 </div>
+
+                {activeMaterialCategory.slug === "bricks-blocks" ? (
+                  <div className="rounded-2xl border border-etukas-red/20 bg-white p-4 shadow-xs space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-etukas-black">
+                          Bricks &amp; Blocks — Telangana &amp; AP Kilns &amp; AAC Brands
+                        </h3>
+                        <p className="text-[11px] text-gray-500">
+                          Red Clay (Karimnagar, Krishna, Kadiyam), Fly Ash, AAC Blocks &amp; Concrete Blocks with Wall Calculator
+                        </p>
+                      </div>
+                      <Link
+                        to="/products/bricks-blocks"
+                        className="text-xs font-extrabold text-etukas-red hover:underline"
+                      >
+                        Explore All 4 Categories &rarr;
+                      </Link>
+                    </div>
+                    <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                      {BRICKS_SUBCATEGORIES.map((sub) => (
+                        <Link
+                          key={sub.slug}
+                          to={`/products/bricks-blocks?type=${encodeURIComponent(sub.slug)}`}
+                          className="shrink-0 rounded-xl border border-gray-200 bg-etukas-pink/50 px-3 py-2 text-left transition hover:border-etukas-red"
+                        >
+                          <span className="block text-xs font-extrabold text-etukas-black">
+                            {sub.shortName}
+                          </span>
+                          <span className="block text-[10px] font-bold text-etukas-red">
+                            {sub.teluguTitle} • {sub.isCode}
+                          </span>
+                        </Link>
+                      ))}
+                      {BRICKS_MASTER_CATALOG.slice(0, 6).map((item) => (
+                        <Link
+                          key={item.id}
+                          to={`/products/bricks-blocks/${encodeURIComponent(
+                            item.category_slug
+                          )}/${encodeURIComponent(item.slug)}`}
+                          className="shrink-0 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-left transition hover:border-etukas-red hover:bg-etukas-pink/50"
+                        >
+                          <span className="block text-xs font-extrabold text-etukas-black">
+                            {item.name}
+                          </span>
+                          <span className="block text-[10px] font-bold text-etukas-red">
+                            {item.sub_category === "aac-blocks"
+                              ? `₹${item.starting_price_per_cbm_inr.toLocaleString("en-IN")}/CBM`
+                              : `₹${item.starting_price_per_piece_inr}/pc`}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
 
                 {activeMaterialCategory.slug === "steel-iron-bars" ? (
                   <div className="rounded-2xl border border-etukas-red/20 bg-white p-4 shadow-xs space-y-3">

@@ -28,12 +28,15 @@ import {
 } from "lucide-react";
 import { SellerGroupSection } from "./SellerGroup";
 import { TmtCartBatchCard } from "./TmtCartBatchCard";
+import { BricksCartBatchCard } from "./BricksCartBatchCard";
 import { OrderSummary } from "./OrderSummary";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useCartQuery, useClearCart } from "./useCart";
 import { enrichCartItems, groupByStore } from "./cartTypes";
 import { useTmtCart } from "../tmt/tmtCartStore";
+import { computeBricksBatchTotals, useBricksCart } from "../bricks/bricksCartStore";
 import { TMT_WEIGHBRIDGE_NOTE } from "../../types/tmt";
+import { BRICKS_BREAKAGE_NOTE } from "../../types/bricks";
 import { formatMoney } from "../../lib/utils";
 
 // ─── Empty State ──────────────────────────────────────────────────────────────
@@ -190,6 +193,7 @@ export function CartPage() {
   const cart = useCartQuery();
   const clearCart = useClearCart();
   const tmtCart = useTmtCart();
+  const bricksCart = useBricksCart();
   const navigate = useNavigate();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
@@ -205,8 +209,9 @@ export function CartPage() {
   );
 
   const hasTmtBatches = tmtCart.batches.length > 0;
+  const hasBricksBatches = bricksCart.batches.length > 0;
   const hasDbItems = Boolean(cart.data && cart.data.items.length > 0);
-  const hasAnyItems = hasDbItems || hasTmtBatches;
+  const hasAnyItems = hasDbItems || hasTmtBatches || hasBricksBatches;
 
   const combinedCartTotals = useMemo(() => {
     const dbTotals = cart.data?.totals ?? {
@@ -216,13 +221,14 @@ export function CartPage() {
       totalMinor: 0
     };
     const tmtMinor = tmtCart.summary.totalMinor;
+    const bricksMinor = bricksCart.summary.totalMinor;
     return {
-      subtotalMinor: dbTotals.subtotalMinor + tmtMinor,
+      subtotalMinor: dbTotals.subtotalMinor + tmtMinor + bricksMinor,
       taxMinor: dbTotals.taxMinor,
       discountMinor: dbTotals.discountMinor,
-      totalMinor: dbTotals.totalMinor + tmtMinor
+      totalMinor: dbTotals.totalMinor + tmtMinor + bricksMinor
     };
-  }, [cart.data?.totals, tmtCart.summary.totalMinor]);
+  }, [cart.data?.totals, tmtCart.summary.totalMinor, bricksCart.summary.totalMinor]);
 
   const combinedSummaryCart = useMemo(
     () => ({
@@ -234,8 +240,11 @@ export function CartPage() {
   );
 
   const combinedItemCount =
-    (cart.data?.items.length ?? 0) + tmtCart.summary.totalLines;
-  const combinedTotalQty = dbTotalQty + tmtCart.summary.totalBundles;
+    (cart.data?.items.length ?? 0) +
+    tmtCart.summary.totalLines +
+    bricksCart.summary.totalLines;
+  const combinedTotalQty =
+    dbTotalQty + tmtCart.summary.totalBundles + bricksCart.summary.totalLines;
 
   const handleCheckout = () => {
     const tmtCheckoutItems = tmtCart.batches.flatMap((batch) =>
@@ -258,6 +267,43 @@ export function CartPage() {
       }))
     );
 
+    const bricksCheckoutItems = bricksCart.batches.flatMap((batch) => {
+      const totals = computeBricksBatchTotals(batch);
+      const discountRatio =
+        totals.materialSubtotalInr > 0
+          ? totals.netMaterialInr / totals.materialSubtotalInr
+          : 1;
+      const lineItems = batch.lines.map((line) => ({
+        id: `${batch.id}__${line.label}`,
+        storeProductId: batch.storeProductId,
+        variantId: line.variantId,
+        variantLabel: line.label,
+        productName: `${batch.itemName} — ${line.label}`,
+        unit: "piece",
+        quantity: line.pieces,
+        priceMinor: Math.round(line.pricePerPieceInr * discountRatio * 100),
+        originalPriceMinor: Math.round(line.pricePerPieceInr * 100),
+        imageUrl: batch.imageUrl,
+        category: "Bricks and blocks",
+        storeId: batch.storeId,
+        storeName: batch.storeName
+      }));
+      const addonItems = batch.addons.map((addon) => ({
+        id: `${batch.id}__addon__${addon.id}`,
+        storeProductId: undefined,
+        productName: addon.name,
+        unit: addon.unit,
+        quantity: addon.quantity,
+        priceMinor: Math.round(addon.unitPriceInr * 100),
+        originalPriceMinor: Math.round(addon.unitPriceInr * 100),
+        imageUrl: batch.imageUrl,
+        category: "Masonry Add-On",
+        storeId: batch.storeId,
+        storeName: batch.storeName
+      }));
+      return [...lineItems, ...addonItems];
+    });
+
     const dbCheckoutItems = enrichedItems.map((item) => ({
       id: item.id,
       storeProductId: item.storeProduct.id,
@@ -272,11 +318,18 @@ export function CartPage() {
       storeName: item.storeProduct.store.name
     }));
 
+    const noteParts: string[] = [];
+    if (hasTmtBatches) noteParts.push(TMT_WEIGHBRIDGE_NOTE);
+    if (bricksCart.batches.some((b) => b.showBreakageNote)) {
+      noteParts.push(BRICKS_BREAKAGE_NOTE);
+    }
+
     navigate("/checkout", {
       state: {
-        cartItems: [...tmtCheckoutItems, ...dbCheckoutItems],
+        cartItems: [...tmtCheckoutItems, ...bricksCheckoutItems, ...dbCheckoutItems],
         hasTmtItems: hasTmtBatches,
-        initialNotes: hasTmtBatches ? TMT_WEIGHBRIDGE_NOTE : undefined
+        hasBricksItems: hasBricksBatches,
+        initialNotes: noteParts.length > 0 ? noteParts.join(" | ") : undefined
       }
     });
   };
@@ -284,6 +337,7 @@ export function CartPage() {
   const handleClearCart = () => {
     const ids = cart.data?.items.map((i) => i.id) ?? [];
     tmtCart.clearAll();
+    bricksCart.clearAll();
     if (ids.length === 0) {
       setShowClearConfirm(false);
       return;
@@ -313,6 +367,7 @@ export function CartPage() {
               <p className="mt-1 text-sm text-gray-500">
                 {combinedItemCount} {combinedItemCount === 1 ? "item" : "items"}
                 {hasTmtBatches ? ` • ${tmtCart.summary.totalTons.toFixed(2)} Tons TMT Steel` : ""}
+                {hasBricksBatches ? ` • ${bricksCart.summary.totalPieces.toLocaleString("en-IN")} Bricks/Blocks` : ""}
               </p>
             )}
           </div>
@@ -357,22 +412,22 @@ export function CartPage() {
         </div>
 
         {/* Content area */}
-        {cart.isLoading && !hasTmtBatches ? (
+        {cart.isLoading && !hasTmtBatches && !hasBricksBatches ? (
           <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
             <CartSkeleton />
             <div className="hidden lg:block">
               <div className="h-96 animate-pulse rounded-2xl bg-gray-100" />
             </div>
           </div>
-        ) : isAuthError && !hasTmtBatches ? (
+        ) : isAuthError && !hasTmtBatches && !hasBricksBatches ? (
           <SignInPrompt />
-        ) : cart.error && !hasTmtBatches && !isAuthError ? (
+        ) : cart.error && !hasTmtBatches && !hasBricksBatches && !isAuthError ? (
           <CartError onRetry={() => cart.refetch()} />
         ) : !hasAnyItems ? (
           <EmptyCart />
         ) : (
           <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
-            {/* ── Left: TMT Steel Batches + Seller-grouped items ── */}
+            {/* ── Left: TMT Steel Batches + Bricks Batches + Seller-grouped items ── */}
             <div className="space-y-6">
               {tmtCart.batches.map((batch) => (
                 <TmtCartBatchCard
@@ -380,6 +435,16 @@ export function CartPage() {
                   batch={batch}
                   onUpdateLineQuantity={tmtCart.updateLineQuantity}
                   onRemoveBatch={tmtCart.removeBatch}
+                />
+              ))}
+
+              {bricksCart.batches.map((batch) => (
+                <BricksCartBatchCard
+                  key={batch.id}
+                  batch={batch}
+                  onUpdateLineQuantity={bricksCart.updateLineQuantity}
+                  onUpdateAddonQuantity={bricksCart.updateAddonQuantity}
+                  onRemoveBatch={bricksCart.removeBatch}
                 />
               ))}
 

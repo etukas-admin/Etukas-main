@@ -33,6 +33,7 @@ import {
 } from "../../services/api";
 import { useCartQuery } from "../cart/useCart";
 import { clearTmtCartBatches } from "../tmt/tmtCartStore";
+import { clearBricksCartBatches } from "../bricks/bricksCartStore";
 import { getSelectedAddress, DEFAULT_CONSTRUCTION_SITE, type DeliveryAddress } from "../location/locationStore";
 import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 import { formatMoney } from "../../lib/utils";
@@ -208,6 +209,9 @@ export function CheckoutPage() {
     onSuccess: (data) => {
       if ((location.state as any)?.hasTmtItems) {
         clearTmtCartBatches();
+      }
+      if ((location.state as any)?.hasBricksItems) {
+        clearBricksCartBatches();
       }
       setPlacedOrder(data.order);
       void queryClient.invalidateQueries({ queryKey: ["cart"] });
