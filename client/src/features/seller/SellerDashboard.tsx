@@ -43,6 +43,7 @@ import { Input } from "../../components/ui/Input";
 import { marketplaceApi, API_BASE, getStoredUser, type SellerProductListing } from "../../services/api";
 import type { SellerTmtListingInput, SellerTmtQuickRateInput } from "../../types/tmt";
 import type { SellerBricksListingInput } from "../../types/bricks";
+import type { SellerCementListingInput } from "../../types/cement";
 import { isAdminUser, isPartnerUser } from "../../lib/authRoles";
 import { queryKeys } from "../../lib/queryKeys";
 import {
@@ -55,6 +56,7 @@ import { ImageCropModal } from "./ImageCropModal";
 import { TmtSellerConfigurator } from "./TmtSellerConfigurator";
 import { TmtQuickRateModal } from "./TmtQuickRateModal";
 import { BricksSellerConfigurator } from "./BricksSellerConfigurator";
+import { CementSellerConfigurator } from "./CementSellerConfigurator";
 import { PartnerPromotionsSection } from "./PartnerPromotionsSection";
 import { SellerTrackingShareButton } from "../tracking/SellerTrackingShareButton";
 
@@ -163,10 +165,12 @@ function SellerDashboardContent() {
   const [editingProduct, setEditingProduct] = useState<{ id: string; name: string; unit: string; price: string; discount: string; stock: string; minOrder: string; deliveryRadiusKm: string; description: string } | null>(null);
   const [editingTmtListing, setEditingTmtListing] = useState<SellerProductListing | null>(null);
   const [editingBricksListing, setEditingBricksListing] = useState<SellerProductListing | null>(null);
+  const [editingCementListing, setEditingCementListing] = useState<SellerProductListing | null>(null);
   const [quickRateListing, setQuickRateListing] = useState<SellerProductListing | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [tmtError, setTmtError] = useState<string | null>(null);
   const [bricksError, setBricksError] = useState<string | null>(null);
+  const [cementError, setCementError] = useState<string | null>(null);
   const [quickRateError, setQuickRateError] = useState<string | null>(null);
 
   // Manage images on existing product
@@ -564,6 +568,38 @@ function SellerDashboardContent() {
     },
     onError: (err: Error) => {
       setBricksError(err.message);
+    }
+  });
+
+  const createCementListingMutation = useMutation({
+    mutationFn: (payload: SellerCementListingInput) =>
+      marketplaceApi.sellerCreateCementListing(payload),
+    onSuccess: () => {
+      setCementError(null);
+      setShowAddModal(false);
+      setNewProdCategory("sand");
+      void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
+      void queryClient.invalidateQueries({ queryKey: ["seller-dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+      void queryClient.invalidateQueries({ queryKey: ["cement"] });
+    },
+    onError: (err: Error) => {
+      setCementError(err.message);
+    }
+  });
+
+  const updateCementListingMutation = useMutation({
+    mutationFn: ({ listingId, payload }: { listingId: string; payload: SellerCementListingInput }) =>
+      marketplaceApi.sellerUpdateCementListing(listingId, payload),
+    onSuccess: () => {
+      setCementError(null);
+      setEditingCementListing(null);
+      void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+      void queryClient.invalidateQueries({ queryKey: ["cement"] });
+    },
+    onError: (err: Error) => {
+      setCementError(err.message);
     }
   });
 
@@ -1653,10 +1689,14 @@ function SellerDashboardContent() {
                   const imgUrl = fullListing ? getProductImageUrl(fullListing) : null;
                   const tmtMeta = fullListing?.product?.tmtMetadata;
                   const bricksMeta = fullListing?.product?.bricksMetadata;
+                  const cementMeta = fullListing?.product?.cementMetadata;
                   const activeSizesCount = (fullListing?.product?.variants ?? []).filter(
                     (v) => v.is_active !== false
                   ).length;
                   const activeBricksCount = (bricksMeta?.variants ?? []).filter(
+                    (v) => v.is_active !== false
+                  ).length;
+                  const activeCementCount = (cementMeta?.variants ?? []).filter(
                     (v) => v.is_active !== false
                   ).length;
 
@@ -1711,6 +1751,15 @@ function SellerDashboardContent() {
                                 {activeBricksCount} sizes • {bricksMeta.unloading.mode === "included" ? "Unloading Incl." : "Unloading Extra"}
                               </span>
                             </div>
+                          ) : cementMeta ? (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-extrabold text-etukas-red">
+                                {cementMeta.brand_name}
+                              </span>
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                {activeCementCount} grades • {cementMeta.is_fresh_stock ? "Fresh Batch" : cementMeta.batch_date}
+                              </span>
+                            </div>
                           ) : null}
                           <div className="mt-1.5 flex items-center justify-between text-xs">
                             <span className="font-black text-gray-900">
@@ -1747,6 +1796,9 @@ function SellerDashboardContent() {
                             } else if (bricksMeta && fullListing) {
                               setBricksError(null);
                               setEditingBricksListing(fullListing);
+                            } else if (cementMeta && fullListing) {
+                              setCementError(null);
+                              setEditingCementListing(fullListing);
                             } else {
                               setEditingProduct({
                                 id: p.id,
@@ -1854,6 +1906,15 @@ function SellerDashboardContent() {
                               {fullListing.product.bricksMetadata.variants.filter((v) => v.is_active !== false).length} sizes • {fullListing.product.bricksMetadata.unloading.mode === "included" ? "Unloading Incl." : "Unloading Extra"}
                             </span>
                           </div>
+                        ) : fullListing?.product?.cementMetadata ? (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-extrabold text-etukas-red">
+                              {fullListing.product.cementMetadata.brand_name}
+                            </span>
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                              {fullListing.product.cementMetadata.variants.filter((v) => v.is_active !== false).length} grades • {fullListing.product.cementMetadata.is_fresh_stock ? "Fresh Batch" : fullListing.product.cementMetadata.batch_date}
+                            </span>
+                          </div>
                         ) : null}
                       </td>
                       <td className="px-6 py-4">
@@ -1936,6 +1997,9 @@ function SellerDashboardContent() {
                               } else if (fullListing?.product?.bricksMetadata) {
                                 setBricksError(null);
                                 setEditingBricksListing(fullListing);
+                              } else if (fullListing?.product?.cementMetadata) {
+                                setCementError(null);
+                                setEditingCementListing(fullListing);
                               } else {
                                 setEditingProduct({
                                   id: p.id,
@@ -1992,7 +2056,11 @@ function SellerDashboardContent() {
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
                 <div
                   className={`w-full rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto ${
-                    newProdCategory === "iron" || newProdCategory === "bricks" ? "max-w-4xl" : "max-w-lg"
+                    newProdCategory === "iron" ||
+                    newProdCategory === "bricks" ||
+                    newProdCategory === "cement"
+                      ? "max-w-4xl"
+                      : "max-w-lg"
                   }`}
                 >
                   <div className="flex items-center justify-between border-b pb-3">
@@ -2002,6 +2070,8 @@ function SellerDashboardContent() {
                           ? "TMT Bars Yard Listing & Rate Configurator"
                           : newProdCategory === "bricks"
                           ? "Bricks & Blocks Kiln / Plant Configurator"
+                          : newProdCategory === "cement"
+                          ? "Cement Depot Listing & Bulk Slab Configurator"
                           : "Add Material to Store Catalog"}
                       </h3>
                       {newProdCategory === "iron" ? (
@@ -2012,6 +2082,10 @@ function SellerDashboardContent() {
                         <p className="text-xs text-gray-500">
                           Configure sub-category, origin/brand, size rates, MOQ, bulk slabs &amp; unloading labor
                         </p>
+                      ) : newProdCategory === "cement" ? (
+                        <p className="text-xs text-gray-500">
+                          Configure brand, grades (OPC 53 / PPC / PSC), packaging, bulk slabs &amp; batch freshness date
+                        </p>
                       ) : null}
                     </div>
                     <button
@@ -2019,6 +2093,7 @@ function SellerDashboardContent() {
                         setShowAddModal(false);
                         setTmtError(null);
                         setBricksError(null);
+                        setCementError(null);
                         setNewProdImageBase64(undefined);
                         setNewProdImagePreview(null);
                         setImageError(null);
@@ -2101,6 +2176,43 @@ function SellerDashboardContent() {
                         }}
                         onSubmit={async (payload) => {
                           await createBricksListingMutation.mutateAsync(payload);
+                        }}
+                      />
+                    </div>
+                  ) : newProdCategory === "cement" ? (
+                    <div className="mt-4 space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-gray-700">Material Category</label>
+                        <select
+                          value={newProdCategory}
+                          onChange={(e) => {
+                            setNewProdCategory(e.target.value);
+                            const found = MATERIAL_CATEGORIES.find((c) => c.id === e.target.value);
+                            if (found?.unit) setNewProdUnit(found.unit);
+                          }}
+                          className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold shadow-sm focus:border-orange-500 focus:outline-none"
+                        >
+                          {MATERIAL_CATEGORIES.filter((c) => c.id !== "all").map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <CementSellerConfigurator
+                        storeCity={primaryStore?.city}
+                        hasStoreCoords={
+                          primaryStore?.latitude != null && primaryStore?.longitude != null
+                        }
+                        isSaving={createCementListingMutation.isPending}
+                        errorMessage={cementError}
+                        onCancel={() => {
+                          setShowAddModal(false);
+                          setCementError(null);
+                        }}
+                        onSubmit={async (payload) => {
+                          await createCementListingMutation.mutateAsync(payload);
                         }}
                       />
                     </div>
@@ -2403,6 +2515,53 @@ function SellerDashboardContent() {
                     </div>
                   </form>
                   )}
+                </div>
+              </div>
+            )}
+
+            {/* Edit Cement Listing Configurator Modal */}
+            {editingCementListing && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+                <div className="w-full max-w-4xl rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+                  <div className="flex items-center justify-between border-b pb-3">
+                    <div>
+                      <h3 className="text-lg font-bold text-gray-900">
+                        Edit Cement Listing &amp; Bulk Slabs
+                      </h3>
+                      <p className="text-xs text-gray-500">{editingCementListing.product.name}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCementListing(null);
+                        setCementError(null);
+                      }}
+                      className="text-gray-400 hover:text-gray-600 text-xl font-bold"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="mt-4">
+                    <CementSellerConfigurator
+                      editingListing={editingCementListing}
+                      storeCity={primaryStore?.city}
+                      hasStoreCoords={
+                        primaryStore?.latitude != null && primaryStore?.longitude != null
+                      }
+                      isSaving={updateCementListingMutation.isPending}
+                      errorMessage={cementError}
+                      onCancel={() => {
+                        setEditingCementListing(null);
+                        setCementError(null);
+                      }}
+                      onSubmit={async (payload) => {
+                        await updateCementListingMutation.mutateAsync({
+                          listingId: editingCementListing.id,
+                          payload
+                        });
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
             )}

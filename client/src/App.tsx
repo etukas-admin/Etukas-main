@@ -27,6 +27,8 @@ import { TmtOrderMatrixPage } from "./features/tmt/pages/TmtOrderMatrixPage";
 import { TmtBuyerGuidePage } from "./features/tmt/pages/TmtBuyerGuidePage";
 import { BricksHubPage } from "./features/bricks/pages/BricksHubPage";
 import { BricksOrderMatrixPage } from "./features/bricks/pages/BricksOrderMatrixPage";
+import { CementHubPage } from "./features/cement/pages/CementHubPage";
+import { CementOrderMatrixPage } from "./features/cement/pages/CementOrderMatrixPage";
 import { SellerDashboard } from "./features/seller/SellerDashboard";
 import { SellerEnquiryPage } from "./features/seller/SellerEnquiryPage";
 import { SellerHubPage } from "./features/seller/SellerHubPage";
@@ -83,6 +85,9 @@ export default function App() {
         <Route path="products/bricks-blocks" element={<BricksHubPage />} />
         <Route path="products/bricks-blocks/:categorySlug/:itemSlug" element={<BricksOrderMatrixPage />} />
         <Route path="categories/bricks-blocks" element={<Navigate to="/products/bricks-blocks" replace />} />
+        <Route path="products/cement" element={<CementHubPage />} />
+        <Route path="products/cement/:brandSlug" element={<CementOrderMatrixPage />} />
+        <Route path="categories/cement" element={<Navigate to="/products/cement" replace />} />
         <Route path="stores" element={<StoresPage />} />
         <Route path="technicians" element={<TechniciansPage />} />
         <Route path="technicians/:category" element={<TechniciansPage />} />

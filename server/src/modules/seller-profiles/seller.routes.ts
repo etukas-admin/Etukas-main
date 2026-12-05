@@ -14,13 +14,18 @@ import {
   BRICKS_BREAKAGE_NOTE,
   BRICKS_CATEGORY_SLUG,
   calcWeightPerMeterKg,
+  CEMENT_CATEGORY_SLUG,
+  isBatchDateFresh,
   orderTrackingUpdateSchema,
   sellerBricksListingSchema,
+  sellerCementListingSchema,
   sellerTmtListingSchema,
   sellerTmtQuickRateSchema,
   TMT_CATEGORY_SLUG,
   type BricksMetadata,
   type BricksVariant,
+  type CementMetadata,
+  type CementVariant,
   type TmtMetadata,
   type TmtVariant
 } from "@etukas/shared";
@@ -42,6 +47,10 @@ import {
   getFallbackBricksListingById,
   saveFallbackBricksListing
 } from "../bricks/bricks.store.js";
+import {
+  getFallbackCementListingById,
+  saveFallbackCementListing
+} from "../cement/cement.store.js";
 
 export const sellerRouter = Router();
 sellerRouter.use(requireAuth, requireRole(Role.SELLER, Role.MANUFACTURER, Role.ADMIN));
@@ -341,6 +350,7 @@ function mapDbVariantsToTmt(variants?: any[]): TmtVariant[] | undefined {
 function formatSellerListing(listing: any) {
   const fallbackTmt = getFallbackTmtListingById(listing.id);
   const fallbackBricks = getFallbackBricksListingById(listing.id);
+  const fallbackCement = getFallbackCementListingById(listing.id);
   const mappedVariants =
     mapDbVariantsToTmt(listing.product?.variants) ?? fallbackTmt?.variants;
   const resolvedTmtMetadata =
@@ -355,6 +365,7 @@ function formatSellerListing(listing: any) {
       ...listing.product,
       tmtMetadata: resolvedTmtMetadata,
       bricksMetadata: fallbackBricks?.metadata ?? null,
+      cementMetadata: fallbackCement?.metadata ?? null,
       ...(mappedVariants ? { variants: mappedVariants } : {}),
       images: (listing.product?.images ?? []).map((img: any) => ({
         id: img.id,
@@ -599,6 +610,15 @@ sellerRouter.patch("/products/:id", async (req, res, next) => {
         ...fallbackBricks,
         isActive: updated.isActive,
         deliveryRadiusKm: updated.deliveryRadiusKm ?? fallbackBricks.deliveryRadiusKm,
+        updatedAt: new Date().toISOString()
+      });
+    }
+    const fallbackCement = getFallbackCementListingById(listing.id);
+    if (fallbackCement) {
+      saveFallbackCementListing({
+        ...fallbackCement,
+        isActive: updated.isActive,
+        deliveryRadiusKm: updated.deliveryRadiusKm ?? fallbackCement.deliveryRadiusKm,
         updatedAt: new Date().toISOString()
       });
     }
@@ -1454,6 +1474,340 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
       presetSlug: input.presetSlug ?? existingBricks?.presetSlug,
       imageUrl: listing.product?.images?.[0]?.url ?? existingBricks?.imageUrl ?? null,
       metadata: bricksMetadata,
+      variants: mappedVariants,
+      updatedAt: new Date().toISOString()
+    });
+
+    return sendOk(res, formatSellerListing(updated));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ─── Cement Seller Configurator Endpoints ─────────────────────────────────────
+
+sellerRouter.post("/cement-products", async (req, res, next) => {
+  try {
+    const input = sellerCementListingSchema.parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const profileStores = Array.isArray((profile as any).stores) ? (profile as any).stores : [];
+    const store =
+      profileStores[0] ??
+      (await prisma.store.findFirst({
+        where: { sellerProfileId: profile.id },
+        orderBy: { createdAt: "asc" }
+      }));
+    if (!store) throw new HttpError(404, "STORE_NOT_FOUND", "Store not found");
+
+    const approved = profile.verificationStatus === VerificationStatus.APPROVED;
+    if (approved && !store.isActive) {
+      throw new HttpError(
+        409,
+        "STORE_INACTIVE",
+        "Your partner account is approved, but the store is inactive. Contact Etukas support."
+      );
+    }
+
+    const parsedImage = parseSellerBase64Image(input.imageBase64);
+    const dbCategory = await prisma.category.upsert({
+      where: { slug: CEMENT_CATEGORY_SLUG },
+      update: { isActive: true },
+      create: {
+        name: "Cement",
+        slug: CEMENT_CATEGORY_SLUG,
+        icon: "Package",
+        isActive: true
+      }
+    });
+
+    const productId = randomUUID();
+    const imageId = parsedImage ? randomUUID() : undefined;
+    const sku = `CEM-${input.brandSlug.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) || "YARD"}-${randomUUID().slice(0, 5).toUpperCase()}`;
+    const productName = `${input.brandName} (50 kg Bags)`;
+    const productSlug = `${input.brandSlug}-cement-${randomUUID().slice(0, 8)}`;
+    const activeVariants = input.variants.filter((v) => v.isActive);
+    const totalStockBags = activeVariants.reduce((sum, v) => sum + v.stockBags, 0);
+    const resolvedRadiusKm = input.deliveryRadiusKm ?? store.serviceRadiusKm ?? 30;
+    const isFresh = isBatchDateFresh(input.batchDate);
+
+    const mappedVariants: CementVariant[] = input.variants.map((v) => ({
+      id: `${productId}-${v.grade.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      grade: v.grade,
+      name: v.name,
+      is_code: v.isCode,
+      best_for: v.bestFor,
+      stage_tags: v.stageTags,
+      base_price_per_bag_inr: Math.round(v.basePricePerBagInr),
+      laminated_extra_per_bag_inr: Math.round(v.laminatedExtraPerBagInr),
+      packaging_support: v.packagingSupport,
+      default_packaging: v.defaultPackaging,
+      stock_bags: v.stockBags,
+      min_order_bags: v.minOrderBags,
+      is_active: v.isActive
+    }));
+
+    const cementMetadata: CementMetadata = {
+      brand_slug: input.brandSlug,
+      brand_name: input.brandName,
+      tier: input.tier,
+      base_bag_price_inr: Math.round(input.baseBagPriceInr),
+      gst_included: input.gstIncluded,
+      gst_percent: input.gstPercent,
+      moq_bags: input.moqBags,
+      batch_date: input.batchDate,
+      is_fresh_stock: isFresh,
+      unloading: {
+        mode: input.unloadingMode,
+        charge_per_bag_inr:
+          input.unloadingMode === "extra" ? Math.round(input.unloadingChargePerBagInr) : 0,
+        upper_floor_extra_per_bag_inr: Math.round(input.upperFloorExtraPerBagInr)
+      },
+      bulk_slabs: input.bulkSlabs.map((s) => ({
+        min_bags: s.minBags,
+        max_bags: s.maxBags ?? null,
+        discount_per_bag_inr: Math.round(s.discountPerBagInr),
+        label: s.label
+      })),
+      variants: mappedVariants,
+      updated_at: new Date().toISOString()
+    };
+
+    const imageCreateBlock =
+      parsedImage && imageId
+        ? {
+            images: {
+              create: {
+                id: imageId,
+                url: `/api/v1/products/${productId}/images/${imageId}`,
+                altText: productName,
+                sortOrder: 0,
+                metadata: {
+                  imageData: parsedImage.buffer.toString("base64"),
+                  mimeType: parsedImage.mimeType,
+                  sizeBytes: parsedImage.sizeBytes
+                }
+              }
+            }
+          }
+        : input.suggestedImageUrl
+        ? {
+            images: {
+              create: {
+                url: input.suggestedImageUrl,
+                altText: productName,
+                sortOrder: 0
+              }
+            }
+          }
+        : {};
+
+    const priceMinor = Math.round(input.baseBagPriceInr * 100);
+    const descriptionText =
+      input.description ||
+      `${input.brandName} 50 kg bags (${activeVariants.map((v) => v.grade).join(", ")}) • Batch: ${input.batchDate} • MOQ ${input.moqBags} bags`;
+
+    let listing: any;
+    try {
+      listing = await prisma.storeProduct.create({
+        data: {
+          sku,
+          priceMinor,
+          discountMinor: 0,
+          stockQuantity: totalStockBags,
+          minOrderQuantity: Math.max(1, Math.round(input.moqBags)),
+          deliveryRadiusKm: resolvedRadiusKm,
+          isActive: approved,
+          store: { connect: { id: store.id } },
+          product: {
+            create: {
+              id: productId,
+              categoryId: dbCategory.id,
+              name: productName,
+              slug: productSlug,
+              brand: input.brandName,
+              description: descriptionText,
+              unit: "Bag (50kg)",
+              ...imageCreateBlock
+            }
+          }
+        },
+        include: SELLER_LISTING_INCLUDE
+      });
+    } catch (err) {
+      if (!isMissingTmtSchemaError(err) && !isMissingColumnError(err, "deliveryRadiusKm")) {
+        throw err;
+      }
+      listing = await prisma.storeProduct.create({
+        data: {
+          sku,
+          priceMinor,
+          discountMinor: 0,
+          stockQuantity: totalStockBags,
+          minOrderQuantity: Math.max(1, Math.round(input.moqBags)),
+          isActive: approved,
+          store: { connect: { id: store.id } },
+          product: {
+            create: {
+              id: productId,
+              categoryId: dbCategory.id,
+              name: productName,
+              slug: productSlug,
+              brand: input.brandName,
+              description: descriptionText,
+              unit: "Bag (50kg)",
+              ...imageCreateBlock
+            }
+          }
+        },
+        select: SELLER_LISTING_LEGACY_SELECT
+      });
+    }
+
+    const storedImageUrl =
+      listing.product?.images?.[0]?.url ??
+      (imageId ? `/api/v1/products/${productId}/images/${imageId}` : input.suggestedImageUrl ?? null);
+
+    saveFallbackCementListing({
+      listingId: listing.id,
+      productId: listing.productId,
+      sellerProfileId: profile.id,
+      storeId: store.id,
+      storeName: store.name,
+      storeCity: store.city,
+      storeState: store.state,
+      storeLat: store.latitude != null ? Number(store.latitude) : null,
+      storeLng: store.longitude != null ? Number(store.longitude) : null,
+      storeRadiusKm: store.serviceRadiusKm ?? 25,
+      deliveryRadiusKm: resolvedRadiusKm,
+      isActive: listing.isActive,
+      imageUrl: storedImageUrl,
+      metadata: cementMetadata,
+      variants: mappedVariants,
+      updatedAt: new Date().toISOString()
+    });
+
+    return sendCreated(res, formatSellerListing(listing));
+  } catch (error) {
+    next(error);
+  }
+});
+
+sellerRouter.patch("/cement-products/:listingId", async (req, res, next) => {
+  try {
+    const input = sellerCementListingSchema.parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const listing = await prisma.storeProduct.findFirst({
+      where: { id: req.params.listingId, store: { sellerProfileId: profile.id } },
+      include: { store: true, product: { include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } } } }
+    });
+    if (!listing) throw new HttpError(404, "LISTING_NOT_FOUND", "Listing not found");
+
+    const existingCement = getFallbackCementListingById(listing.id);
+    const activeVariants = input.variants.filter((v) => v.isActive);
+    const totalStockBags = activeVariants.reduce((sum, v) => sum + v.stockBags, 0);
+    const resolvedRadiusKm = input.deliveryRadiusKm ?? listing.store?.serviceRadiusKm ?? 30;
+    const productName = `${input.brandName} (50 kg Bags)`;
+    const isFresh = isBatchDateFresh(input.batchDate);
+
+    const mappedVariants: CementVariant[] = input.variants.map((v) => ({
+      id: `${listing.productId}-${v.grade.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      grade: v.grade,
+      name: v.name,
+      is_code: v.isCode,
+      best_for: v.bestFor,
+      stage_tags: v.stageTags,
+      base_price_per_bag_inr: Math.round(v.basePricePerBagInr),
+      laminated_extra_per_bag_inr: Math.round(v.laminatedExtraPerBagInr),
+      packaging_support: v.packagingSupport,
+      default_packaging: v.defaultPackaging,
+      stock_bags: v.stockBags,
+      min_order_bags: v.minOrderBags,
+      is_active: v.isActive
+    }));
+
+    const cementMetadata: CementMetadata = {
+      brand_slug: input.brandSlug,
+      brand_name: input.brandName,
+      tier: input.tier,
+      base_bag_price_inr: Math.round(input.baseBagPriceInr),
+      gst_included: input.gstIncluded,
+      gst_percent: input.gstPercent,
+      moq_bags: input.moqBags,
+      batch_date: input.batchDate,
+      is_fresh_stock: isFresh,
+      unloading: {
+        mode: input.unloadingMode,
+        charge_per_bag_inr:
+          input.unloadingMode === "extra" ? Math.round(input.unloadingChargePerBagInr) : 0,
+        upper_floor_extra_per_bag_inr: Math.round(input.upperFloorExtraPerBagInr)
+      },
+      bulk_slabs: input.bulkSlabs.map((s) => ({
+        min_bags: s.minBags,
+        max_bags: s.maxBags ?? null,
+        discount_per_bag_inr: Math.round(s.discountPerBagInr),
+        label: s.label
+      })),
+      variants: mappedVariants,
+      updated_at: new Date().toISOString()
+    };
+
+    const descriptionText =
+      input.description ||
+      `${input.brandName} 50 kg bags (${activeVariants.map((v) => v.grade).join(", ")}) • Batch: ${input.batchDate} • MOQ ${input.moqBags} bags`;
+
+    await prisma.product.update({
+      where: { id: listing.productId },
+      data: {
+        name: productName,
+        brand: input.brandName,
+        unit: "Bag (50kg)",
+        description: descriptionText
+      }
+    });
+
+    const priceMinor = Math.round(input.baseBagPriceInr * 100);
+    let updated: any;
+    try {
+      updated = await prisma.storeProduct.update({
+        where: { id: listing.id },
+        data: {
+          priceMinor,
+          stockQuantity: totalStockBags,
+          minOrderQuantity: Math.max(1, Math.round(input.moqBags)),
+          deliveryRadiusKm: resolvedRadiusKm
+        },
+        include: SELLER_LISTING_INCLUDE
+      });
+    } catch (err) {
+      if (!isMissingTmtSchemaError(err) && !isMissingColumnError(err, "deliveryRadiusKm")) {
+        throw err;
+      }
+      updated = await prisma.storeProduct.update({
+        where: { id: listing.id },
+        data: {
+          priceMinor,
+          stockQuantity: totalStockBags,
+          minOrderQuantity: Math.max(1, Math.round(input.moqBags))
+        },
+        select: SELLER_LISTING_LEGACY_SELECT
+      });
+    }
+
+    saveFallbackCementListing({
+      listingId: listing.id,
+      productId: listing.productId,
+      sellerProfileId: profile.id,
+      storeId: listing.storeId,
+      storeName: listing.store.name,
+      storeCity: listing.store.city,
+      storeState: listing.store.state,
+      storeLat: listing.store.latitude != null ? Number(listing.store.latitude) : null,
+      storeLng: listing.store.longitude != null ? Number(listing.store.longitude) : null,
+      storeRadiusKm: listing.store.serviceRadiusKm ?? 25,
+      deliveryRadiusKm: resolvedRadiusKm,
+      isActive: updated.isActive,
+      imageUrl: listing.product?.images?.[0]?.url ?? existingCement?.imageUrl ?? null,
+      metadata: cementMetadata,
       variants: mappedVariants,
       updatedAt: new Date().toISOString()
     });

@@ -34,6 +34,7 @@ import { chatRouter, adminChatRouter } from "./modules/chat/chat.routes.js";
 import { driverRouter, orderTrackingRouter } from "./modules/tracking/tracking.routes.js";
 import { tmtRouter } from "./modules/tmt/tmt.routes.js";
 import { bricksRouter } from "./modules/bricks/bricks.routes.js";
+import { cementRouter } from "./modules/cement/cement.routes.js";
 import { promotionsPublicRouter, sellerPromotionsRouter } from "./modules/promotions/promotions.routes.js";
 import { prisma } from "./config/prisma.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.js";
@@ -172,6 +173,7 @@ export function createApp() {
   app.use("/api/v1/categories", categoriesRouter);
   app.use("/api/v1/tmt", tmtRouter);
   app.use("/api/v1/bricks", bricksRouter);
+  app.use("/api/v1/cement", cementRouter);
   app.use("/api/v1/products", productsRouter);
   app.use("/api/v1/stores", storesRouter);
   app.use("/api/v1/technicians", techniciansRouter);

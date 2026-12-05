@@ -66,6 +66,7 @@ import {
 } from "./categoryVisuals";
 import { TMT_MASTER_BRANDS } from "../../types/tmt";
 import { BRICKS_MASTER_CATALOG, BRICKS_SUBCATEGORIES } from "../../types/bricks";
+import { CEMENT_MASTER_BRANDS } from "../../types/cement";
 
 function CategoryThumbnail({
   category,
@@ -1255,6 +1256,8 @@ export function CategoriesPage() {
                         ? "/categories/tmt-steel"
                         : activeMaterialCategory.slug === "bricks-blocks"
                         ? "/products/bricks-blocks"
+                        : activeMaterialCategory.slug === "cement"
+                        ? "/products/cement"
                         : `/products?category=${encodeURIComponent(activeMaterialCategory.slug)}`
                     }
                     className="focus-ring inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-xl bg-etukas-red px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 sm:self-auto"
@@ -1263,10 +1266,49 @@ export function CategoriesPage() {
                       ? "TMT Brands & Order"
                       : activeMaterialCategory.slug === "bricks-blocks"
                       ? "Bricks & Blocks Hub"
+                      : activeMaterialCategory.slug === "cement"
+                      ? "Cement Brands & Order"
                       : "View All"}{" "}
                     <ArrowRight size={14} />
                   </Link>
                 </div>
+
+                {activeMaterialCategory.slug === "cement" ? (
+                  <div className="rounded-2xl border border-etukas-red/20 bg-white p-4 shadow-xs space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-etukas-black">
+                          Cement Brands — OPC 53, PPC &amp; Weather-Shield (50 kg)
+                        </h3>
+                        <p className="text-[11px] text-gray-500">
+                          Fresh stock (&lt; 30 days) across UltraTech, Bharathi, Ramco, Maha, NCL &amp; more with bulk slab discounts
+                        </p>
+                      </div>
+                      <Link
+                        to="/products/cement"
+                        className="text-xs font-extrabold text-etukas-red hover:underline"
+                      >
+                        Compare All 14 Brands &rarr;
+                      </Link>
+                    </div>
+                    <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                      {CEMENT_MASTER_BRANDS.map((brand) => (
+                        <Link
+                          key={brand.slug}
+                          to={`/products/cement/${encodeURIComponent(brand.slug)}`}
+                          className="shrink-0 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-left transition hover:border-etukas-red hover:bg-etukas-pink/50"
+                        >
+                          <span className="block text-xs font-extrabold text-etukas-black">
+                            {brand.name}
+                          </span>
+                          <span className="block text-[10px] font-bold text-etukas-red">
+                            From ₹{brand.starting_price_per_bag_inr}/bag
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
 
                 {activeMaterialCategory.slug === "bricks-blocks" ? (
                   <div className="rounded-2xl border border-etukas-red/20 bg-white p-4 shadow-xs space-y-3">

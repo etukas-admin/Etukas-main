@@ -11,6 +11,7 @@ import { ADDRESS_CHANGE_EVENT, getDeliveryLabel, getSelectedAddress } from "../l
 import { LocationRefreshingOverlay } from "../location/LocationRefreshingOverlay";
 import { TMT_MASTER_BRANDS } from "../../types/tmt";
 import { BRICKS_MASTER_CATALOG } from "../../types/bricks";
+import { CEMENT_MASTER_BRANDS, findMasterCementBrandBySlug } from "../../types/cement";
 
 const cementBrands = [
   {
@@ -63,16 +64,37 @@ function CementBrandGrid() {
         <span className="inline-block border-b-2 border-etukas-red pr-10 text-base font-extrabold text-[#ff623d]">(! One bag =50kgs )</span>
       </div>
       <div className="grid grid-cols-3 md:grid-cols-5">
-        {cementBrands.map((brand) => (
-          <Link
-            key={brand.name}
-            to={`/products?category=cement&brand=${encodeURIComponent(brand.name.toLowerCase())}`}
-            className="flex min-h-28 flex-col items-center justify-end border-b-2 border-gray-200 px-1 pb-2 text-center hover:bg-etukas-pink"
-          >
-            <CementBag name={brand.name} colors={brand.colors} imageUrl={"imageUrl" in brand ? brand.imageUrl : undefined} />
-            <span className="mt-1 min-h-9 text-[15px] font-extrabold leading-tight text-black">{brand.name}</span>
-          </Link>
-        ))}
+        {cementBrands.map((brand) => {
+          const slugCandidate = `${brand.name.toLowerCase().replace(/\s+/g, "-")}-cement`;
+          const matched =
+            findMasterCementBrandBySlug(brand.name.toLowerCase().replace(/\s+/g, "-")) ??
+            findMasterCementBrandBySlug(slugCandidate) ??
+            CEMENT_MASTER_BRANDS.find((b) =>
+              b.name.toLowerCase().includes(brand.name.toLowerCase())
+            );
+          const targetHref = matched
+            ? `/products/cement/${encodeURIComponent(matched.slug)}`
+            : `/products/cement`;
+          return (
+            <Link
+              key={brand.name}
+              to={targetHref}
+              className="flex min-h-28 flex-col items-center justify-end border-b-2 border-gray-200 px-1 pb-2 text-center hover:bg-etukas-pink"
+            >
+              <CementBag name={brand.name} colors={brand.colors} imageUrl={"imageUrl" in brand ? brand.imageUrl : undefined} />
+              <span className="mt-1 min-h-9 text-[15px] font-extrabold leading-tight text-black">{brand.name}</span>
+            </Link>
+          );
+        })}
+      </div>
+      <div className="mt-4 flex justify-center">
+        <Link
+          to="/products/cement"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-etukas-red px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-red-700"
+        >
+          <span>Open Full Cement Ordering Hub &amp; Bag Calculator</span>
+          <ArrowRight size={14} />
+        </Link>
       </div>
     </section>
   );

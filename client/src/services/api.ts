@@ -21,6 +21,11 @@ import type {
   BricksMetadata,
   BricksSubCategory,
   SellerBricksListingInput,
+  CementBrandCatalogItem,
+  CementBrandTier,
+  CementMetadata,
+  CementStageFilter,
+  SellerCementListingInput,
   PartnerPromotion,
   PartnerPromotionInput,
   PartnerPromotionUpdateInput
@@ -531,6 +536,44 @@ export const marketplaceApi = {
       { signal: options?.signal }
     );
   },
+  cementBrands: (
+    params?: {
+      tier?: CementBrandTier | "all";
+      stage?: CementStageFilter;
+      q?: string;
+      city?: string;
+      latitude?: number;
+      longitude?: number;
+    },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.tier) query.set("tier", params.tier);
+    if (params?.stage) query.set("stage", params.stage);
+    if (params?.q) query.set("q", params.q);
+    if (params?.city) query.set("city", params.city);
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    const qs = query.toString();
+    return api<CementBrandCatalogItem[]>(qs ? `/cement/brands?${qs}` : "/cement/brands", {
+      signal: options?.signal
+    });
+  },
+  cementBrandBySlug: (
+    brandSlug: string,
+    params?: { city?: string; latitude?: number; longitude?: number },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.city) query.set("city", params.city);
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    const qs = query.toString();
+    return api<{ brand: CementBrandCatalogItem; offers: CementBrandCatalogItem[] }>(
+      `/cement/brands/${encodeURIComponent(brandSlug)}${qs ? `?${qs}` : ""}`,
+      { signal: options?.signal }
+    );
+  },
   sellerRegStep1: (body: { contactPerson: string; mobile: string; email: string }) =>
     api<SellerRegistrationResult>("/seller-registration/step1", { method: "POST", body: JSON.stringify(body) }),
   sellerRegStep2: (body: Record<string, unknown>) =>
@@ -592,6 +635,16 @@ export const marketplaceApi = {
     }),
   sellerUpdateBricksListing: (listingId: string, body: SellerBricksListingInput) =>
     api<SellerProductListing>(`/seller/bricks-products/${encodeURIComponent(listingId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body)
+    }),
+  sellerCreateCementListing: (body: SellerCementListingInput) =>
+    api<SellerProductListing>("/seller/cement-products", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  sellerUpdateCementListing: (listingId: string, body: SellerCementListingInput) =>
+    api<SellerProductListing>(`/seller/cement-products/${encodeURIComponent(listingId)}`, {
       method: "PATCH",
       body: JSON.stringify(body)
     }),
@@ -1024,6 +1077,7 @@ export type SellerProductListing = {
     brand?: string | null;
     tmtMetadata?: TmtMetadata | null;
     bricksMetadata?: BricksMetadata | null;
+    cementMetadata?: CementMetadata | null;
     variants?: TmtVariant[];
     images: { id: string; url: string; altText: string; sortOrder: number; metadata?: { imageData?: string; mimeType?: string; sizeBytes?: number } | null }[];
     category: Category;

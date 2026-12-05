@@ -51,6 +51,7 @@ const homeCategories: readonly HomeCategory[] = [
   {
     name: "Cement",
     slug: "cement",
+    href: "/products/cement",
     image: "/images/pngimages/cement.webp",
     icon: CementIcon,
     bg: "from-red-50 to-rose-100/70 border-red-200/60",

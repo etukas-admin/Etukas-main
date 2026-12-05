@@ -34,6 +34,7 @@ import {
 import { useCartQuery } from "../cart/useCart";
 import { clearTmtCartBatches } from "../tmt/tmtCartStore";
 import { clearBricksCartBatches } from "../bricks/bricksCartStore";
+import { clearCementCartBatches } from "../cement/cementCartStore";
 import { getSelectedAddress, DEFAULT_CONSTRUCTION_SITE, type DeliveryAddress } from "../location/locationStore";
 import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 import { formatMoney } from "../../lib/utils";
@@ -212,6 +213,9 @@ export function CheckoutPage() {
       }
       if ((location.state as any)?.hasBricksItems) {
         clearBricksCartBatches();
+      }
+      if ((location.state as any)?.hasCementItems) {
+        clearCementCartBatches();
       }
       setPlacedOrder(data.order);
       void queryClient.invalidateQueries({ queryKey: ["cart"] });

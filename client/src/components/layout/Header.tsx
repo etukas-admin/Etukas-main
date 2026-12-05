@@ -15,6 +15,7 @@ import { useHeaderHeightCssVar, useHeaderScroll } from "../../hooks/useMobileScr
 import { useCartQuery } from "../../features/cart/useCart";
 import { useTmtCart } from "../../features/tmt/tmtCartStore";
 import { useBricksCart } from "../../features/bricks/bricksCartStore";
+import { useCementCart } from "../../features/cement/cementCartStore";
 import { Logo } from "../common/Logo";
 import { MobileNav } from "./MobileNav";
 import { OPEN_SUPPORT_CHAT_EVENT } from "../chat/UserChatWidget";
@@ -73,10 +74,12 @@ export function Header({ className }: HeaderProps) {
   const cartQuery = useCartQuery();
   const tmtCart = useTmtCart();
   const bricksCart = useBricksCart();
+  const cementCart = useCementCart();
   const cartCount =
     (cartQuery.data?.items.reduce((acc, item) => acc + item.quantity, 0) ?? 0) +
     tmtCart.summary.totalBundles +
-    bricksCart.summary.totalLines;
+    bricksCart.summary.totalLines +
+    cementCart.summary.totalLines;
 
   // Keep search input synchronized with the /products?q=... query parameter.
   useEffect(() => {

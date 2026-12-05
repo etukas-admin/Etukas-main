@@ -29,14 +29,17 @@ import {
 import { SellerGroupSection } from "./SellerGroup";
 import { TmtCartBatchCard } from "./TmtCartBatchCard";
 import { BricksCartBatchCard } from "./BricksCartBatchCard";
+import { CementCartBatchCard } from "./CementCartBatchCard";
 import { OrderSummary } from "./OrderSummary";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useCartQuery, useClearCart } from "./useCart";
 import { enrichCartItems, groupByStore } from "./cartTypes";
 import { useTmtCart } from "../tmt/tmtCartStore";
 import { computeBricksBatchTotals, useBricksCart } from "../bricks/bricksCartStore";
+import { computeCementBatchTotals, useCementCart } from "../cement/cementCartStore";
 import { TMT_WEIGHBRIDGE_NOTE } from "../../types/tmt";
 import { BRICKS_BREAKAGE_NOTE } from "../../types/bricks";
+import { CEMENT_MONSOON_STORAGE_NOTE } from "../../types/cement";
 import { formatMoney } from "../../lib/utils";
 
 // ─── Empty State ──────────────────────────────────────────────────────────────
@@ -194,6 +197,7 @@ export function CartPage() {
   const clearCart = useClearCart();
   const tmtCart = useTmtCart();
   const bricksCart = useBricksCart();
+  const cementCart = useCementCart();
   const navigate = useNavigate();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
@@ -210,8 +214,9 @@ export function CartPage() {
 
   const hasTmtBatches = tmtCart.batches.length > 0;
   const hasBricksBatches = bricksCart.batches.length > 0;
+  const hasCementBatches = cementCart.batches.length > 0;
   const hasDbItems = Boolean(cart.data && cart.data.items.length > 0);
-  const hasAnyItems = hasDbItems || hasTmtBatches || hasBricksBatches;
+  const hasAnyItems = hasDbItems || hasTmtBatches || hasBricksBatches || hasCementBatches;
 
   const combinedCartTotals = useMemo(() => {
     const dbTotals = cart.data?.totals ?? {
@@ -222,13 +227,19 @@ export function CartPage() {
     };
     const tmtMinor = tmtCart.summary.totalMinor;
     const bricksMinor = bricksCart.summary.totalMinor;
+    const cementMinor = cementCart.summary.totalMinor;
     return {
-      subtotalMinor: dbTotals.subtotalMinor + tmtMinor + bricksMinor,
+      subtotalMinor: dbTotals.subtotalMinor + tmtMinor + bricksMinor + cementMinor,
       taxMinor: dbTotals.taxMinor,
       discountMinor: dbTotals.discountMinor,
-      totalMinor: dbTotals.totalMinor + tmtMinor + bricksMinor
+      totalMinor: dbTotals.totalMinor + tmtMinor + bricksMinor + cementMinor
     };
-  }, [cart.data?.totals, tmtCart.summary.totalMinor, bricksCart.summary.totalMinor]);
+  }, [
+    cart.data?.totals,
+    tmtCart.summary.totalMinor,
+    bricksCart.summary.totalMinor,
+    cementCart.summary.totalMinor
+  ]);
 
   const combinedSummaryCart = useMemo(
     () => ({
@@ -242,9 +253,13 @@ export function CartPage() {
   const combinedItemCount =
     (cart.data?.items.length ?? 0) +
     tmtCart.summary.totalLines +
-    bricksCart.summary.totalLines;
+    bricksCart.summary.totalLines +
+    cementCart.summary.totalLines;
   const combinedTotalQty =
-    dbTotalQty + tmtCart.summary.totalBundles + bricksCart.summary.totalLines;
+    dbTotalQty +
+    tmtCart.summary.totalBundles +
+    bricksCart.summary.totalLines +
+    cementCart.summary.totalBags;
 
   const handleCheckout = () => {
     const tmtCheckoutItems = tmtCart.batches.flatMap((batch) =>
@@ -304,6 +319,37 @@ export function CartPage() {
       return [...lineItems, ...addonItems];
     });
 
+    const cementCheckoutItems = cementCart.batches.flatMap((batch) => {
+      const totals = computeCementBatchTotals(batch);
+      return batch.lines.map((line) => {
+        const unitPriceInr =
+          line.basePricePerBagInr +
+          (line.packaging === "laminated" ? line.laminatedExtraPerBagInr : 0) -
+          totals.slabDiscountPerBag;
+        return {
+          id: `${batch.id}__${line.variantId}`,
+          storeProductId: batch.storeProductId,
+          variantId: line.variantId,
+          variantLabel: `${line.grade} (${line.packaging.toUpperCase()})`,
+          brandSlug: batch.brandSlug,
+          grade: line.grade,
+          productName: `${batch.brandName} ${line.name} [${line.packaging === "laminated" ? "Laminated" : "HDPE"}]`,
+          unit: "Bag (50kg)",
+          quantity: line.bags,
+          priceMinor: Math.round(unitPriceInr * 100),
+          originalPriceMinor: Math.round(
+            (line.basePricePerBagInr +
+              (line.packaging === "laminated" ? line.laminatedExtraPerBagInr : 0)) *
+              100
+          ),
+          imageUrl: batch.imageUrl,
+          category: "Cement",
+          storeId: batch.storeId,
+          storeName: batch.storeName
+        };
+      });
+    });
+
     const dbCheckoutItems = enrichedItems.map((item) => ({
       id: item.id,
       storeProductId: item.storeProduct.id,
@@ -323,12 +369,19 @@ export function CartPage() {
     if (bricksCart.batches.some((b) => b.showBreakageNote)) {
       noteParts.push(BRICKS_BREAKAGE_NOTE);
     }
+    if (hasCementBatches) noteParts.push(CEMENT_MONSOON_STORAGE_NOTE);
 
     navigate("/checkout", {
       state: {
-        cartItems: [...tmtCheckoutItems, ...bricksCheckoutItems, ...dbCheckoutItems],
+        cartItems: [
+          ...tmtCheckoutItems,
+          ...bricksCheckoutItems,
+          ...cementCheckoutItems,
+          ...dbCheckoutItems
+        ],
         hasTmtItems: hasTmtBatches,
         hasBricksItems: hasBricksBatches,
+        hasCementItems: hasCementBatches,
         initialNotes: noteParts.length > 0 ? noteParts.join(" | ") : undefined
       }
     });
@@ -338,6 +391,7 @@ export function CartPage() {
     const ids = cart.data?.items.map((i) => i.id) ?? [];
     tmtCart.clearAll();
     bricksCart.clearAll();
+    cementCart.clearAll();
     if (ids.length === 0) {
       setShowClearConfirm(false);
       return;
@@ -368,6 +422,7 @@ export function CartPage() {
                 {combinedItemCount} {combinedItemCount === 1 ? "item" : "items"}
                 {hasTmtBatches ? ` • ${tmtCart.summary.totalTons.toFixed(2)} Tons TMT Steel` : ""}
                 {hasBricksBatches ? ` • ${bricksCart.summary.totalPieces.toLocaleString("en-IN")} Bricks/Blocks` : ""}
+                {hasCementBatches ? ` • ${cementCart.summary.totalBags} Cement Bags (${cementCart.summary.totalTons.toFixed(2)} MT)` : ""}
               </p>
             )}
           </div>
@@ -412,22 +467,22 @@ export function CartPage() {
         </div>
 
         {/* Content area */}
-        {cart.isLoading && !hasTmtBatches && !hasBricksBatches ? (
+        {cart.isLoading && !hasTmtBatches && !hasBricksBatches && !hasCementBatches ? (
           <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
             <CartSkeleton />
             <div className="hidden lg:block">
               <div className="h-96 animate-pulse rounded-2xl bg-gray-100" />
             </div>
           </div>
-        ) : isAuthError && !hasTmtBatches && !hasBricksBatches ? (
+        ) : isAuthError && !hasTmtBatches && !hasBricksBatches && !hasCementBatches ? (
           <SignInPrompt />
-        ) : cart.error && !hasTmtBatches && !hasBricksBatches && !isAuthError ? (
+        ) : cart.error && !hasTmtBatches && !hasBricksBatches && !hasCementBatches && !isAuthError ? (
           <CartError onRetry={() => cart.refetch()} />
         ) : !hasAnyItems ? (
           <EmptyCart />
         ) : (
           <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
-            {/* ── Left: TMT Steel Batches + Bricks Batches + Seller-grouped items ── */}
+            {/* ── Left: TMT Steel Batches + Bricks Batches + Cement Batches + Seller-grouped items ── */}
             <div className="space-y-6">
               {tmtCart.batches.map((batch) => (
                 <TmtCartBatchCard
@@ -445,6 +500,15 @@ export function CartPage() {
                   onUpdateLineQuantity={bricksCart.updateLineQuantity}
                   onUpdateAddonQuantity={bricksCart.updateAddonQuantity}
                   onRemoveBatch={bricksCart.removeBatch}
+                />
+              ))}
+
+              {cementCart.batches.map((batch) => (
+                <CementCartBatchCard
+                  key={batch.id}
+                  batch={batch}
+                  onUpdateLineQuantity={cementCart.updateLineQuantity}
+                  onRemoveBatch={cementCart.removeBatch}
                 />
               ))}
 
