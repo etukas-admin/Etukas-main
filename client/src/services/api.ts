@@ -140,6 +140,7 @@ function removeStorageItem(key: string): void {
 
 let accessToken: string | null = getStorageItem("etukas_access_token");
 let csrfToken: string | null = getStorageItem("etukas_csrf_token");
+let refreshInFlight: Promise<string> | null = null;
 
 async function refreshCsrfToken(): Promise<string> {
   const url = `${API_BASE}/auth/csrf`;
@@ -158,6 +159,33 @@ async function refreshCsrfToken(): Promise<string> {
   csrfToken = payload.data.csrfToken;
   setStorageItem("etukas_csrf_token", csrfToken);
   return csrfToken;
+}
+
+async function refreshSessionToken(): Promise<string> {
+  if (refreshInFlight) return refreshInFlight;
+
+  refreshInFlight = (async () => {
+    const url = `${API_BASE}/auth/refresh`;
+    const response = await fetch(url, { method: "POST", credentials: "include" });
+    const payload = await parseJsonResponse<{ accessToken: string; csrfToken?: string }>(response, url);
+
+    if (!response.ok || !payload.ok || !payload.data?.accessToken) {
+      clearSession();
+      throw new ApiError(
+        payload.ok ? "Session expired. Please sign in again." : payload.error.message,
+        payload.ok ? "SESSION_EXPIRED" : payload.error.code,
+        response.status,
+        payload.ok ? undefined : payload.error.details
+      );
+    }
+
+    setSession(payload.data.accessToken, payload.data.csrfToken);
+    return payload.data.accessToken;
+  })().finally(() => {
+    refreshInFlight = null;
+  });
+
+  return refreshInFlight;
 }
 
 export function getStoredUser(): User | null {
@@ -211,11 +239,22 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const isAuthOrPublic =
     path.startsWith("/auth/login") ||
     path.startsWith("/auth/register") ||
+    path.startsWith("/auth/forgot-password") ||
     path.startsWith("/auth/reset-password") ||
+    path.startsWith("/auth/refresh") ||
     path.startsWith("/auth/csrf") ||
     path.startsWith("/seller-enquiries") ||
     path.startsWith("/seller-registration") ||
+    path.startsWith("/technicians/register") ||
     path.startsWith("/driver/");
+
+  const skipAuthRefresh =
+    path.startsWith("/auth/login") ||
+    path.startsWith("/auth/register") ||
+    path.startsWith("/auth/forgot-password") ||
+    path.startsWith("/auth/reset-password") ||
+    path.startsWith("/auth/refresh") ||
+    path.startsWith("/auth/logout");
 
   if (requiresCsrf && !isAuthOrPublic && !csrfToken) {
     try {
@@ -258,6 +297,22 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       payload = await parseJsonResponse<T>(response, url);
     } catch {
       // Fall through to error handler
+    }
+  }
+
+  if (response.status === 401 && !skipAuthRefresh && (accessToken || getStoredUser())) {
+    try {
+      const freshAccess = await refreshSessionToken();
+      headers.set("Authorization", `Bearer ${freshAccess}`);
+      if (csrfToken && method !== "GET") headers.set("x-csrf-token", csrfToken);
+      response = await fetch(url, {
+        ...init,
+        headers,
+        credentials: "include"
+      });
+      payload = await parseJsonResponse<T>(response, url);
+    } catch {
+      // Session was already cleared by refreshSessionToken; surface original/refresh 401
     }
   }
 
@@ -316,8 +371,14 @@ export const marketplaceApi = {
     setSession(result.accessToken, result.csrfToken, result.user);
     return result.user;
   },
-  resetPassword: (body: { identifier: string; newPassword: string }) =>
-    api<{ message: string }>("/auth/reset-password", { method: "POST", body: JSON.stringify(body) }),
+  requestPasswordReset: (body: { identifier: string }) =>
+    api<{ message: string }>("/auth/forgot-password", { method: "POST", body: JSON.stringify(body) }),
+  resetPassword: (body: {
+    identifier: string;
+    newPassword: string;
+    otp?: string;
+    currentPassword?: string;
+  }) => api<{ message: string }>("/auth/reset-password", { method: "POST", body: JSON.stringify(body) }),
   logout: async () => {
     try {
       await api("/auth/logout", { method: "POST" });
@@ -782,6 +843,7 @@ export type Cart = {
 
 export type SellerRegistrationResult = {
   userId?: string;
+  registrationToken?: string;
   sellerId: string;
   email?: string;
   tempPassword?: string;

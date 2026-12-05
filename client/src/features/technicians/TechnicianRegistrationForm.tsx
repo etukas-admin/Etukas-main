@@ -41,12 +41,12 @@ type Props = {
     email: string;
     tempPassword?: string;
   };
-  userId?: string | null;
+  registrationToken?: string | null;
   onSuccess: (result: SellerRegistrationResult) => void;
   onBack: () => void;
 };
 
-export function TechnicianRegistrationForm({ initialContact, userId, onSuccess, onBack }: Props) {
+export function TechnicianRegistrationForm({ initialContact, registrationToken, onSuccess, onBack }: Props) {
   // Form state
   const [businessName, setBusinessName] = useState(
     initialContact.contactPerson ? `${initialContact.contactPerson} Technical Services` : ""
@@ -201,7 +201,7 @@ export function TechnicianRegistrationForm({ initialContact, userId, onSuccess, 
 
     setFormError(null);
     registerMutation.mutate({
-      userId: userId || undefined,
+      registrationToken: registrationToken || undefined,
       tempPassword: initialContact.tempPassword,
       contactPerson: initialContact.contactPerson,
       mobile: initialContact.mobile,

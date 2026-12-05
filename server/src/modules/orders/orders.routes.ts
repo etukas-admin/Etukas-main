@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import crypto, { randomUUID } from "node:crypto";
 import { Router } from "express";
 import {
   cancelOrderSchema,
@@ -12,9 +12,17 @@ import {
   type OrderTrackingUpdateInput,
   type TruckLocationPayload
 } from "@etukas/shared";
-import { AdminNotificationType, OrderStatus, Role } from "@prisma/client";
+import {
+  AdminNotificationType,
+  InventoryMovementType,
+  OrderStatus,
+  PaymentProvider,
+  PaymentStatus,
+  Role
+} from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
 import { requireAuth, requireRole, type AuthUser } from "../../middleware/auth.js";
+import { isMissingColumnError } from "../../utils/geo.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
 import { deactivateOrderTripSessions } from "../tracking/tracking.service.js";
 
@@ -137,7 +145,7 @@ const TERMINAL_STATUSES = new Set<DeliveryStatus>(["DELIVERED", "REJECTED", "CAN
 // ---------- Helper Functions & Storage ----------
 
 export function generateOrderId(): string {
-  const randomDigits = Math.floor(100000 + Math.random() * 900000).toString();
+  const randomDigits = crypto.randomInt(100_000_000_000, 1_000_000_000_000).toString();
   return `ETORD${randomDigits}`;
 }
 
@@ -687,6 +695,17 @@ async function syncOrderTrackingToDb(order: OrderRecord, lookupId: string): Prom
       console.warn("Prisma order status sync skipped:", err?.message || err);
     }
   }
+
+  if (order.status === "DELIVERED" && order.paymentStatus === "PAID") {
+    try {
+      await prisma.payment.updateMany({
+        where: { orderId: { in: [order.id, lookupId] } },
+        data: { status: PaymentStatus.PAID }
+      });
+    } catch {
+      // Non-blocking payment status sync
+    }
+  }
 }
 
 export async function updateOrderTracking(
@@ -832,353 +851,532 @@ export async function updateOrderTracking(
 ordersRouter.use(requireAuth);
 
 /**
+ * Allocates checkout-wide fees proportionally across store sub-orders so multi-store
+ * carts are never double-charged and sum(subOrderFees) === totalFeeMinor.
+ */
+export function allocateProportionalFees(
+  storeSubtotals: number[],
+  totalFeeMinor: number
+): number[] {
+  if (storeSubtotals.length === 0) return [];
+  if (totalFeeMinor <= 0) return storeSubtotals.map(() => 0);
+  const grandSubtotal = storeSubtotals.reduce((sum, v) => sum + v, 0);
+  if (grandSubtotal <= 0) {
+    return storeSubtotals.map((_, idx) => (idx === 0 ? totalFeeMinor : 0));
+  }
+
+  const allocations: number[] = [];
+  let allocatedSoFar = 0;
+  for (let i = 0; i < storeSubtotals.length; i++) {
+    if (i === storeSubtotals.length - 1) {
+      allocations.push(Math.max(0, totalFeeMinor - allocatedSoFar));
+    } else {
+      const share = Math.round((totalFeeMinor * storeSubtotals[i]) / grandSubtotal);
+      allocations.push(share);
+      allocatedSoFar += share;
+    }
+  }
+  return allocations;
+}
+
+/**
  * POST /api/v1/orders
- * Places a 3-step checkout order (Cash on Delivery or Online).
- * Splits multi-store carts into one order per store sharing parentCheckoutId.
+ * Places a validated checkout order using authoritative database prices, stock/MOQ checks,
+ * checkout-level fee allocation, Payment records, and an atomic database transaction.
  */
 ordersRouter.post("/", async (req, res, next) => {
   try {
     const input: CheckoutInput = checkoutSchema.parse(req.body);
+    const paymentMethod = input.paymentMethod || "COD";
+
+    // Reject unverified non-COD payment methods until live gateway webhook/verification is enabled
+    if (paymentMethod !== "COD") {
+      throw new HttpError(
+        400,
+        "PAYMENT_METHOD_UNAVAILABLE",
+        "Online payment verification is not yet active. Please place your order using Cash on Delivery (COD)."
+      );
+    }
+
     const parentCheckoutId = randomUUID();
     const user = req.user!;
 
-    // Fetch user name/mobile from DB if available
-    let dbUser: { name: string; mobile: string; email: string } | null = null;
-    try {
-      dbUser = await prisma.user.findUnique({
-        where: { id: user.id },
-        select: { name: true, mobile: true, email: true }
-      });
-    } catch {}
+    const dbUser = await prisma.user.findUnique({
+      where: { id: user.id },
+      select: { name: true, mobile: true, email: true }
+    });
+    if (!dbUser) {
+      throw new HttpError(401, "UNAUTHENTICATED", "Customer account not found in database.");
+    }
 
-    // Resolve delivery address
+    // Resolve delivery address strictly from request payload or user's saved address (no fabricated address)
     let deliveryAddress = input.deliveryAddress;
+    let existingAddressId: string | undefined;
     if (!deliveryAddress && input.addressId) {
-      try {
-        const dbAddress = await prisma.address.findFirst({
-          where: { id: input.addressId, userId: user.id }
-        });
-        if (dbAddress) {
-          deliveryAddress = {
-            contactName: dbAddress.contactName,
-            mobile: dbAddress.mobile,
-            line1: dbAddress.line1,
-            line2: dbAddress.line2 || undefined,
-            city: dbAddress.city,
-            state: dbAddress.state,
-            postalCode: dbAddress.postalCode,
-            label: dbAddress.label
-          };
-        }
-      } catch {}
+      const dbAddress = await prisma.address.findFirst({
+        where: { id: input.addressId, userId: user.id }
+      });
+      if (dbAddress) {
+        existingAddressId = dbAddress.id;
+        deliveryAddress = {
+          contactName: dbAddress.contactName,
+          mobile: dbAddress.mobile,
+          line1: dbAddress.line1,
+          line2: dbAddress.line2 || undefined,
+          city: dbAddress.city,
+          state: dbAddress.state,
+          postalCode: dbAddress.postalCode,
+          label: dbAddress.label,
+          latitude: dbAddress.latitude !== null ? Number(dbAddress.latitude) : undefined,
+          longitude: dbAddress.longitude !== null ? Number(dbAddress.longitude) : undefined
+        };
+      }
     }
 
     if (!deliveryAddress) {
-      deliveryAddress = {
-        contactName: dbUser?.name || "Customer",
-        mobile: dbUser?.mobile || "9848012345",
-        line1: "Site Address, Main Road",
-        city: "Kakinada",
-        state: "Andhra Pradesh",
-        postalCode: "533001",
-        label: "Delivery Site"
-      };
+      throw new HttpError(
+        400,
+        "DELIVERY_ADDRESS_REQUIRED",
+        "A valid delivery address is required to place an order."
+      );
     }
 
-    // Collect line items with their store associations
-    type PendingItem = OrderItemRecord & { storeId?: string; storeName?: string };
-    let pendingItems: PendingItem[] = [];
+    // Collect requested items (either from checkout payload or user's DB cart)
+    type RequestedLine = {
+      storeProductId: string;
+      quantity: number;
+      variantId?: string;
+      variantLabel?: string;
+      requestedName?: string;
+      imageUrl?: string;
+    };
+    let requestedLines: RequestedLine[] = [];
 
     if (input.items && input.items.length > 0) {
-      pendingItems = input.items.map((item, idx) => ({
-        id: `item-${Date.now()}-${idx}`,
-        storeProductId: item.storeProductId,
-        productName: item.productName,
-        unit: item.unit || "piece",
-        quantity: item.quantity,
-        priceMinor: item.priceMinor,
-        totalMinor: item.priceMinor * item.quantity,
-        imageUrl: item.imageUrl,
-        category: item.category,
-        storeId: item.storeId,
-        storeName: item.storeName
-      }));
-    } else {
-      try {
-        const cart = await prisma.cart.findUnique({
-          where: { userId: user.id },
-          include: {
-            items: {
-              include: {
-                storeProduct: {
-                  include: {
-                    product: { include: { category: true, images: true } },
-                    store: true
-                  }
-                }
-              }
-            }
-          }
-        });
-        if (cart && cart.items.length > 0) {
-          pendingItems = cart.items.map((item, idx) => ({
-            id: `item-${Date.now()}-${idx}`,
-            storeProductId: item.storeProductId,
-            productName: item.storeProduct.product.name,
-            sku: item.storeProduct.sku,
-            unit: item.storeProduct.product.unit,
-            quantity: item.quantity,
-            priceMinor: item.storeProduct.priceMinor,
-            totalMinor: item.storeProduct.priceMinor * item.quantity,
-            imageUrl: item.storeProduct.product.images?.[0]?.url,
-            category: item.storeProduct.product.category?.name || "Materials",
-            storeId: item.storeProduct.store?.id,
-            storeName: item.storeProduct.store?.name
-          }));
+      for (const item of input.items) {
+        if (!item.storeProductId || !item.storeProductId.trim()) {
+          throw new HttpError(
+            400,
+            "LISTING_REQUIRED",
+            `Product "${item.productName}" is not linked to an active seller listing and cannot be ordered.`
+          );
         }
-      } catch {}
+        requestedLines.push({
+          storeProductId: item.storeProductId.trim(),
+          quantity: item.quantity,
+          variantId: item.variantId?.trim() || undefined,
+          variantLabel: item.variantLabel?.trim() || undefined,
+          requestedName: item.productName,
+          imageUrl: item.imageUrl
+        });
+      }
+    } else {
+      const cart = await prisma.cart.findUnique({
+        where: { userId: user.id },
+        include: { items: true }
+      });
+      if (cart && cart.items.length > 0) {
+        requestedLines = cart.items.map((ci) => ({
+          storeProductId: ci.storeProductId,
+          quantity: ci.quantity
+        }));
+      }
     }
 
-    if (pendingItems.length === 0) {
+    if (requestedLines.length === 0) {
       throw new HttpError(400, "EMPTY_ORDER", "Your cart is empty. Add at least one item before placing an order.");
     }
 
-    // Enrich items with authoritative store/seller info from PostgreSQL when available
-    const storeProductIds = pendingItems.map((it) => it.storeProductId).filter(Boolean) as string[];
-    const storeInfoById = new Map<string, { id: string; name: string; phone: string; sellerId?: string }>();
-    const dbStoreProductMap = new Map<string, { id: string; sku: string; storeId: string; priceMinor: number }>();
-
-    try {
-      if (storeProductIds.length > 0) {
-        const spList = await prisma.storeProduct.findMany({
-          where: { id: { in: storeProductIds } },
+    // Load authoritative StoreProduct, Product, ProductVariant, and Store records from PostgreSQL
+    const uniqueStoreProductIds = Array.from(new Set(requestedLines.map((l) => l.storeProductId)));
+    const spList = await prisma.storeProduct.findMany({
+      where: { id: { in: uniqueStoreProductIds } },
+      include: {
+        product: {
           include: {
-            store: {
-              include: {
-                sellerProfile: {
-                  select: { sellerId: true, user: { select: { mobile: true } } }
+            category: true,
+            images: { orderBy: { sortOrder: "asc" }, take: 1 },
+            variants: true
+          }
+        },
+        store: {
+          include: {
+            sellerProfile: {
+              select: {
+                sellerId: true,
+                verificationStatus: true,
+                user: { select: { mobile: true } }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    const spById = new Map(spList.map((sp) => [sp.id, sp]));
+
+    // Track aggregated stock demands per StoreProduct and per ProductVariant
+    const requiredStockBySpId = new Map<string, number>();
+    const requiredStockByVariantId = new Map<string, { qty: number; label: string; available: number }>();
+
+    type ValidatedItem = OrderItemRecord & {
+      storeId: string;
+      storeName: string;
+      sellerId?: string;
+      sellerPhone?: string;
+      variantId?: string;
+    };
+    const validatedItems: ValidatedItem[] = [];
+
+    for (let idx = 0; idx < requestedLines.length; idx++) {
+      const line = requestedLines[idx];
+      const sp = spById.get(line.storeProductId);
+
+      if (!sp) {
+        throw new HttpError(
+          404,
+          "LISTING_NOT_AVAILABLE",
+          `Product listing "${line.requestedName || line.storeProductId}" was not found.`
+        );
+      }
+
+      if (!sp.isActive || !sp.store?.isActive) {
+        throw new HttpError(
+          400,
+          "LISTING_NOT_AVAILABLE",
+          `Product "${sp.product.name}" is currently inactive or unavailable.`
+        );
+      }
+
+      // Match TMT variant if product defines variants
+      let matchedVariant: (typeof sp.product.variants)[number] | undefined;
+      if (sp.product.variants.length > 0) {
+        if (line.variantId) {
+          matchedVariant = sp.product.variants.find((v) => v.id === line.variantId);
+        }
+        if (!matchedVariant && line.variantLabel) {
+          const targetLabel = line.variantLabel.toLowerCase();
+          matchedVariant = sp.product.variants.find((v) => v.label.toLowerCase() === targetLabel);
+        }
+        if (!matchedVariant && line.requestedName) {
+          const lowerName = line.requestedName.toLowerCase();
+          // Prefer longer labels first so "8mm Lite" matches before "8mm"
+          const sortedVariants = [...sp.product.variants].sort((a, b) => b.label.length - a.label.length);
+          matchedVariant = sortedVariants.find((v) => lowerName.includes(v.label.toLowerCase()));
+        }
+        if ((line.variantId || line.variantLabel) && !matchedVariant) {
+          throw new HttpError(
+            400,
+            "VARIANT_NOT_AVAILABLE",
+            `Selected variant for "${sp.product.name}" is not available.`
+          );
+        }
+      }
+
+      let unitPriceMinor: number;
+      let effectiveUnit: string;
+      let effectiveProductName: string;
+
+      if (matchedVariant) {
+        if (!matchedVariant.isActive) {
+          throw new HttpError(
+            400,
+            "VARIANT_NOT_AVAILABLE",
+            `Variant "${matchedVariant.label}" for "${sp.product.name}" is currently unavailable.`
+          );
+        }
+        if (line.quantity < matchedVariant.minOrderQuantity) {
+          throw new HttpError(
+            400,
+            "MIN_ORDER_QUANTITY",
+            `Minimum order quantity for "${sp.product.name} (${matchedVariant.label})" is ${matchedVariant.minOrderQuantity}.`
+          );
+        }
+        const prevVar = requiredStockByVariantId.get(matchedVariant.id)?.qty ?? 0;
+        const nextVarQty = prevVar + line.quantity;
+        if (nextVarQty > matchedVariant.stockQuantity) {
+          throw new HttpError(
+            400,
+            "INSUFFICIENT_STOCK",
+            `Insufficient stock for "${sp.product.name} (${matchedVariant.label})". Available: ${matchedVariant.stockQuantity}.`
+          );
+        }
+        requiredStockByVariantId.set(matchedVariant.id, {
+          qty: nextVarQty,
+          label: `${sp.product.name} (${matchedVariant.label})`,
+          available: matchedVariant.stockQuantity
+        });
+
+        unitPriceMinor = Math.round(matchedVariant.pricePerBundleInr * 100);
+        effectiveUnit = "bundle";
+        effectiveProductName = line.requestedName?.includes(matchedVariant.label)
+          ? line.requestedName
+          : `${sp.product.name} (${matchedVariant.label})`;
+      } else {
+        if (line.quantity < sp.minOrderQuantity) {
+          throw new HttpError(
+            400,
+            "MIN_ORDER_QUANTITY",
+            `Minimum order quantity for "${sp.product.name}" is ${sp.minOrderQuantity}.`
+          );
+        }
+        const nextSpQty = (requiredStockBySpId.get(sp.id) ?? 0) + line.quantity;
+        if (nextSpQty > sp.stockQuantity) {
+          throw new HttpError(
+            400,
+            "INSUFFICIENT_STOCK",
+            `Insufficient stock for "${sp.product.name}". Available: ${sp.stockQuantity}.`
+          );
+        }
+        requiredStockBySpId.set(sp.id, nextSpQty);
+
+        unitPriceMinor = sp.priceMinor;
+        effectiveUnit = sp.product.unit || "piece";
+        effectiveProductName = sp.product.name;
+      }
+
+      if (unitPriceMinor <= 0) {
+        throw new HttpError(400, "INVALID_LISTING_PRICE", `Listing "${sp.product.name}" has an invalid price.`);
+      }
+
+      validatedItems.push({
+        id: `item-${Date.now()}-${idx}`,
+        storeProductId: sp.id,
+        variantId: matchedVariant?.id,
+        productName: effectiveProductName,
+        sku: sp.sku,
+        unit: effectiveUnit,
+        quantity: line.quantity,
+        priceMinor: unitPriceMinor,
+        taxMinor: 0,
+        discountMinor: 0,
+        totalMinor: unitPriceMinor * line.quantity,
+        imageUrl: sp.product.images?.[0]?.url || line.imageUrl,
+        category: sp.product.category?.name || "Building Material",
+        storeId: sp.store.id,
+        storeName: sp.store.name,
+        sellerId: sp.store.sellerProfile?.sellerId || undefined,
+        sellerPhone: sp.store.phone || sp.store.sellerProfile?.user?.mobile || undefined
+      });
+    }
+
+    // Group validated items by storeId
+    const itemsByStore = new Map<string, ValidatedItem[]>();
+    for (const item of validatedItems) {
+      const group = itemsByStore.get(item.storeId) ?? [];
+      group.push(item);
+      itemsByStore.set(item.storeId, group);
+    }
+
+    const storeEntries = Array.from(itemsByStore.entries());
+    const storeSubtotals = storeEntries.map(([, groupItems]) =>
+      groupItems.reduce((sum, it) => sum + it.totalMinor, 0)
+    );
+    const checkoutSubtotalMinor = storeSubtotals.reduce((sum, v) => sum + v, 0);
+
+    // Checkout-wide fee calculation matching CheckoutPage (allocated once across the checkout)
+    const checkoutDeliveryFeeMinor = checkoutSubtotalMinor > 500000 ? 0 : 25000;
+    const checkoutProtectFeeMinor = 4900;
+    const deliveryAllocations = allocateProportionalFees(storeSubtotals, checkoutDeliveryFeeMinor);
+    const protectAllocations = allocateProportionalFees(storeSubtotals, checkoutProtectFeeMinor);
+
+    const nowIso = new Date().toISOString();
+
+    const persistCheckoutTransaction = async (includeTrackingMetadata: boolean): Promise<OrderRecord[]> => {
+      return prisma.$transaction(async (tx) => {
+        // 1. Resolve or create delivery address inside the transaction
+        let resolvedAddressId = existingAddressId;
+        if (resolvedAddressId) {
+          const checkAddr = await tx.address.findFirst({
+            where: { id: resolvedAddressId, userId: user.id }
+          });
+          if (!checkAddr) resolvedAddressId = undefined;
+        }
+        if (!resolvedAddressId) {
+          const createdAddr = await tx.address.create({
+            data: {
+              userId: user.id,
+              label: deliveryAddress!.label || "Home",
+              contactName: deliveryAddress!.contactName,
+              mobile: deliveryAddress!.mobile,
+              line1: deliveryAddress!.line1,
+              line2: deliveryAddress!.line2,
+              city: deliveryAddress!.city,
+              state: deliveryAddress!.state,
+              postalCode: deliveryAddress!.postalCode,
+              latitude: deliveryAddress!.latitude ?? undefined,
+              longitude: deliveryAddress!.longitude ?? undefined
+            }
+          });
+          resolvedAddressId = createdAddr.id;
+        }
+
+        // 2. Atomically decrement StoreProduct and ProductVariant stock to prevent overselling
+        for (const [spId, qty] of requiredStockBySpId.entries()) {
+          const dec = await tx.storeProduct.updateMany({
+            where: { id: spId, isActive: true, stockQuantity: { gte: qty } },
+            data: { stockQuantity: { decrement: qty } }
+          });
+          if (dec.count === 0) {
+            throw new HttpError(409, "INSUFFICIENT_STOCK", "Stock changed during checkout. Please review your cart.");
+          }
+          await tx.inventoryMovement.create({
+            data: {
+              storeProductId: spId,
+              type: InventoryMovementType.STOCK_OUT,
+              quantity: qty,
+              reason: `Checkout ${parentCheckoutId}`
+            }
+          });
+        }
+
+        for (const [variantId, info] of requiredStockByVariantId.entries()) {
+          const decVar = await tx.productVariant.updateMany({
+            where: { id: variantId, isActive: true, stockQuantity: { gte: info.qty } },
+            data: { stockQuantity: { decrement: info.qty } }
+          });
+          if (decVar.count === 0) {
+            throw new HttpError(409, "INSUFFICIENT_STOCK", `Insufficient stock for ${info.label}.`);
+          }
+        }
+
+        // 3. Create one Order + OrderItems + Payment per store
+        const txOrders: OrderRecord[] = [];
+
+        for (let i = 0; i < storeEntries.length; i++) {
+          const [groupStoreId, groupItems] = storeEntries[i];
+          let orderNumber = generateOrderId();
+          while (await tx.order.findUnique({ where: { id: orderNumber }, select: { id: true } })) {
+            orderNumber = generateOrderId();
+          }
+
+          const first = groupItems[0];
+          const cleanItems: OrderItemRecord[] = groupItems.map(
+            ({ storeId: _s, storeName: _sn, sellerId: _sel, sellerPhone: _sp, variantId: _vid, ...rest }) => rest
+          );
+
+          const subtotalMinor = storeSubtotals[i];
+          const taxMinor = 0;
+          const discountMinor = 0;
+          const deliveryChargeMinor = deliveryAllocations[i];
+          const protectFeeMinor = protectAllocations[i];
+          const totalMinor = subtotalMinor + deliveryChargeMinor + protectFeeMinor;
+
+          const newOrder: OrderRecord = {
+            id: orderNumber,
+            orderNumber,
+            parentCheckoutId,
+            customerId: user.id,
+            customerName: deliveryAddress!.contactName,
+            customerPhone: deliveryAddress!.mobile,
+            customerEmail: dbUser.email || user.email,
+            storeId: groupStoreId,
+            storeName: first.storeName,
+            sellerId: first.sellerId,
+            sellerPhone: first.sellerPhone,
+            addressId: resolvedAddressId,
+            deliveryAddress: deliveryAddress!,
+            status: "PLACED",
+            subtotalMinor,
+            taxMinor,
+            discountMinor,
+            deliveryChargeMinor,
+            protectFeeMinor,
+            totalMinor,
+            currency: "INR",
+            paymentMethod: "COD",
+            paymentStatus: "PENDING",
+            items: cleanItems,
+            gstin: input.gstin,
+            notes: input.notes,
+            statusHistory: [
+              {
+                status: "PLACED",
+                timestamp: nowIso,
+                note: `Order placed via Cash on Delivery. Sent to ${first.storeName} for confirmation.`,
+                actor: "Customer"
+              }
+            ],
+            createdAt: nowIso,
+            updatedAt: nowIso
+          };
+
+          await tx.order.create({
+            data: {
+              id: newOrder.id,
+              parentCheckoutId,
+              customerId: user.id,
+              storeId: groupStoreId,
+              addressId: resolvedAddressId,
+              status: OrderStatus.PLACED,
+              subtotalMinor: newOrder.subtotalMinor,
+              taxMinor: newOrder.taxMinor,
+              discountMinor: newOrder.discountMinor,
+              deliveryChargeMinor: newOrder.deliveryChargeMinor,
+              totalMinor: newOrder.totalMinor,
+              ...(includeTrackingMetadata ? { trackingMetadata: buildTrackingMetadata(newOrder) as any } : {}),
+              items: {
+                create: cleanItems.map((it) => ({
+                  storeProductId: it.storeProductId!,
+                  productName: it.productName,
+                  sku: it.sku || "",
+                  unit: it.unit,
+                  quantity: it.quantity,
+                  priceMinorSnapshot: it.priceMinor,
+                  taxMinorSnapshot: 0,
+                  discountMinorSnapshot: 0,
+                  totalMinorSnapshot: it.totalMinor
+                }))
+              },
+              payment: {
+                create: {
+                  provider: PaymentProvider.COD,
+                  status: PaymentStatus.PENDING,
+                  amountMinor: newOrder.totalMinor,
+                  currency: "INR",
+                  idempotencyKey: `${parentCheckoutId}-${newOrder.id}`
                 }
               }
             }
-          }
-        });
-        for (const sp of spList) {
-          dbStoreProductMap.set(sp.id, {
-            id: sp.id,
-            sku: sp.sku,
-            storeId: sp.storeId,
-            priceMinor: sp.priceMinor
           });
-          if (sp.store) {
-            storeInfoById.set(sp.store.id, {
-              id: sp.store.id,
-              name: sp.store.name,
-              phone: sp.store.phone || sp.store.sellerProfile?.user?.mobile || "",
-              sellerId: sp.store.sellerProfile?.sellerId || undefined
-            });
-          }
+
+          txOrders.push(newOrder);
         }
-      }
 
-      const explicitStoreIds = Array.from(
-        new Set(pendingItems.map((it) => it.storeId).filter((sid): sid is string => Boolean(sid) && !storeInfoById.has(sid!)))
-      );
-      if (explicitStoreIds.length > 0) {
-        const stores = await prisma.store.findMany({
-          where: { id: { in: explicitStoreIds } },
-          include: {
-            sellerProfile: {
-              select: { sellerId: true, user: { select: { mobile: true } } }
-            }
-          }
-        });
-        for (const store of stores) {
-          storeInfoById.set(store.id, {
-            id: store.id,
-            name: store.name,
-            phone: store.phone || store.sellerProfile?.user?.mobile || "",
-            sellerId: store.sellerProfile?.sellerId || undefined
-          });
+        // 4. Clear cart items only after all orders & payments succeed in the same transaction
+        const cart = await tx.cart.findUnique({ where: { userId: user.id }, select: { id: true } });
+        if (cart) {
+          await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
         }
-      }
-    } catch {
-      // DB offline; continue with item metadata
-    }
 
-    // Group items by storeId so multi-store carts create separate store orders
-    const itemsByStore = new Map<string, PendingItem[]>();
-    for (const item of pendingItems) {
-      const dbSp = item.storeProductId ? dbStoreProductMap.get(item.storeProductId) : undefined;
-      const resolvedStoreId = dbSp?.storeId || item.storeId || "store-kakinada-1";
-      const enrichedItem: PendingItem = {
-        ...item,
-        sku: item.sku || dbSp?.sku,
-        storeId: resolvedStoreId
-      };
-      const group = itemsByStore.get(resolvedStoreId) ?? [];
-      group.push(enrichedItem);
-      itemsByStore.set(resolvedStoreId, group);
-    }
+        return txOrders;
+      });
+    };
 
-    // Resolve or create DB address once if DB is available
-    let dbAddressId: string | undefined;
+    let createdOrders: OrderRecord[];
     try {
-      if (input.addressId) {
-        const existing = await prisma.address.findFirst({ where: { id: input.addressId, userId: user.id } });
-        if (existing) dbAddressId = existing.id;
+      createdOrders = await persistCheckoutTransaction(true);
+    } catch (err) {
+      if (isMissingColumnError(err, "trackingMetadata")) {
+        createdOrders = await persistCheckoutTransaction(false);
+      } else {
+        throw err;
       }
-      if (!dbAddressId) {
-        const createdAddr = await prisma.address.create({
-          data: {
-            userId: user.id,
-            label: deliveryAddress.label || "Home",
-            contactName: deliveryAddress.contactName,
-            mobile: deliveryAddress.mobile,
-            line1: deliveryAddress.line1,
-            line2: deliveryAddress.line2,
-            city: deliveryAddress.city,
-            state: deliveryAddress.state,
-            postalCode: deliveryAddress.postalCode,
-            latitude: deliveryAddress.latitude ?? undefined,
-            longitude: deliveryAddress.longitude ?? undefined
-          }
-        });
-        dbAddressId = createdAddr.id;
-      }
-    } catch {
-      // Offline fallback
     }
 
-    const createdOrders: OrderRecord[] = [];
-    const nowIso = new Date().toISOString();
-
-    for (const [groupStoreId, groupItems] of itemsByStore.entries()) {
-      const orderNumber = generateOrderId();
-      const storeMeta = storeInfoById.get(groupStoreId);
-      const storeName = storeMeta?.name || groupItems[0]?.storeName || "Etukas Partner Store";
-      const sellerId = storeMeta?.sellerId || (groupStoreId === "store-kakinada-1" ? "SELLER-10247" : undefined);
-      const sellerPhone = storeMeta?.phone || undefined;
-
-      const cleanItems: OrderItemRecord[] = groupItems.map(({ storeId: _s, storeName: _sn, ...rest }) => rest);
-
-      // Pricing matches CheckoutPage (GST-inclusive catalog prices + ₹49 protect fee + conditional delivery fee)
-      const subtotalMinor = cleanItems.reduce((sum, item) => sum + item.totalMinor, 0);
-      const taxMinor = 0;
-      const discountMinor = 0;
-      const deliveryChargeMinor = subtotalMinor > 500000 ? 0 : 25000;
-      const protectFeeMinor = 4900;
-      const totalMinor = subtotalMinor + deliveryChargeMinor + protectFeeMinor;
-
-      const newOrder: OrderRecord = {
-        id: orderNumber,
-        orderNumber,
-        parentCheckoutId,
-        customerId: user.id,
-        customerName: deliveryAddress.contactName,
-        customerPhone: deliveryAddress.mobile,
-        customerEmail: dbUser?.email || user.email,
-        storeId: groupStoreId,
-        storeName,
-        sellerId,
-        sellerPhone,
-        addressId: dbAddressId,
-        deliveryAddress,
-        status: "PLACED",
-        subtotalMinor,
-        taxMinor,
-        discountMinor,
-        deliveryChargeMinor,
-        protectFeeMinor,
-        totalMinor,
-        currency: "INR",
-        paymentMethod: input.paymentMethod || "COD",
-        paymentStatus: input.paymentMethod === "COD" ? "PENDING" : "PAID",
-        items: cleanItems,
-        gstin: input.gstin,
-        notes: input.notes,
-        statusHistory: [
-          {
-            status: "PLACED",
-            timestamp: nowIso,
-            note: `Order placed via ${input.paymentMethod === "COD" ? "Cash on Delivery" : input.paymentMethod}. Sent to ${storeName} for confirmation.`,
-            actor: "Customer"
-          }
-        ],
-        createdAt: nowIso,
-        updatedAt: nowIso
-      };
-
-      // Save to PostgreSQL first (with full trackingMetadata + OrderItems where valid)
-      try {
-        if (dbAddressId && storeMeta) {
-          const validDbItems = cleanItems
-            .filter((it) => it.storeProductId && dbStoreProductMap.has(it.storeProductId))
-            .map((it) => ({
-              storeProductId: it.storeProductId!,
-              productName: it.productName,
-              sku: it.sku || dbStoreProductMap.get(it.storeProductId!)!.sku,
-              unit: it.unit,
-              quantity: it.quantity,
-              priceMinorSnapshot: it.priceMinor,
-              taxMinorSnapshot: 0,
-              discountMinorSnapshot: 0,
-              totalMinorSnapshot: it.totalMinor
-            }));
-
-          const baseOrderData = {
-            id: newOrder.id,
-            parentCheckoutId,
-            customerId: user.id,
-            storeId: storeMeta.id,
-            addressId: dbAddressId,
-            status: OrderStatus.PLACED,
-            subtotalMinor: newOrder.subtotalMinor,
-            taxMinor: newOrder.taxMinor,
-            discountMinor: newOrder.discountMinor,
-            deliveryChargeMinor: newOrder.deliveryChargeMinor,
-            totalMinor: newOrder.totalMinor,
-            ...(validDbItems.length > 0 ? { items: { create: validDbItems } } : {})
-          };
-
-          try {
-            await prisma.order.create({
-              data: {
-                ...baseOrderData,
-                trackingMetadata: buildTrackingMetadata(newOrder) as any
-              }
-            });
-          } catch {
-            // Fallback if trackingMetadata column migration hasn't been applied yet
-            await prisma.order.create({ data: baseOrderData });
-          }
-        }
-      } catch (dbErr) {
-        console.warn("[orders] Could not persist order in Prisma, using fallback store:", dbErr);
-      }
-
-      saveOrder(newOrder);
-      createdOrders.push(newOrder);
-
-      // Notify Admin
+    for (const created of createdOrders) {
+      saveOrder(created);
       try {
         await prisma.adminNotification.create({
           data: {
             type: AdminNotificationType.SYSTEM,
-            title: `New Material Order: ${newOrder.orderNumber}`,
-            body: `${newOrder.customerName} placed order for ${newOrder.items.length} items (Total: ₹${(newOrder.totalMinor / 100).toLocaleString("en-IN")})`,
-            metadata: { orderId: newOrder.id, orderNumber: newOrder.orderNumber, storeName: newOrder.storeName } as any
+            title: `New Material Order: ${created.orderNumber}`,
+            body: `${created.customerName} placed order for ${created.items.length} items (Total: ₹${(created.totalMinor / 100).toLocaleString("en-IN")})`,
+            metadata: { orderId: created.id, orderNumber: created.orderNumber, storeName: created.storeName } as any
           }
         });
       } catch {}
     }
-
-    // Clear cart items in DB once order(s) are created
-    try {
-      const cart = await prisma.cart.findUnique({ where: { userId: user.id } });
-      if (cart) {
-        await prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
-      }
-    } catch {}
 
     const primaryOrder = createdOrders[0];
     return sendCreated(res, {

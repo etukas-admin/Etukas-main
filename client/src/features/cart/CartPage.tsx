@@ -242,6 +242,10 @@ export function CartPage() {
       batch.lines.map((line) => ({
         id: `${batch.id}__${line.label}`,
         storeProductId: batch.storeProductId,
+        variantId: line.variantId,
+        variantLabel: line.label,
+        brandSlug: batch.brandSlug,
+        grade: batch.grade,
         productName: `${batch.brandName} ${batch.grade} ${line.label} (${batch.rodLengthMeters}m)`,
         unit: "bundle",
         quantity: line.bundles,

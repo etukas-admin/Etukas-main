@@ -41,6 +41,9 @@ export function PartnerLoginModal({
   // Password reset mode states
   const [isResetMode, setIsResetMode] = useState(false);
   const [resetIdentifier, setResetIdentifier] = useState("");
+  const [resetOtp, setResetOtp] = useState("");
+  const [isOtpSent, setIsOtpSent] = useState(false);
+  const [otpInfoMessage, setOtpInfoMessage] = useState<string | null>(null);
   const [resetNewPassword, setResetNewPassword] = useState("");
   const [resetConfirmPassword, setResetConfirmPassword] = useState("");
   const [showResetPassword, setShowResetPassword] = useState(false);
@@ -102,29 +105,58 @@ export function PartnerLoginModal({
     }
   });
 
+  // Request OTP Mutation
+  const requestOtpMutation = useMutation({
+    mutationFn: async () => {
+      if (!resetIdentifier.trim()) {
+        throw new Error("Please enter your Email, Partner ID, or Mobile number");
+      }
+      return marketplaceApi.requestPasswordReset({
+        identifier: resetIdentifier.trim()
+      });
+    },
+    onSuccess: (data) => {
+      setIsOtpSent(true);
+      setResetErrorMessage(null);
+      setOtpInfoMessage(data.message || "A 6-digit verification code has been sent.");
+    },
+    onError: (err: Error) => {
+      setResetErrorMessage(err.message);
+    }
+  });
+
   // Reset Mutation
   const resetMutation = useMutation({
     mutationFn: async () => {
       if (!resetIdentifier.trim()) {
         throw new Error("Please enter your Email, Partner ID, or Mobile number");
       }
-      if (resetNewPassword.length < 6) {
-        throw new Error("New password must be at least 6 characters");
+      if (!/^\d{6}$/.test(resetOtp.trim())) {
+        throw new Error("Please enter the 6-digit verification code");
+      }
+      if (resetNewPassword.length < 8) {
+        throw new Error("New password must be at least 8 characters");
       }
       if (resetNewPassword !== resetConfirmPassword) {
         throw new Error("Passwords do not match");
       }
       return marketplaceApi.resetPassword({
         identifier: resetIdentifier.trim(),
+        otp: resetOtp.trim(),
         newPassword: resetNewPassword
       });
     },
     onSuccess: (data) => {
       setResetSuccessMessage(data.message || "Password updated successfully!");
       setResetErrorMessage(null);
+      setOtpInfoMessage(null);
       setIdentifier(resetIdentifier.trim());
       setTimeout(() => {
         setIsResetMode(false);
+        setIsOtpSent(false);
+        setResetOtp("");
+        setResetNewPassword("");
+        setResetConfirmPassword("");
         setResetSuccessMessage(null);
       }, 2500);
     },
@@ -360,11 +392,11 @@ export function PartnerLoginModal({
                   <p className="mt-1 text-xs text-emerald-200">{resetSuccessMessage}</p>
                   <p className="mt-2 text-xs text-slate-400">Returning to sign in...</p>
                 </div>
-              ) : (
+              ) : !isOtpSent ? (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    resetMutation.mutate();
+                    requestOtpMutation.mutate();
                   }}
                   className="space-y-3.5"
                 >
@@ -382,6 +414,63 @@ export function PartnerLoginModal({
                     />
                   </div>
 
+                  {resetErrorMessage && (
+                    <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs font-semibold text-red-300">
+                      {resetErrorMessage}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={requestOtpMutation.isPending}
+                    className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-orange-600 text-sm font-bold text-white hover:bg-orange-500 transition-colors disabled:opacity-50"
+                  >
+                    <KeyRound size={17} />
+                    <span>
+                      {requestOtpMutation.isPending ? "Sending Code..." : "Send Verification Code"}
+                    </span>
+                  </button>
+
+                  <div className="text-center pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsResetMode(false)}
+                      className="text-xs font-bold text-slate-400 hover:text-white"
+                    >
+                      Back to Sign In
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    resetMutation.mutate();
+                  }}
+                  className="space-y-3.5"
+                >
+                  {otpInfoMessage && (
+                    <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-3 text-xs text-blue-200">
+                      {otpInfoMessage}
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+                      6-Digit Verification Code
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={resetOtp}
+                      onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      placeholder="000000"
+                      className="mt-1.5 h-11 w-full rounded-xl border border-slate-700 bg-slate-800/90 px-3.5 font-mono tracking-widest text-sm text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
+
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
                       New Password
@@ -392,7 +481,7 @@ export function PartnerLoginModal({
                         required
                         value={resetNewPassword}
                         onChange={(e) => setResetNewPassword(e.target.value)}
-                        placeholder="At least 6 characters"
+                        placeholder="At least 8 characters"
                         className="h-11 w-full rounded-xl border border-slate-700 bg-slate-800/90 pl-3.5 pr-11 text-sm text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
                       />
                       <button
@@ -431,14 +520,28 @@ export function PartnerLoginModal({
                     className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-orange-600 text-sm font-bold text-white hover:bg-orange-500 transition-colors disabled:opacity-50"
                   >
                     <KeyRound size={17} />
-                    <span>{resetMutation.isPending ? "Updating..." : "Update Password"}</span>
+                    <span>{resetMutation.isPending ? "Updating..." : "Verify & Update Password"}</span>
                   </button>
 
-                  <div className="text-center pt-2">
+                  <div className="flex items-center justify-between pt-2 text-xs">
                     <button
                       type="button"
-                      onClick={() => setIsResetMode(false)}
-                      className="text-xs font-bold text-slate-400 hover:text-white"
+                      onClick={() => {
+                        setIsOtpSent(false);
+                        setResetOtp("");
+                        setResetErrorMessage(null);
+                      }}
+                      className="font-bold text-orange-400 hover:text-orange-300"
+                    >
+                      Resend / Change ID
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsResetMode(false);
+                        setIsOtpSent(false);
+                      }}
+                      className="font-bold text-slate-400 hover:text-white"
                     >
                       Back to Sign In
                     </button>

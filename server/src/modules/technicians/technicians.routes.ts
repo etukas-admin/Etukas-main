@@ -8,13 +8,14 @@ import { z } from "zod";
 import {
   technicianBookingSchema,
   technicianRegistrationSchema,
+  type PublicTechnician,
   type Technician,
   type TechnicianBookingInput,
   type TechnicianRegistrationInput
 } from "@etukas/shared";
 import { AdminNotificationType } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
-import { requireAuth, requireRole } from "../../middleware/auth.js";
+import { optionalAuth, requireAuth, requireRole, verifyOnboardingToken } from "../../middleware/auth.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -43,9 +44,14 @@ techniciansRouter.patch("/me", requireAuth, requireRole("SELLER"), async (req, r
     if (index < 0) throw new HttpError(404, "TECHNICIAN_NOT_FOUND", "Technician profile not found");
     list[index] = { ...list[index], ...input };
     saveTechnicians(list);
-    return sendOk(res, list[index]);
+    return sendOk(res, sanitizeTechnician(list[index]));
   } catch (error) { next(error); }
 });
+
+export function sanitizeTechnician(tech: Technician): PublicTechnician {
+  const { passwordHash: _ph, refreshTokenHash: _rt, tempPassword: _tp, ...safe } = tech;
+  return safe;
+}
 
 // ---------- Helpers & Math ----------
 
@@ -414,51 +420,74 @@ const SEED_TECHNICIANS: Technician[] = [
   }
 ];
 
+let techniciansMemoryCache: Technician[] | null = null;
+const bookingsMemoryStore = new Map<string, Record<string, unknown>>();
+let bookingsInitialized = false;
+
+function normalizeLoadedTechnician(t: Technician): Technician {
+  const { tempPassword: _tp, ...rest } = t;
+  return {
+    ...rest,
+    verificationStatus: t.verificationStatus || "APPROVED"
+  };
+}
+
 export function loadTechnicians(): Technician[] {
+  if (techniciansMemoryCache) {
+    return techniciansMemoryCache.map((t) => ({ ...t }));
+  }
+
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    // Check if technicians.json was previously created under alternate cwd path
-    const altFiles = [
+    const candidateFiles = [
+      TECHNICIANS_FILE,
       path.resolve(process.cwd(), "server", "data", "technicians.json"),
       path.resolve(process.cwd(), "data", "technicians.json")
     ];
-    if (!fs.existsSync(TECHNICIANS_FILE)) {
-      for (const alt of altFiles) {
-        if (fs.existsSync(alt)) {
-          try {
-            const altContent = fs.readFileSync(alt, "utf8");
-            fs.writeFileSync(TECHNICIANS_FILE, altContent, "utf8");
-            break;
-          } catch {}
+    for (const candidate of candidateFiles) {
+      if (fs.existsSync(candidate)) {
+        const data = fs.readFileSync(candidate, "utf8");
+        const list = JSON.parse(data) as Technician[];
+        if (Array.isArray(list) && list.length > 0) {
+          techniciansMemoryCache = list.map(normalizeLoadedTechnician);
+          return techniciansMemoryCache.map((t) => ({ ...t }));
         }
       }
     }
-    if (!fs.existsSync(TECHNICIANS_FILE)) {
-      fs.writeFileSync(TECHNICIANS_FILE, JSON.stringify(SEED_TECHNICIANS, null, 2), "utf8");
-      return SEED_TECHNICIANS;
+
+    techniciansMemoryCache = SEED_TECHNICIANS.map(normalizeLoadedTechnician);
+    if (!process.env.VITEST) {
+      try {
+        if (!fs.existsSync(DATA_DIR)) {
+          fs.mkdirSync(DATA_DIR, { recursive: true });
+        }
+        fs.writeFileSync(TECHNICIANS_FILE, JSON.stringify(techniciansMemoryCache, null, 2), "utf8");
+      } catch {
+        // Expected on read-only serverless filesystems (e.g., Vercel)
+      }
     }
-    const data = fs.readFileSync(TECHNICIANS_FILE, "utf8");
-    const list = JSON.parse(data) as Technician[];
-    if (Array.isArray(list) && list.length > 0) {
-      return list.map(t => ({ ...t, tempPassword: t.tempPassword || "Password@123", verificationStatus: t.verificationStatus || "APPROVED" }));
-    }
-    return SEED_TECHNICIANS.map(t => ({ ...t, tempPassword: t.tempPassword || "Password@123", verificationStatus: t.verificationStatus || "APPROVED" }));
+    return techniciansMemoryCache.map((t) => ({ ...t }));
   } catch (err) {
     console.error("Failed to load technicians file, using seed:", err);
-    return SEED_TECHNICIANS;
+    techniciansMemoryCache = SEED_TECHNICIANS.map(normalizeLoadedTechnician);
+    return techniciansMemoryCache.map((t) => ({ ...t }));
   }
 }
 
 export function saveTechnicians(list: Technician[]): void {
+  const sanitizedForStorage = list.map((t) => {
+    const { tempPassword: _tp, ...rest } = t;
+    return rest;
+  });
+  techniciansMemoryCache = sanitizedForStorage.map((t) => ({ ...t }));
+
+  if (process.env.VITEST) return;
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-    fs.writeFileSync(TECHNICIANS_FILE, JSON.stringify(list, null, 2), "utf8");
-  } catch (err) {
-    console.error("Failed to persist technicians to disk:", err);
+    fs.writeFileSync(TECHNICIANS_FILE, JSON.stringify(sanitizedForStorage, null, 2), "utf8");
+  } catch {
+    // Non-fatal on read-only serverless filesystems
   }
 }
 
@@ -630,24 +659,46 @@ export async function findTechnicianForUser(user: { id: string; email?: string; 
   return null;
 }
 
-export async function loadBookings(
-  filter?: string | string[] | { id?: string; partnerId?: string; mobile?: string; email?: string; name?: string }
-): Promise<Record<string, unknown>[]> {
+function initBookingsStore(): void {
+  if (bookingsInitialized) return;
+  bookingsInitialized = true;
   const filePaths = getBookingsFilePaths();
-  let fileBookings: Record<string, unknown>[] = [];
-
   for (const filePath of filePaths) {
     if (fs.existsSync(filePath)) {
       try {
         const raw = fs.readFileSync(filePath, "utf8");
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          fileBookings = parsed;
+          for (const b of parsed) {
+            const key = String(b.bookingId || b.id || "");
+            if (key) bookingsMemoryStore.set(key, b);
+          }
           break;
         }
       } catch {}
     }
   }
+}
+
+function persistBookingsToDisk(): void {
+  if (process.env.VITEST) return;
+  try {
+    const all = Array.from(bookingsMemoryStore.values());
+    const dir = path.dirname(BOOKINGS_FILE);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(BOOKINGS_FILE, JSON.stringify(all, null, 2), "utf8");
+  } catch {
+    // Non-fatal on read-only serverless filesystems
+  }
+}
+
+export async function loadBookings(
+  filter?: string | string[] | { id?: string; partnerId?: string; mobile?: string; email?: string; name?: string }
+): Promise<Record<string, unknown>[]> {
+  initBookingsStore();
+  const memoryBookings = Array.from(bookingsMemoryStore.values());
 
   let dbBookings: Record<string, unknown>[] = [];
   try {
@@ -673,9 +724,9 @@ export async function loadBookings(
     // Non-blocking DB fallback
   }
 
-  // Merge PostgreSQL persistent bookings + local file bookings
+  // Merge in-memory bookings (most recent runtime updates) + PostgreSQL persistent bookings
   const map = new Map<string, Record<string, unknown>>();
-  for (const b of [...dbBookings, ...fileBookings]) {
+  for (const b of [...memoryBookings, ...dbBookings]) {
     const key = String(b.bookingId || b.id || "");
     if (key && !map.has(key)) {
       map.set(key, b);
@@ -785,30 +836,12 @@ export async function loadCustomerBookings(
 }
 
 export async function saveBooking(booking: Record<string, unknown>): Promise<void> {
-  try {
-    const filePaths = getBookingsFilePaths();
-    for (const filePath of filePaths) {
-      const dir = path.dirname(filePath);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-      let existing: Record<string, unknown>[] = [];
-      if (fs.existsSync(filePath)) {
-        try {
-          existing = JSON.parse(fs.readFileSync(filePath, "utf8"));
-          if (!Array.isArray(existing)) existing = [];
-        } catch {
-          existing = [];
-        }
-      }
-      const bId = String(booking.bookingId || booking.id || "");
-      existing = existing.filter((b) => String(b.bookingId || b.id || "") !== bId);
-      existing.unshift(booking);
-      fs.writeFileSync(filePath, JSON.stringify(existing, null, 2), "utf8");
-    }
-  } catch (err) {
-    console.error("Failed to save booking to disk:", err);
+  initBookingsStore();
+  const bId = String(booking.bookingId || booking.id || "");
+  if (bId) {
+    bookingsMemoryStore.set(bId, booking);
   }
+  persistBookingsToDisk();
 
   try {
     await prisma.adminNotification.create({
@@ -1000,8 +1033,9 @@ techniciansRouter.get("/", async (req, res, next) => {
       list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
 
-    return sendOk(res, list, 200, {
-      total: list.length,
+    const safeList = list.map(sanitizeTechnician);
+    return sendOk(res, safeList, 200, {
+      total: safeList.length,
       userLocation: { latitude: userLat, longitude: userLng }
     });
   } catch (error) {
@@ -1081,7 +1115,7 @@ techniciansRouter.get("/:id", async (req, res, next) => {
     const techLng = typeof tech.longitude === "number" && !isNaN(tech.longitude) ? tech.longitude : 82.2475;
     const distanceKm = calculateDistanceKm(userLat, userLng, techLat, techLng);
 
-    return sendOk(res, { ...tech, distanceKm });
+    return sendOk(res, sanitizeTechnician({ ...tech, distanceKm }));
   } catch (error) {
     next(error);
   }
@@ -1091,12 +1125,61 @@ techniciansRouter.get("/:id", async (req, res, next) => {
  * POST /api/v1/technicians/register
  * Registers a new Technician & Professional Partner
  */
-techniciansRouter.post("/register", async (req, res, next) => {
+techniciansRouter.post("/register", optionalAuth, async (req, res, next) => {
   try {
     const input: TechnicianRegistrationInput = technicianRegistrationSchema.parse(req.body);
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const normalizedMobile = cleanPhone(input.mobile);
+
+    // Resolve verified user identity only from signed onboarding token or authenticated session (never req.body.userId)
+    const verifiedUserId =
+      typeof input.registrationToken === "string" && input.registrationToken.trim()
+        ? verifyOnboardingToken(input.registrationToken.trim())
+        : req.user?.id;
+
+    // 1. Reject duplicate email or mobile in technician store
+    const currentList = loadTechnicians();
+    const duplicateTech = currentList.find(
+      (t) =>
+        t.email.trim().toLowerCase() === normalizedEmail ||
+        (normalizedMobile.length >= 10 && cleanPhone(t.mobile) === normalizedMobile)
+    );
+    if (duplicateTech) {
+      throw new HttpError(
+        409,
+        "TECHNICIAN_ALREADY_EXISTS",
+        "A technician with this email or mobile number is already registered."
+      );
+    }
+
+    // 2. Reject duplicate email or mobile against database users (including admins) unless owned by verifiedUserId
+    try {
+      const existingUsers = await prisma.user.findMany({
+        where: {
+          OR: [
+            { email: { equals: normalizedEmail, mode: "insensitive" } },
+            { mobile: input.mobile.trim() }
+          ]
+        },
+        select: { id: true, roles: true }
+      });
+
+      for (const existing of existingUsers) {
+        if (existing.roles.includes("ADMIN") || existing.id !== verifiedUserId) {
+          throw new HttpError(
+            409,
+            "ACCOUNT_ALREADY_EXISTS",
+            "An account with this email or mobile number already exists. Please sign in first."
+          );
+        }
+      }
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      // Continue when DB is offline in local/test environments
+    }
 
     const partnerId = generatePartnerId();
-    const techId = `tech-${Date.now()}`;
+    const techId = `tech-${crypto.randomUUID()}`;
 
     // Normalize category slug
     const firstCat = input.categories[0] || "others";
@@ -1115,7 +1198,7 @@ techniciansRouter.post("/register", async (req, res, next) => {
       partnerId,
       name: input.contactPerson,
       mobile: input.mobile,
-      email: input.email.toLowerCase(),
+      email: normalizedEmail,
       businessName: input.businessName,
       categories: input.categories,
       primaryCategory,
@@ -1144,32 +1227,30 @@ techniciansRouter.post("/register", async (req, res, next) => {
       badge: "New Partner",
       verificationStatus: "PENDING",
       createdAt: new Date().toISOString(),
-      tempPassword: input.tempPassword,
       passwordHash
     };
 
-    const currentList = loadTechnicians();
-    // Add new technician at beginning of list
+    // Add new technician at beginning of list (without plain-text password)
     currentList.unshift(newTechnician);
     saveTechnicians(currentList);
 
-    // Sync with database if available
+    // Sync with database only for verified onboarding/authenticated user (never arbitrary userId)
     try {
-      if (input.userId) {
-        await prisma.sellerProfile.updateMany({
-          where: { userId: input.userId },
-          data: {
-            sellerId: partnerId,
-            businessName: input.businessName,
-            registrationStep: 2,
-            verificationStatus: "PENDING"
-          }
-        });
-
+      if (verifiedUserId) {
         const profile = await prisma.sellerProfile.findFirst({
-          where: { userId: input.userId }
+          where: { userId: verifiedUserId }
         });
-        if (profile) {
+        if (profile && profile.verificationStatus !== "APPROVED" && profile.registrationStep < 2) {
+          await prisma.sellerProfile.update({
+            where: { id: profile.id },
+            data: {
+              sellerId: partnerId,
+              businessName: input.businessName,
+              registrationStep: 2,
+              verificationStatus: "PENDING"
+            }
+          });
+
           const slug = `tech-${partnerId.toLowerCase()}`;
           const existingStore = await prisma.store.findUnique({ where: { slug } });
           if (!existingStore) {
@@ -1186,11 +1267,50 @@ techniciansRouter.post("/register", async (req, res, next) => {
                 latitude: input.latitude ?? null,
                 longitude: input.longitude ?? null,
                 serviceRadiusKm: input.serviceRadiusKm,
-                isActive: true
+                isActive: false
               }
             });
           }
         }
+      } else if (passwordHash) {
+        // Persist standalone technician registration into PostgreSQL so it survives serverless restarts
+        await prisma.$transaction(async (tx) => {
+          const createdUser = await tx.user.create({
+            data: {
+              name: input.contactPerson,
+              email: normalizedEmail,
+              mobile: input.mobile.trim(),
+              passwordHash,
+              roles: ["SELLER"]
+            }
+          });
+          const createdProfile = await tx.sellerProfile.create({
+            data: {
+              sellerId: partnerId,
+              userId: createdUser.id,
+              contactPerson: input.contactPerson,
+              businessName: input.businessName,
+              registrationStep: 2,
+              verificationStatus: "PENDING"
+            }
+          });
+          await tx.store.create({
+            data: {
+              sellerProfileId: createdProfile.id,
+              name: input.businessName,
+              slug: `tech-${partnerId.toLowerCase()}`,
+              phone: input.mobile,
+              addressLine1: input.addressLine1,
+              city: input.city,
+              state: input.state,
+              postalCode: input.postalCode,
+              latitude: input.latitude ?? null,
+              longitude: input.longitude ?? null,
+              serviceRadiusKm: input.serviceRadiusKm,
+              isActive: false
+            }
+          });
+        });
       }
     } catch (dbSyncErr) {
       console.warn("Prisma DB sync skipped for technician:", dbSyncErr);
@@ -1211,7 +1331,7 @@ techniciansRouter.post("/register", async (req, res, next) => {
     }
 
     return sendCreated(res, {
-      technician: newTechnician,
+      technician: sanitizeTechnician(newTechnician),
       partnerId: newTechnician.partnerId,
       sellerId: newTechnician.partnerId,
       businessName: newTechnician.businessName,
@@ -1303,7 +1423,7 @@ techniciansRouter.get("/:id/bookings", requireAuth, async (req, res, next) => {
   }
 });
 
-techniciansRouter.post("/:id/book", async (req, res, next) => {
+techniciansRouter.post("/:id/book", optionalAuth, async (req, res, next) => {
   try {
     const input: TechnicianBookingInput = technicianBookingSchema.parse(req.body);
     const list = loadTechnicians();
@@ -1370,6 +1490,14 @@ techniciansRouter.post("/:id/book", async (req, res, next) => {
       throw new HttpError(404, "NOT_FOUND", "Technician not found");
     }
 
+    if ((tech.verificationStatus ?? "APPROVED") !== "APPROVED") {
+      throw new HttpError(
+        400,
+        "TECHNICIAN_NOT_AVAILABLE",
+        "This technician is pending verification and cannot accept bookings yet."
+      );
+    }
+
     const serviceRequestId = generateServiceRequestId(
       input.serviceCategory || tech.categories[0] || tech.primaryCategory || "",
       tech.name
@@ -1387,6 +1515,7 @@ techniciansRouter.post("/:id/book", async (req, res, next) => {
       technicianEmail: tech.email,
       customerName: input.customerName,
       customerPhone: input.customerPhone,
+      customerEmail: req.user?.email || undefined,
       serviceCategory: input.serviceCategory,
       bookingDate: input.bookingDate,
       timeSlot: input.timeSlot,
@@ -1421,32 +1550,80 @@ techniciansRouter.patch("/bookings/:id/status", requireAuth, async (req, res, ne
       status: z.enum(["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"])
     });
     const { status } = statusSchema.parse(req.body);
-    const bookingId = req.params.id;
+    const bookingId = req.params.id.trim();
 
-    const filePaths = getBookingsFilePaths();
-    let updatedBooking: Record<string, unknown> | null = null;
+    const allBookings = await loadBookings();
+    const existing = allBookings.find(
+      (b) => String(b.bookingId || b.id || "").trim() === bookingId
+    );
 
-    for (const filePath of filePaths) {
-      if (fs.existsSync(filePath)) {
-        try {
-          const raw = fs.readFileSync(filePath, "utf8");
-          const list = JSON.parse(raw);
-          if (Array.isArray(list)) {
-            const idx = list.findIndex(
-              (b) => String(b.bookingId || b.id) === bookingId
-            );
-            if (idx >= 0) {
-              list[idx] = { ...list[idx], status, updatedAt: new Date().toISOString() };
-              updatedBooking = list[idx];
-              fs.writeFileSync(filePath, JSON.stringify(list, null, 2), "utf8");
-            }
-          }
-        } catch {}
+    if (!existing) {
+      throw new HttpError(404, "BOOKING_NOT_FOUND", "Booking not found");
+    }
+
+    const user = req.user!;
+    const isAdmin = user.roles.includes("ADMIN");
+    const userTech = await findTechnicianForUser(user);
+
+    const bTechId = String(existing.technicianId || "").toLowerCase().trim();
+    const bPartnerId = String(existing.partnerId || "").toLowerCase().trim();
+    const bTechEmail = String(existing.technicianEmail || "").toLowerCase().trim();
+    const userEmailLower = (user.email || "").toLowerCase().trim();
+
+    const isAssignedTechnician = Boolean(
+      bTechId === user.id.toLowerCase() ||
+        (userEmailLower && bTechEmail === userEmailLower) ||
+        (userTech &&
+          (bTechId === userTech.id.toLowerCase().trim() ||
+            bPartnerId === userTech.partnerId.toLowerCase().trim() ||
+            (userTech.email && bTechEmail === userTech.email.toLowerCase().trim())))
+    );
+
+    const isBookingCustomer = Boolean(
+      existing.customerId && String(existing.customerId) === user.id
+    );
+
+    if (!isAdmin && !isAssignedTechnician) {
+      if (!(isBookingCustomer && status === "CANCELLED")) {
+        throw new HttpError(
+          403,
+          "FORBIDDEN",
+          "You do not have permission to update this booking's status"
+        );
       }
     }
 
-    if (!updatedBooking) {
-      throw new HttpError(404, "BOOKING_NOT_FOUND", "Booking not found");
+    const updatedBooking: Record<string, unknown> = {
+      ...existing,
+      status,
+      updatedAt: new Date().toISOString()
+    };
+
+    initBookingsStore();
+    bookingsMemoryStore.set(String(updatedBooking.bookingId || updatedBooking.id || bookingId), updatedBooking);
+    persistBookingsToDisk();
+
+    // Sync booking status update to PostgreSQL AdminNotification metadata when DB is available
+    try {
+      const dbNotifs = await prisma.adminNotification.findMany({
+        where: { type: AdminNotificationType.PARTNER_ENQUIRY },
+        orderBy: { createdAt: "desc" },
+        take: 200
+      });
+      for (const n of dbNotifs) {
+        if (n.metadata && typeof n.metadata === "object") {
+          const meta = n.metadata as Record<string, unknown>;
+          if (String(meta.bookingId || meta.id || "") === bookingId) {
+            await prisma.adminNotification.update({
+              where: { id: n.id },
+              data: { metadata: { ...meta, status, updatedAt: updatedBooking.updatedAt } as any }
+            });
+            break;
+          }
+        }
+      }
+    } catch {
+      // Non-blocking DB sync
     }
 
     return sendOk(res, updatedBooking);

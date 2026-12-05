@@ -1,5 +1,13 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { normalizeApiBase, parseJsonResponse, ApiError, marketplaceApi } from "./api";
+import {
+  normalizeApiBase,
+  parseJsonResponse,
+  ApiError,
+  marketplaceApi,
+  setSession,
+  getStoredUser,
+  clearSession
+} from "./api";
 
 describe("api service", () => {
   describe("normalizeApiBase", () => {
@@ -133,6 +141,106 @@ describe("api service", () => {
       controller.abort();
 
       await expect(promise).rejects.toThrowError(/aborted/);
+    });
+  });
+
+  describe("automatic token refresh and expired session cleanup", () => {
+    beforeEach(() => {
+      vi.restoreAllMocks();
+      clearSession();
+    });
+
+    it("refreshes access token on 401 and retries the original request", async () => {
+      const storage = new Map<string, string>();
+      vi.stubGlobal("localStorage", {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => storage.set(k, v),
+        removeItem: (k: string) => storage.delete(k),
+        clear: () => storage.clear()
+      });
+
+      setSession("expired-access-token", "csrf-1", {
+        id: "u-1",
+        name: "Test User",
+        email: "test@example.com",
+        roles: ["CUSTOMER"]
+      });
+
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ ok: false, error: { code: "UNAUTHENTICATED", message: "Expired" } }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+          )
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ ok: true, data: { accessToken: "fresh-access-token", csrfToken: "csrf-2" } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              ok: true,
+              data: { id: "u-1", name: "Test User", email: "test@example.com", roles: ["CUSTOMER"] }
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+
+      const me = await marketplaceApi.me();
+      expect(me.id).toBe("u-1");
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      expect(String(fetchSpy.mock.calls[1][0])).toContain("/auth/refresh");
+      const retryHeaders = new Headers(fetchSpy.mock.calls[2][1]?.headers);
+      expect(retryHeaders.get("Authorization")).toBe("Bearer fresh-access-token");
+    });
+
+    it("clears stored user and tokens when refresh fails on 401", async () => {
+      const storage = new Map<string, string>();
+      vi.stubGlobal("localStorage", {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => storage.set(k, v),
+        removeItem: (k: string) => storage.delete(k),
+        clear: () => storage.clear()
+      });
+      vi.stubGlobal("window", {
+        localStorage: {
+          getItem: (k: string) => storage.get(k) ?? null,
+          setItem: (k: string, v: string) => storage.set(k, v),
+          removeItem: (k: string) => storage.delete(k),
+          clear: () => storage.clear()
+        },
+        dispatchEvent: vi.fn()
+      });
+
+      setSession("expired-access-token", "csrf-1", {
+        id: "u-1",
+        name: "Test User",
+        email: "test@example.com",
+        roles: ["CUSTOMER"]
+      });
+      expect(getStoredUser()?.id).toBe("u-1");
+
+      vi.spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ ok: false, error: { code: "UNAUTHENTICATED", message: "Expired" } }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+          )
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ ok: false, error: { code: "UNAUTHENTICATED", message: "Refresh invalid" } }),
+            { status: 401, headers: { "Content-Type": "application/json" } }
+          )
+        );
+
+      await expect(marketplaceApi.me()).rejects.toThrow();
+      expect(getStoredUser()).toBeNull();
+      expect(storage.get("etukas_access_token")).toBeUndefined();
     });
   });
 });

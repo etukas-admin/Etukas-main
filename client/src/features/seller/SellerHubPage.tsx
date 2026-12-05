@@ -76,7 +76,7 @@ const categories = [
 
 export function SellerHubPage() {
   const [currentStep, setCurrentStep] = useState(0);
-  const [userId, setUserId] = useState<string | null>(null);
+  const [registrationToken, setRegistrationToken] = useState<string | null>(null);
   const [registrationResult, setRegistrationResult] =
     useState<SellerRegistrationResult | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -91,7 +91,7 @@ export function SellerHubPage() {
   const step1Mutation = useMutation({
     mutationFn: marketplaceApi.sellerRegStep1,
     onSuccess: (data) => {
-      setUserId(data.userId ?? null);
+      setRegistrationToken(data.registrationToken ?? null);
       setRegistrationResult(data);
       if (data.registrationStep === 2) {
         // Already completed step 2 before
@@ -132,7 +132,7 @@ export function SellerHubPage() {
 
   const step2Mutation = useMutation({
     mutationFn: (values: SellerRegStep2Input) =>
-      marketplaceApi.sellerRegStep2({ ...values, userId }),
+      marketplaceApi.sellerRegStep2({ ...values, registrationToken }),
     onSuccess: (data) => {
       setRegistrationResult((prev) => ({
         ...prev,

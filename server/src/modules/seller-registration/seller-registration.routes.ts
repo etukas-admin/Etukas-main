@@ -4,6 +4,7 @@ import { Router } from "express";
 import sharp from "sharp";
 import { sellerRegStep1Schema, sellerRegStep2Schema } from "@etukas/shared";
 import { prisma } from "../../config/prisma.js";
+import { optionalAuth, signOnboardingToken, verifyOnboardingToken } from "../../middleware/auth.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
 import { AdminNotificationType } from "@prisma/client";
 
@@ -59,30 +60,40 @@ async function compressImage(base64: string): Promise<Buffer> {
 
 // ---------- Step 1: Contact info → immediately store mobile ----------
 
-sellerRegistrationRouter.post("/step1", async (req, res, next) => {
+sellerRegistrationRouter.post("/step1", optionalAuth, async (req, res, next) => {
   try {
     const input = sellerRegStep1Schema.parse(req.body);
+    const normalizedEmail = input.email.trim().toLowerCase();
 
-    // Check if mobile is already registered
+    // Check if mobile or email is already registered
     const existingUser = await prisma.user.findUnique({ where: { mobile: input.mobile } });
+    const existingEmail = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+
+    if (existingEmail && (!existingUser || existingEmail.id !== existingUser.id)) {
+      throw new HttpError(409, "EMAIL_TAKEN", "This email is already registered with an existing account.");
+    }
 
     if (existingUser) {
-      // Check if user already has seller profile
+      if (existingUser.roles.includes("ADMIN") || req.user?.id !== existingUser.id) {
+        throw new HttpError(
+          409,
+          "ACCOUNT_ALREADY_EXISTS",
+          "An account with this mobile number or email already exists. Please sign in first."
+        );
+      }
+
+      // Authenticated user continuing their own incomplete seller onboarding
       const existingProfile = await prisma.sellerProfile.findUnique({ where: { userId: existingUser.id } });
       if (existingProfile) {
         return sendOk(res, {
           userId: existingUser.id,
+          registrationToken:
+            existingProfile.registrationStep < 2 ? signOnboardingToken(existingUser.id) : undefined,
           sellerId: existingProfile.sellerId,
           registrationStep: existingProfile.registrationStep,
           message: "Seller profile already exists. Please continue to business details."
         });
       }
-    }
-
-    // Check if email already used
-    const existingEmail = await prisma.user.findUnique({ where: { email: input.email.toLowerCase() } });
-    if (existingEmail && existingEmail.mobile !== input.mobile) {
-      throw new HttpError(409, "EMAIL_TAKEN", "This email is already registered with a different account.");
     }
 
     // Generate unique seller ID
@@ -103,7 +114,7 @@ sellerRegistrationRouter.post("/step1", async (req, res, next) => {
         user = await tx.user.create({
           data: {
             name: input.contactPerson,
-            email: input.email.toLowerCase(),
+            email: normalizedEmail,
             mobile: input.mobile,
             passwordHash,
             roles: ["SELLER"]
@@ -132,8 +143,11 @@ sellerRegistrationRouter.post("/step1", async (req, res, next) => {
       return { userId: user.id, sellerId: profile.sellerId, email: user.email };
     });
 
+    const registrationToken = signOnboardingToken(result.userId);
+
     return sendCreated(res, {
       userId: result.userId,
+      registrationToken,
       sellerId: result.sellerId,
       email: result.email,
       tempPassword: existingUser ? undefined : tempPassword,
@@ -147,17 +161,29 @@ sellerRegistrationRouter.post("/step1", async (req, res, next) => {
 
 // ---------- Step 2: Business details + store + location + image ----------
 
-sellerRegistrationRouter.post("/step2", async (req, res, next) => {
+sellerRegistrationRouter.post("/step2", optionalAuth, async (req, res, next) => {
   try {
-    const { userId, ...body } = req.body;
-    if (!userId || typeof userId !== "string") {
-      throw new HttpError(400, "MISSING_USER_ID", "userId is required from step 1");
+    const { userId: _ignoredUserId, registrationToken, ...body } = req.body ?? {};
+    const verifiedUserId =
+      typeof registrationToken === "string" && registrationToken.trim()
+        ? verifyOnboardingToken(registrationToken.trim())
+        : req.user?.id;
+
+    if (!verifiedUserId) {
+      throw new HttpError(
+        401,
+        "REGISTRATION_AUTH_REQUIRED",
+        "Valid registration session is required to complete step 2. Please restart step 1 or sign in."
+      );
     }
 
     const input = sellerRegStep2Schema.parse(body);
 
-    const profile = await prisma.sellerProfile.findFirst({ where: { userId } });
+    const profile = await prisma.sellerProfile.findFirst({ where: { userId: verifiedUserId } });
     if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND", "Complete step 1 first");
+    if (profile.verificationStatus === "APPROVED" || profile.registrationStep >= 2) {
+      throw new HttpError(409, "PROFILE_ALREADY_REGISTERED", "Seller onboarding has already been completed.");
+    }
 
     // Compress store image if provided
     let storeImageUrl: string | null = null;
@@ -207,7 +233,7 @@ sellerRegistrationRouter.post("/step2", async (req, res, next) => {
 
       // Get user info for response
       const user = await tx.user.findUnique({
-        where: { id: userId },
+        where: { id: verifiedUserId },
         select: { email: true, name: true, mobile: true }
       });
 

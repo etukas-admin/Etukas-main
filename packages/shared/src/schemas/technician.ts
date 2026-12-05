@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 export const technicianRegistrationSchema = z.object({
-  userId: z.string().optional(),
-  tempPassword: z.string().optional(),
+  registrationToken: z.string().optional(),
+  tempPassword: z.string().min(6).max(128).optional(),
   contactPerson: z.string().trim().min(2, "Name is required").max(120),
   mobile: z.string().trim().min(10, "Enter a valid 10-digit mobile number").max(15),
   email: z.string().trim().email("Enter a valid email").max(180),
@@ -79,7 +79,10 @@ export type Technician = {
   createdAt: string;
   distanceKm?: number;
   passwordHash?: string;
+  refreshTokenHash?: string;
   tempPassword?: string;
   verificationStatus?: "PENDING" | "APPROVED" | "REJECTED";
   rejectionReason?: string | null;
 };
+
+export type PublicTechnician = Omit<Technician, "passwordHash" | "refreshTokenHash" | "tempPassword">;

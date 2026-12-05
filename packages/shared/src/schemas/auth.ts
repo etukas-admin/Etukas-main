@@ -23,10 +23,27 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Password is required")
 });
 
-export const resetPasswordSchema = z.object({
-  identifier: z.string().trim().min(2, "Enter email, Seller ID, or mobile number"),
-  newPassword: z.string().min(6, "Password must be at least 6 characters")
+export const forgotPasswordSchema = z.object({
+  identifier: z.string().trim().min(2, "Enter email, Partner ID, or mobile number")
 });
+
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+
+export const resetPasswordSchema = z
+  .object({
+    identifier: z.string().trim().min(2, "Enter email, Seller ID, or mobile number"),
+    newPassword: z.string().min(8, "Password must be at least 8 characters").max(128),
+    otp: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, "Enter a valid 6-digit verification code")
+      .optional(),
+    currentPassword: z.string().min(1).optional()
+  })
+  .refine((data) => Boolean(data.otp || data.currentPassword), {
+    message: "Verification code (OTP) or current password is required",
+    path: ["otp"]
+  });
 
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 

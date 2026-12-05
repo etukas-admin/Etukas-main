@@ -29,11 +29,14 @@ export function LoginPage() {
 
   // Password reset form state
   const [resetIdentifier, setResetIdentifier] = useState("");
+  const [resetOtp, setResetOtp] = useState("");
+  const [isOtpSent, setIsOtpSent] = useState(false);
   const [resetNewPassword, setResetNewPassword] = useState("");
   const [resetConfirmPassword, setResetConfirmPassword] = useState("");
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null);
   const [resetErrorMessage, setResetErrorMessage] = useState<string | null>(null);
+  const [otpInfoMessage, setOtpInfoMessage] = useState<string | null>(null);
 
   const form = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
@@ -58,28 +61,56 @@ export function LoginPage() {
     }
   });
 
+  const requestOtpMutation = useMutation({
+    mutationFn: async () => {
+      if (!resetIdentifier.trim()) {
+        throw new Error("Please enter your registered Email or Mobile number");
+      }
+      return marketplaceApi.requestPasswordReset({
+        identifier: resetIdentifier.trim()
+      });
+    },
+    onSuccess: (data) => {
+      setIsOtpSent(true);
+      setResetErrorMessage(null);
+      setOtpInfoMessage(data.message || "A 6-digit verification code has been sent.");
+    },
+    onError: (err: Error) => {
+      setResetErrorMessage(err.message);
+    }
+  });
+
   const resetMutation = useMutation({
     mutationFn: async () => {
       if (!resetIdentifier.trim()) {
         throw new Error("Please enter your registered Email or Mobile number");
       }
-      if (resetNewPassword.length < 6) {
-        throw new Error("New password must be at least 6 characters");
+      if (!/^\d{6}$/.test(resetOtp.trim())) {
+        throw new Error("Please enter the 6-digit verification code");
+      }
+      if (resetNewPassword.length < 8) {
+        throw new Error("New password must be at least 8 characters");
       }
       if (resetNewPassword !== resetConfirmPassword) {
         throw new Error("Passwords do not match");
       }
       return marketplaceApi.resetPassword({
         identifier: resetIdentifier.trim(),
+        otp: resetOtp.trim(),
         newPassword: resetNewPassword
       });
     },
     onSuccess: (data) => {
       setResetSuccessMessage(data.message || "Password updated successfully!");
       setResetErrorMessage(null);
+      setOtpInfoMessage(null);
       form.setValue("identifier", resetIdentifier.trim());
       setTimeout(() => {
         setIsResetMode(false);
+        setIsOtpSent(false);
+        setResetOtp("");
+        setResetNewPassword("");
+        setResetConfirmPassword("");
         setResetSuccessMessage(null);
       }, 2500);
     },
@@ -274,11 +305,11 @@ export function LoginPage() {
                 <p className="mt-1 text-xs text-emerald-700">{resetSuccessMessage}</p>
                 <p className="mt-2 text-xs text-gray-500">Redirecting to sign in...</p>
               </div>
-            ) : (
+            ) : !isOtpSent ? (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  resetMutation.mutate();
+                  requestOtpMutation.mutate();
                 }}
                 className="space-y-4"
               >
@@ -295,6 +326,59 @@ export function LoginPage() {
                   />
                 </div>
 
+                {resetErrorMessage ? (
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-600 font-semibold">
+                    {resetErrorMessage}
+                  </div>
+                ) : null}
+
+                <Button
+                  className="mt-2 h-11 w-full bg-etukas-red hover:bg-red-700 text-white font-bold text-sm"
+                  disabled={requestOtpMutation.isPending}
+                >
+                  <KeyRound size={18} />{" "}
+                  {requestOtpMutation.isPending ? "Sending Code..." : "Send Verification Code"}
+                </Button>
+
+                <div className="text-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsResetMode(false)}
+                    className="text-xs font-bold text-gray-500 hover:text-gray-700"
+                  >
+                    Back to Sign In
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  resetMutation.mutate();
+                }}
+                className="space-y-4"
+              >
+                {otpInfoMessage ? (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-700 font-medium">
+                    {otpInfoMessage}
+                  </div>
+                ) : null}
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                    6-Digit Verification Code
+                  </label>
+                  <Input
+                    required
+                    inputMode="numeric"
+                    maxLength={6}
+                    className="mt-1.5 h-11 font-mono tracking-widest"
+                    placeholder="000000"
+                    value={resetOtp}
+                    onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  />
+                </div>
+
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
                     New Password
@@ -304,7 +388,7 @@ export function LoginPage() {
                       required
                       type={showResetPassword ? "text" : "password"}
                       className="h-11 pr-11"
-                      placeholder="At least 6 characters"
+                      placeholder="At least 8 characters"
                       value={resetNewPassword}
                       onChange={(e) => setResetNewPassword(e.target.value)}
                     />
@@ -342,14 +426,28 @@ export function LoginPage() {
                   className="mt-2 h-11 w-full bg-etukas-red hover:bg-red-700 text-white font-bold text-sm"
                   disabled={resetMutation.isPending}
                 >
-                  <KeyRound size={18} /> {resetMutation.isPending ? "Updating Password..." : "Update Password"}
+                  <KeyRound size={18} /> {resetMutation.isPending ? "Updating Password..." : "Verify & Update Password"}
                 </Button>
 
-                <div className="text-center pt-2">
+                <div className="flex items-center justify-between pt-2 text-xs">
                   <button
                     type="button"
-                    onClick={() => setIsResetMode(false)}
-                    className="text-xs font-bold text-gray-500 hover:text-gray-700"
+                    onClick={() => {
+                      setIsOtpSent(false);
+                      setResetOtp("");
+                      setResetErrorMessage(null);
+                    }}
+                    className="font-bold text-etukas-red hover:underline"
+                  >
+                    Change Email / Resend Code
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsResetMode(false);
+                      setIsOtpSent(false);
+                    }}
+                    className="font-bold text-gray-500 hover:text-gray-700"
                   >
                     Back to Sign In
                   </button>

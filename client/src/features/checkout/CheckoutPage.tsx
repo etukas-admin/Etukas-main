@@ -48,21 +48,18 @@ export function CheckoutPage() {
   const cartQuery = useCartQuery();
   const storedUser = getStoredUser();
 
-  // ─── Step State: 1 = Address, 2 = Confirm details, 3 = Payments ───
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(2);
-
   // ─── Address State ───
   const initialAddress = useMemo(() => {
     const loc = getSelectedAddress() || DEFAULT_CONSTRUCTION_SITE;
     return {
-      contactName: storedUser?.name || loc.recipient || "Nagu Bandaru",
-      mobile: storedUser?.mobile || "6303686125",
-      line1: loc.line1 || "2-7, Gidajam, Gidajam",
-      line2: loc.line2 || "Near Nagu Kirana & Cool Drinks Shop",
-      landmark: loc.landmark || "Near Main Road",
-      city: loc.city || "Kakinada",
-      state: loc.state || "Andhra Pradesh",
-      postalCode: loc.postalCode || "533462",
+      contactName: storedUser?.name || loc.recipient || "",
+      mobile: storedUser?.mobile || "",
+      line1: loc.line1 || "",
+      line2: loc.line2 || "",
+      landmark: loc.landmark || "",
+      city: loc.city || "",
+      state: loc.state || "",
+      postalCode: loc.postalCode || "",
       label: (loc.label as string) || "Home",
       latitude: loc.latitude,
       longitude: loc.longitude
@@ -71,6 +68,20 @@ export function CheckoutPage() {
 
   const [address, setAddress] = useState(initialAddress);
   const [isEditingAddress, setIsEditingAddress] = useState(false);
+
+  const isAddressComplete = Boolean(
+    address.contactName.trim().length >= 2 &&
+      address.mobile.replace(/\D/g, "").length >= 10 &&
+      address.line1.trim().length >= 3 &&
+      address.city.trim().length >= 2 &&
+      address.state.trim().length >= 2 &&
+      address.postalCode.trim().length >= 4
+  );
+
+  // ─── Step State: 1 = Address, 2 = Confirm details, 3 = Payments ───
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(() =>
+    storedUser?.mobile && (getSelectedAddress()?.line1 || DEFAULT_CONSTRUCTION_SITE.line1) ? 2 : 1
+  );
 
   // ─── Item Quantities State ───
   const initialItems = useMemo(() => {
@@ -81,14 +92,18 @@ export function CheckoutPage() {
       return stateCartItems.map((item: any) => ({
         id: item.id || `cart-${item.storeProduct?.id || Date.now()}`,
         storeProductId: item.storeProductId || item.storeProduct?.id,
+        variantId: item.variantId,
+        variantLabel: item.variantLabel,
+        brandSlug: item.brandSlug,
+        grade: item.grade,
         productName: item.productName || item.storeProduct?.product?.name || "Material",
         unit: item.unit || item.storeProduct?.product?.unit || "piece",
         quantity: item.quantity,
-        priceMinor: item.priceMinor || item.storeProduct?.priceMinor,
+        priceMinor: item.priceMinor || item.storeProduct?.priceMinor || 0,
         originalPriceMinor: item.originalPriceMinor || Math.round((item.priceMinor || item.storeProduct?.priceMinor || 0) * 1.3),
         imageUrl: item.imageUrl || item.storeProduct?.product?.images?.[0]?.url || FALLBACK_PRODUCT_IMAGE,
         category: item.category || item.storeProduct?.product?.category?.name || "Building Material",
-        storeId: item.storeId || item.storeProduct?.store?.id || "store-kakinada-1",
+        storeId: item.storeId || item.storeProduct?.store?.id || "",
         storeName: item.storeName || item.storeProduct?.store?.name || "Etukas Verified Partner Store"
       }));
     }
@@ -96,6 +111,10 @@ export function CheckoutPage() {
       return cartQuery.data.items.map((item) => ({
         id: item.id,
         storeProductId: item.storeProduct.id,
+        variantId: undefined,
+        variantLabel: undefined,
+        brandSlug: undefined,
+        grade: undefined,
         productName: item.storeProduct.product.name,
         unit: item.storeProduct.product.unit || "piece",
         quantity: item.quantity,
@@ -107,22 +126,7 @@ export function CheckoutPage() {
         storeName: item.storeProduct.store.name || "Etukas Verified Partner Store"
       }));
     }
-    // Fallback item for demo if cart was empty
-    return [
-      {
-        id: "demo-item-1",
-        storeProductId: "sp-cement-1",
-        productName: "UltraTech Super Cement (Grade 53 PPC)",
-        unit: "bag",
-        quantity: 25,
-        priceMinor: 38500,
-        originalPriceMinor: 48000,
-        imageUrl: FALLBACK_PRODUCT_IMAGE,
-        category: "Cement",
-        storeId: "store-kakinada-1",
-        storeName: "Sri Lakshmi Building Materials"
-      }
-    ];
+    return [];
   }, [cartQuery.data, directItem, stateCartItems]);
 
   const [items, setItems] = useState(initialItems);
@@ -141,6 +145,10 @@ export function CheckoutPage() {
         cartQuery.data.items.map((item) => ({
           id: item.id,
           storeProductId: item.storeProduct.id,
+          variantId: undefined,
+          variantLabel: undefined,
+          brandSlug: undefined,
+          grade: undefined,
           productName: item.storeProduct.product.name,
           unit: item.storeProduct.product.unit || "piece",
           quantity: item.quantity,
@@ -216,27 +224,35 @@ export function CheckoutPage() {
   });
 
   const handlePlaceOrder = () => {
+    if (!isAddressComplete) {
+      setCurrentStep(1);
+      return;
+    }
+
     const payload: CheckoutInput = {
-      paymentMethod: selectedPayment === "COD" ? "COD" : "MOCK_ONLINE",
+      paymentMethod: "COD",
       deliveryAddress: {
-        contactName: address.contactName,
-        mobile: address.mobile,
-        line1: address.line1,
-        line2: address.line2,
-        city: address.city,
-        state: address.state,
-        postalCode: address.postalCode,
-        landmark: address.landmark,
-        label: address.label,
+        contactName: address.contactName.trim(),
+        mobile: address.mobile.trim(),
+        line1: address.line1.trim(),
+        line2: address.line2?.trim() || undefined,
+        city: address.city.trim(),
+        state: address.state.trim(),
+        postalCode: address.postalCode.trim(),
+        landmark: address.landmark?.trim() || undefined,
+        label: address.label || "Home",
         latitude: address.latitude,
         longitude: address.longitude
       },
       items: items.map((it) => ({
         storeProductId: it.storeProductId,
+        variantId: it.variantId,
+        variantLabel: it.variantLabel,
+        brandSlug: it.brandSlug,
+        grade: it.grade,
         productName: it.productName,
         unit: it.unit,
         quantity: it.quantity,
-        priceMinor: it.priceMinor,
         imageUrl: it.imageUrl,
         category: it.category,
         storeId: it.storeId,
@@ -252,6 +268,26 @@ export function CheckoutPage() {
   // If order is placed, show OrderConfirmedView
   if (placedOrder) {
     return <OrderConfirmedView order={placedOrder} />;
+  }
+
+  if (items.length === 0 && !cartQuery.isLoading) {
+    return (
+      <main className="mx-auto flex min-h-[65vh] max-w-lg flex-col items-center justify-center px-4 py-16 text-center">
+        <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-red-50 text-etukas-red">
+          <ShoppingBag size={36} />
+        </div>
+        <h1 className="text-xl font-black text-gray-900">Your checkout cart is empty</h1>
+        <p className="mt-2 text-sm text-gray-500">
+          Add building materials from verified local suppliers before proceeding to checkout.
+        </p>
+        <Link
+          to="/products"
+          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-etukas-red px-6 py-3 text-sm font-bold text-white shadow-sm hover:bg-red-700"
+        >
+          Browse Materials
+        </Link>
+      </main>
+    );
   }
 
   return (
@@ -840,6 +876,14 @@ export function CheckoutPage() {
                       Due to handling costs, a nominal fee of ₹49 is included for orders placed using Cash on Delivery. Pay at your construction site once material is inspected and unloaded.
                     </p>
 
+                    {orderMutation.error && (
+                      <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-600">
+                        {orderMutation.error instanceof Error
+                          ? orderMutation.error.message
+                          : "Unable to place order. Please review your items and delivery address."}
+                      </div>
+                    )}
+
                     {/* Prominent Yellow/Red "Place Order" CTA Button (Screenshot 3) */}
                     <button
                       type="button"
@@ -977,10 +1021,10 @@ export function CheckoutPage() {
             {/* Yellow / Etukas Red "Continue" Button (Screenshot 1 & 2) */}
             <button
               type="button"
-              onClick={() => setCurrentStep(3)}
+              onClick={() => setCurrentStep(isAddressComplete ? 3 : 1)}
               className="rounded-2xl bg-etukas-red hover:bg-red-700 text-white px-8 sm:px-12 py-3 text-sm font-black shadow-md transition active:scale-95"
             >
-              Continue
+              {isAddressComplete ? "Continue" : "Add Delivery Address"}
             </button>
           </div>
         </div>

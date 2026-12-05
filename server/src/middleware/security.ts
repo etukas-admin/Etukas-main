@@ -42,30 +42,53 @@ export function issueCsrf(res: Response) {
   return token;
 }
 
-const CSRF_EXEMPT_PATHS = [
+export function clearAuthCookies(res: Response) {
+  const base = {
+    secure: env.COOKIE_SECURE,
+    sameSite: env.COOKIE_SAME_SITE,
+    domain: env.COOKIE_DOMAIN || undefined,
+    path: "/"
+  } as const;
+  res.clearCookie("etukas_refresh", { ...base, httpOnly: true });
+  res.clearCookie("etukas_access", { ...base, httpOnly: true });
+  res.clearCookie("etukas_csrf", { ...base, httpOnly: false });
+}
+
+const CSRF_EXEMPT_EXACT_PATHS = new Set([
   "/auth/login",
   "/auth/register",
+  "/auth/forgot-password",
   "/auth/reset-password",
   "/auth/csrf",
   "/auth/refresh",
-  "/auth/logout",
   "/seller-enquiries",
-  "/seller-registration",
-  "/technicians/register",
-  "/technicians",
-  "/driver/"
-];
+  "/seller-registration/step1",
+  "/seller-registration/step2",
+  "/technicians/register"
+]);
+
+function normalizeCsrfPath(rawUrl: string): string {
+  const clean = rawUrl.split("?")[0].toLowerCase().replace(/\/+$/, "") || "/";
+  if (clean.startsWith("/api/v1/")) return clean.slice("/api/v1".length);
+  if (clean.startsWith("/api/")) return clean.slice("/api".length);
+  return clean;
+}
+
+export function isCsrfExemptPath(rawUrl: string): boolean {
+  const normalized = normalizeCsrfPath(rawUrl);
+  if (CSRF_EXEMPT_EXACT_PATHS.has(normalized)) return true;
+  if (normalized.startsWith("/driver/")) return true;
+  if (/^\/technicians\/[^/]+\/book$/.test(normalized)) return true;
+  return false;
+}
 
 export function requireCsrf(req: Request, _res: Response, next: NextFunction) {
   // Safe HTTP methods never mutate state
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
 
-  // Normalize path to check exemptions for public auth & enquiry endpoints
-  const requestPath = (req.originalUrl || req.path || "").split("?")[0].toLowerCase();
-  const isExempt = CSRF_EXEMPT_PATHS.some(
-    (exempt) => requestPath.endsWith(exempt) || requestPath.includes(exempt)
-  );
-  if (isExempt) return next();
+  // Check strict exemptions for public auth, onboarding, driver token, and guest booking endpoints
+  const requestPath = req.originalUrl || req.path || "";
+  if (isCsrfExemptPath(requestPath)) return next();
 
   // Requests authenticated via explicit Authorization: Bearer token cannot be forged by CSRF
   const authHeader = req.header("authorization");
