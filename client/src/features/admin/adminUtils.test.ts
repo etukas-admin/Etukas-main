@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AdBannerImage, AdminSeller, OrderRecord } from "../../services/api";
 import { buildSpreadsheetCsv, escapeCsvCell } from "../../lib/exportSpreadsheet";
 import {
+  buildOrdersExportData,
   buildPartnersExportData,
   classifyAdminPartnerCategory,
   computeAdminOverviewMetrics,
@@ -10,8 +11,10 @@ import {
   filterAdminSellers,
   formatChatTimestamp,
   normalizeAdminOrderStatus,
+  ORDERS_PAGE_SIZE,
   paginateItems,
   PARTNERS_PAGE_SIZE,
+  sortAdminOrdersByLatestActive,
   validateOrderTrackingForm
 } from "./adminUtils";
 
@@ -291,5 +294,92 @@ describe("adminUtils", () => {
     expect(csv.startsWith("\uFEFF")).toBe(true);
     expect(csv).toContain("ETP999");
     expect(csv).toContain("'=CMD()");
+  });
+
+  it("sorts orders active-first and latest-first, paginating at 20 per page", () => {
+    expect(ORDERS_PAGE_SIZE).toBe(20);
+
+    const oldActive = makeOrder({
+      id: "ord-old-active",
+      status: "PLACED",
+      createdAt: "2026-12-01T10:00:00.000Z"
+    });
+    const newTerminal = makeOrder({
+      id: "ord-new-delivered",
+      status: "DELIVERED",
+      createdAt: "2026-12-06T10:00:00.000Z"
+    });
+    const newActive = makeOrder({
+      id: "ord-new-active",
+      status: "ASSIGNED_DRIVER",
+      createdAt: "2026-12-05T10:00:00.000Z"
+    });
+    const cancelledOrder = makeOrder({
+      id: "ord-cancelled",
+      status: "CANCELLED",
+      createdAt: "2026-12-02T10:00:00.000Z"
+    });
+
+    const sorted = sortAdminOrdersByLatestActive([oldActive, newTerminal, newActive, cancelledOrder]);
+    expect(sorted.map((o) => o.id)).toEqual([
+      "ord-new-active",
+      "ord-old-active",
+      "ord-new-delivered",
+      "ord-cancelled"
+    ]);
+
+    const filteredAll = filterAdminOrders([oldActive, newTerminal, newActive, cancelledOrder], "", "ALL");
+    expect(filteredAll.map((o) => o.id)).toEqual([
+      "ord-new-active",
+      "ord-old-active",
+      "ord-new-delivered",
+      "ord-cancelled"
+    ]);
+  });
+
+  it("builds safe Excel-compatible CSV export data for orders", () => {
+    const order = makeOrder({
+      id: "ord-101",
+      orderNumber: "ETORD101",
+      status: "LOADING_VEHICLE",
+      customerName: 'Raju, "Builder"',
+      totalMinor: 245050,
+      vehicleNumber: "AP05TR1234",
+      driverName: "Venkat",
+      driverPhone: "9988776655",
+      rejectionReason: "=SUM(A1:A2)",
+      items: [
+        {
+          id: "item-1",
+          productName: "Ultratech Cement",
+          unit: "bag",
+          quantity: 10,
+          priceMinor: 20000,
+          totalMinor: 200000
+        },
+        {
+          id: "item-2",
+          productName: "River Sand",
+          unit: "ton",
+          quantity: 2,
+          priceMinor: 22525,
+          totalMinor: 45050
+        }
+      ]
+    });
+
+    const { headers, rows } = buildOrdersExportData([order]);
+    expect(headers).toContain("Order ID");
+    expect(headers).toContain("Total (INR)");
+    expect(rows).toHaveLength(1);
+    expect(rows[0][0]).toBe("ETORD101");
+    expect(rows[0][8]).toBe("Ultratech Cement (10 bag); River Sand (2 ton)");
+    expect(rows[0][9]).toBe(12);
+    expect(rows[0][10]).toBe(2450.5);
+
+    const csv = buildSpreadsheetCsv(headers, rows);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv).toContain('"Raju, ""Builder"""');
+    expect(csv).toContain("'=SUM(A1:A2)");
   });
 });

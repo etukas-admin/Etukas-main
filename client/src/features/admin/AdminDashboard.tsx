@@ -45,13 +45,13 @@ import {
 import { AdminNotificationsDropdown } from "./AdminNotificationsDropdown";
 import { AdminLiveChat } from "./AdminLiveChat";
 import { AdminDashboardSideNav, type AdminNavItem } from "./AdminDashboardSideNav";
+import { AdminOrdersTrackTable } from "./AdminOrdersTrackTable";
 import { AdminPartnersTable } from "./AdminPartnersTable";
 import { AdminProfileCard } from "./AdminProfileCard";
 import {
   computeAdminOverviewMetrics,
   filterAdminAdBanners,
   filterAdminEnquiries,
-  filterAdminOrders,
   normalizeAdminOrderStatus,
   validateOrderTrackingForm,
   type AdminSellerStatusFilter
@@ -674,11 +674,6 @@ export function AdminDashboard() {
     [sellerList, orderList, openChatCount, enquiryList.length]
   );
 
-  const filteredOrders = useMemo(
-    () => filterAdminOrders(orderList, orderFilter, orderStatusFilter),
-    [orderList, orderFilter, orderStatusFilter]
-  );
-
   const filteredAdBanners = useMemo(
     () => filterAdminAdBanners(adBannerList, adSectionFilter, adCurrentOnly),
     [adBannerList, adSectionFilter, adCurrentOnly]
@@ -688,15 +683,6 @@ export function AdminDashboard() {
     () => filterAdminEnquiries(enquiryList, enquirySearch),
     [enquiryList, enquirySearch]
   );
-
-  const orderStatusCounts = useMemo(() => {
-    const counts: Record<string, number> = { ALL: orderList.length };
-    for (const order of orderList) {
-      const normalized = normalizeAdminOrderStatus(order.status);
-      counts[normalized] = (counts[normalized] ?? 0) + 1;
-    }
-    return counts;
-  }, [orderList]);
 
   if (!sessionUser) return <LoginForm onLogin={setSessionUser} />;
   if (me.isLoading || !me.data) {
@@ -1201,249 +1187,25 @@ export function AdminDashboard() {
 
           {/* ================= 3. ORDERS & LIVE TRACKING ================= */}
           {activeSection === "orders" ? (
-            <section
-              id="orders"
-              className="scroll-mt-32 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6"
-            >
-              <div className="flex flex-wrap items-end justify-between gap-3 border-b border-gray-100 pb-5">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.14em] text-etukas-red">
-                    Order Management
-                  </p>
-                  <h2 className="mt-1 text-xl font-extrabold sm:text-2xl">
-                    Customer Orders &amp; Live Delivery Tracking
-                  </h2>
-                  <p className="mt-1 text-sm text-gray-600">
-                    Monitor all received customer orders across partner stores and update delivery stages.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void adminOrders.refetch()}
-                    disabled={adminOrders.isFetching}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-bold text-gray-700 shadow-sm transition hover:border-etukas-red hover:text-etukas-red active:scale-95"
-                    title="Refresh orders list"
-                  >
-                    <RefreshCw
-                      size={13}
-                      className={adminOrders.isFetching ? "animate-spin text-etukas-red" : ""}
-                    />
-                    <span>{adminOrders.isFetching ? "Refreshing..." : "Refresh Orders"}</span>
-                  </button>
-                  <div className="relative sm:w-72">
-                    <Search
-                      size={16}
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Search Order ID, customer, partner..."
-                      value={orderFilter}
-                      onChange={(e) => setOrderFilter(e.target.value)}
-                      className="w-full rounded-lg border border-gray-300 py-2 pl-9 pr-8 text-xs outline-none focus:border-etukas-red"
-                    />
-                    {orderFilter ? (
-                      <button
-                        type="button"
-                        onClick={() => setOrderFilter("")}
-                        aria-label="Clear order search"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                      >
-                        <X size={13} />
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-4 flex flex-wrap items-center gap-1.5 border-b border-gray-100 pb-3 text-xs font-semibold">
-                {[
-                  "ALL",
-                  "PLACED",
-                  "CONFIRMED",
-                  "LOADING_VEHICLE",
-                  "ASSIGNED_DRIVER",
-                  "DELIVERED",
-                  "REJECTED",
-                  "CANCELLED"
-                ].map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setOrderStatusFilter(s)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                      orderStatusFilter === s
-                        ? "bg-etukas-red text-white"
-                        : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                    }`}
-                  >
-                    <span>{s === "ALL" ? "All Orders" : formatDeliveryStatusLabel(s)}</span>
-                    <span
-                      className={`rounded-full px-1.5 text-[10px] font-bold ${
-                        orderStatusFilter === s
-                          ? "bg-white/20 text-white"
-                          : "bg-white text-gray-700"
-                      }`}
-                    >
-                      {orderStatusCounts[s] ?? 0}
-                    </span>
-                  </button>
-                ))}
-              </div>
-
-              {adminOrders.isLoading ? (
-                <div className="py-12 text-center text-sm text-gray-500">Loading orders...</div>
-              ) : adminOrders.isError ? (
-                <div className="my-4 rounded-xl border border-red-200 bg-red-50/70 p-8 text-center">
-                  <AlertCircle className="mx-auto text-etukas-red" size={32} />
-                  <h3 className="mt-2 text-sm font-bold text-red-900">Could not load orders</h3>
-                  <p className="mt-1 text-xs text-red-700">
-                    {(adminOrders.error as Error)?.message || "Please try refreshing."}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void adminOrders.refetch()}
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-etukas-red px-4 py-2 text-xs font-bold text-white hover:bg-red-700"
-                  >
-                    <RefreshCw size={12} /> Retry
-                  </button>
-                </div>
-              ) : filteredOrders.length === 0 ? (
-                <div className="py-12 text-center">
-                  <ShoppingBag className="mx-auto text-gray-300" size={40} />
-                  <h3 className="mt-3 text-sm font-bold text-gray-700">No Orders Found</h3>
-                </div>
-              ) : (
-                <div className="mt-4 overflow-x-auto rounded-xl border border-gray-100">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-gray-50 text-[11px] font-bold uppercase tracking-wider text-gray-600">
-                      <tr>
-                        <th className="px-4 py-3">Order ID / Date</th>
-                        <th className="px-4 py-3">Customer &amp; Site</th>
-                        <th className="px-4 py-3">Partner Store / ID</th>
-                        <th className="px-4 py-3">Items</th>
-                        <th className="px-4 py-3">Total</th>
-                        <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3">Vehicle / Driver</th>
-                        <th className="px-4 py-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100 font-medium">
-                      {filteredOrders.map((ord) => {
-                        const displayId = ord.orderNumber || ord.id;
-                        const items = ord.items || [];
-                        return (
-                          <tr key={ord.id} className="transition-colors hover:bg-gray-50/70">
-                            <td className="whitespace-nowrap px-4 py-3.5">
-                              <span className="inline-flex rounded-lg border border-orange-200 bg-orange-100 px-2 py-0.5 font-mono text-xs font-black text-orange-900">
-                                #{displayId}
-                              </span>
-                              <div className="mt-1 text-[10px] text-gray-400">
-                                {new Date(ord.createdAt).toLocaleDateString("en-IN", {
-                                  day: "numeric",
-                                  month: "short",
-                                  hour: "2-digit",
-                                  minute: "2-digit"
-                                })}
-                              </div>
-                            </td>
-                            <td className="max-w-[200px] px-4 py-3.5">
-                              <div className="font-bold text-gray-900">
-                                {ord.customerName || "Customer"}
-                              </div>
-                              <p className="truncate text-[11px] text-gray-600">
-                                {(ord.deliveryAddress?.line1 || "") +
-                                  (ord.deliveryAddress?.city ? ", " + ord.deliveryAddress.city : "")}
-                              </p>
-                              {ord.customerPhone && (
-                                <a
-                                  href={"tel:" + ord.customerPhone}
-                                  className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-etukas-red hover:underline"
-                                >
-                                  <Phone size={11} /> {ord.customerPhone}
-                                </a>
-                              )}
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <div className="font-bold text-gray-900">
-                                {ord.storeName || "Etukas Store"}
-                              </div>
-                              <span className="rounded bg-gray-100 px-1 py-0.5 font-mono text-[10px] font-bold text-gray-700">
-                                {ord.sellerId || "Unassigned"}
-                              </span>
-                            </td>
-                            <td className="max-w-[175px] px-4 py-3.5">
-                              {items.slice(0, 2).map((it, idx) => (
-                                <div key={it.id || idx} className="truncate text-[11px]">
-                                  <strong>{it.quantity}</strong> {it.unit}s · {it.productName}
-                                </div>
-                              ))}
-                              {items.length > 2 ? (
-                                <div className="text-[10px] font-bold text-gray-400">
-                                  +{items.length - 2} more item{items.length - 2 > 1 ? "s" : ""}
-                                </div>
-                              ) : null}
-                            </td>
-                            <td className="whitespace-nowrap px-4 py-3.5 font-black">
-                              ₹{((ord.totalMinor || 0) / 100).toLocaleString("en-IN")}
-                            </td>
-                            <td className="whitespace-nowrap px-4 py-3.5">
-                              <span
-                                className={
-                                  "inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold " +
-                                  getDeliveryStatusBadgeClass(ord.status)
-                                }
-                              >
-                                {formatDeliveryStatusLabel(ord.status)}
-                              </span>
-                              {ord.review && (
-                                <div className="mt-1 flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                                  ★ {ord.review.rating}/5 Review
-                                </div>
-                              )}
-                            </td>
-                            <td className="whitespace-nowrap px-4 py-3.5 text-xs text-gray-600">
-                              {ord.vehicleNumber && (
-                                <div className="font-mono font-bold text-gray-900">
-                                  {ord.vehicleNumber}
-                                </div>
-                              )}
-                              {ord.driverName && (
-                                <div>
-                                  Driver: <strong>{ord.driverName}</strong>
-                                </div>
-                              )}
-                              {ord.driverPhone && (
-                                <a
-                                  href={"tel:" + ord.driverPhone}
-                                  className="inline-flex items-center gap-1 font-mono text-blue-600 hover:underline"
-                                >
-                                  <Phone size={10} /> {ord.driverPhone}
-                                </a>
-                              )}
-                              {!ord.vehicleNumber && !ord.driverName && (
-                                <span className="italic text-gray-400">Unassigned</span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => openOrderTrackingModal(ord)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-gray-900 px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-etukas-red"
-                              >
-                                <Truck size={12} />
-                                <span>Live Tracking</span>
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
+            <AdminOrdersTrackTable
+              orders={orderList}
+              isLoading={adminOrders.isLoading}
+              isFetching={adminOrders.isFetching}
+              errorMessage={
+                adminOrders.isError
+                  ? (adminOrders.error as Error)?.message || "Please try refreshing."
+                  : null
+              }
+              search={orderFilter}
+              onSearchChange={setOrderFilter}
+              statusFilter={orderStatusFilter}
+              onStatusFilterChange={setOrderStatusFilter}
+              onRefresh={() => void adminOrders.refetch()}
+              onOpenTracking={openOrderTrackingModal}
+              onExportSuccess={(count) =>
+                showToast("success", `Exported ${count} order records to spreadsheet.`)
+              }
+            />
           ) : null}
 
           {/* ================= 4. HOMEPAGE BANNERS & ADBANNERS ================= */}

@@ -1,9 +1,10 @@
 import type { AdBannerImage, AdminSeller, OrderRecord, SellerEnquiry } from "../../services/api";
-import { isOrderTrackingTerminal } from "../checkout/DeliveryStepsTracker";
+import { formatDeliveryStatusLabel, isOrderTrackingTerminal } from "../checkout/DeliveryStepsTracker";
 
 export type AdminSellerStatusFilter = "ALL" | "PENDING" | "APPROVED" | "REJECTED";
 export type AdminPartnerCategoryFilter = "ALL" | "SELLERS" | "TECHNICIANS" | "MACHINERY";
 export const PARTNERS_PAGE_SIZE = 20;
+export const ORDERS_PAGE_SIZE = 20;
 
 const MACHINERY_KEYWORDS = [
   "jcb",
@@ -296,6 +297,19 @@ export function buildPartnersExportData(sellers: readonly AdminSeller[]): {
   return { headers, rows };
 }
 
+export function sortAdminOrdersByLatestActive(orders: readonly OrderRecord[]): OrderRecord[] {
+  return [...orders].sort((a, b) => {
+    const aActive = isOrderTrackingTerminal(a.status) ? 1 : 0;
+    const bActive = isOrderTrackingTerminal(b.status) ? 1 : 0;
+    if (aActive !== bActive) {
+      return aActive - bActive;
+    }
+    const timeA = Date.parse(a.createdAt || "") || 0;
+    const timeB = Date.parse(b.createdAt || "") || 0;
+    return timeB - timeA;
+  });
+}
+
 export function filterAdminOrders(
   orders: readonly OrderRecord[],
   search: string,
@@ -304,7 +318,7 @@ export function filterAdminOrders(
   const term = search.trim().toLowerCase();
   const normalizedFilter = statusFilter === "ALL" ? "ALL" : normalizeAdminOrderStatus(statusFilter);
 
-  return orders.filter((order) => {
+  const filtered = orders.filter((order) => {
     const orderStatus = normalizeAdminOrderStatus(order.status);
     if (normalizedFilter !== "ALL" && orderStatus !== normalizedFilter) {
       return false;
@@ -331,6 +345,71 @@ export function filterAdminOrders(
 
     return haystack.includes(term);
   });
+
+  return sortAdminOrdersByLatestActive(filtered);
+}
+
+export function buildOrdersExportData(orders: readonly OrderRecord[]): {
+  headers: string[];
+  rows: (string | number)[][];
+} {
+  const headers = [
+    "Order ID",
+    "Order Date",
+    "Customer Name",
+    "Customer Phone",
+    "Delivery Address",
+    "City",
+    "Partner Store",
+    "Partner ID",
+    "Items",
+    "Item Count",
+    "Total (INR)",
+    "Payment Method",
+    "Payment Status",
+    "Delivery Status",
+    "Vehicle Number",
+    "Driver Name",
+    "Driver Phone",
+    "Rejection / Cancellation Reason"
+  ];
+
+  const rows = orders.map((order) => {
+    const addr = order.deliveryAddress;
+    const fullAddress = addr
+      ? [addr.line1, addr.line2, addr.city, addr.state, addr.postalCode].filter(Boolean).join(", ")
+      : "";
+    const items = Array.isArray(order.items) ? order.items : [];
+    const itemsSummary = items
+      .map((item) => `${item.productName} (${item.quantity} ${item.unit || ""})`.trim())
+      .join("; ");
+    const itemCount = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+    const totalInr = Number(((order.totalMinor ?? 0) / 100).toFixed(2));
+    const reason = order.rejectionReason || order.cancellationReason || "";
+
+    return [
+      order.orderNumber || order.id,
+      order.createdAt ? order.createdAt.slice(0, 10) : "",
+      order.customerName || "",
+      order.customerPhone || addr?.mobile || "",
+      fullAddress,
+      addr?.city || "",
+      order.storeName || "",
+      order.sellerId || "",
+      itemsSummary,
+      itemCount,
+      totalInr,
+      order.paymentMethod || "",
+      order.paymentStatus || "",
+      formatDeliveryStatusLabel(normalizeAdminOrderStatus(order.status)),
+      order.vehicleNumber || "",
+      order.driverName || "",
+      order.driverPhone || "",
+      reason
+    ];
+  });
+
+  return { headers, rows };
 }
 
 export function validateOrderTrackingForm(input: {
