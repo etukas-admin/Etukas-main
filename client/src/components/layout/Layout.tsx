@@ -4,6 +4,7 @@ import { Header } from "./Header";
 import { PartnerHeader } from "./PartnerHeader";
 import { BottomNav } from "./BottomNav";
 import { UserChatWidget } from "../chat/UserChatWidget";
+import { StartupGpsManager } from "../../features/location/StartupGpsManager";
 import { PartnerTransitionLoader } from "../common/PartnerTransitionLoader";
 import { Facebook, Instagram, Linkedin, Youtube } from "lucide-react";
 import { getStoredUser, marketplaceApi, type User } from "../../services/api";
@@ -259,6 +260,9 @@ export function Layout() {
         targetPath={location.pathname}
         onComplete={handlePartnerLoaderComplete}
       />
+
+      {/* Automatic startup GPS location fetch & first-time enable prompt */}
+      {isPartnerPage ? null : <StartupGpsManager />}
 
       {/* Floating Chat Widget for direct User/Partner with Admin interaction */}
       <UserChatWidget />
