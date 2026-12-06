@@ -2,6 +2,96 @@ import type { AdBannerImage, AdminSeller, OrderRecord, SellerEnquiry } from "../
 import { isOrderTrackingTerminal } from "../checkout/DeliveryStepsTracker";
 
 export type AdminSellerStatusFilter = "ALL" | "PENDING" | "APPROVED" | "REJECTED";
+export type AdminPartnerCategoryFilter = "ALL" | "SELLERS" | "TECHNICIANS" | "MACHINERY";
+export const PARTNERS_PAGE_SIZE = 20;
+
+const MACHINERY_KEYWORDS = [
+  "jcb",
+  "borewell",
+  "rmc",
+  "crane",
+  "roller",
+  "tractor",
+  "excavator",
+  "machinery",
+  "earthmover",
+  "mixer",
+  "tipper",
+  "lorry",
+  "equipment"
+];
+
+export function classifyAdminPartnerCategory(
+  seller: AdminSeller
+): Exclude<AdminPartnerCategoryFilter, "ALL"> {
+  const businessType = String(seller.businessType || "").trim().toUpperCase();
+  const sellerId = String(seller.sellerId || "").trim().toUpperCase();
+
+  if (
+    businessType.includes("MACHINERY") ||
+    businessType.includes("EQUIPMENT") ||
+    businessType.includes("VEHICLE") ||
+    businessType.includes("RENTAL") ||
+    sellerId.startsWith("MACH") ||
+    sellerId.startsWith("EQUIP") ||
+    sellerId.startsWith("VEH")
+  ) {
+    return "MACHINERY";
+  }
+
+  const nameHaystack = [
+    seller.businessName,
+    seller.contactPerson,
+    ...(seller.stores || []).map((s) => s.name)
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  if (
+    businessType.includes("TECHNICIAN") ||
+    businessType.includes("PROFESSIONAL") ||
+    businessType.includes("SERVICE") ||
+    sellerId.startsWith("TECH")
+  ) {
+    return "TECHNICIANS";
+  }
+
+  if (MACHINERY_KEYWORDS.some((kw) => nameHaystack.includes(kw))) {
+    return "MACHINERY";
+  }
+
+  return "SELLERS";
+}
+
+export function getPartnerCategoryLabel(
+  category: Exclude<AdminPartnerCategoryFilter, "ALL">
+): string {
+  switch (category) {
+    case "TECHNICIANS":
+      return "Technician / Professional";
+    case "MACHINERY":
+      return "Machinery / Vehicle";
+    case "SELLERS":
+    default:
+      return "Seller";
+  }
+}
+
+export function sortAdminSellersByLatest(sellers: readonly AdminSeller[]): AdminSeller[] {
+  return [...sellers].sort((a, b) => {
+    const aActive = a.verificationStatus === "APPROVED" || (a.stores || []).some((s) => s.isActive);
+    const bActive = b.verificationStatus === "APPROVED" || (b.stores || []).some((s) => s.isActive);
+    if (aActive !== bActive) {
+      return aActive ? -1 : 1;
+    }
+    const timeDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    if (Number.isFinite(timeDiff) && timeDiff !== 0) {
+      return timeDiff;
+    }
+    return a.id.localeCompare(b.id);
+  });
+}
 
 export type AdminOverviewMetrics = {
   totalPartners: number;
@@ -74,12 +164,16 @@ export function computeAdminOverviewMetrics(
 export function filterAdminSellers(
   sellers: readonly AdminSeller[],
   search: string,
-  statusFilter: AdminSellerStatusFilter = "ALL"
+  statusFilter: AdminSellerStatusFilter = "ALL",
+  categoryFilter: AdminPartnerCategoryFilter = "ALL"
 ): AdminSeller[] {
   const term = search.trim().toLowerCase();
 
-  return sellers.filter((seller) => {
+  const filtered = sellers.filter((seller) => {
     if (statusFilter !== "ALL" && seller.verificationStatus !== statusFilter) {
+      return false;
+    }
+    if (categoryFilter !== "ALL" && classifyAdminPartnerCategory(seller) !== categoryFilter) {
       return false;
     }
     if (!term) {
@@ -95,7 +189,7 @@ export function filterAdminSellers(
       seller.user?.name,
       seller.user?.email,
       seller.user?.mobile,
-      ...seller.stores.flatMap((store) => [
+      ...(seller.stores || []).flatMap((store) => [
         store.name,
         store.city,
         store.state,
@@ -109,6 +203,97 @@ export function filterAdminSellers(
 
     return haystack.includes(term);
   });
+
+  return sortAdminSellersByLatest(filtered);
+}
+
+export function paginateItems<T>(
+  items: readonly T[],
+  page: number,
+  pageSize: number
+): {
+  pageItems: T[];
+  currentPage: number;
+  totalPages: number;
+  startIndex: number;
+  endIndex: number;
+  totalItems: number;
+} {
+  const safeSize = Math.max(1, Math.trunc(pageSize));
+  const totalItems = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / safeSize));
+  const currentPage = Math.min(totalPages, Math.max(1, Math.trunc(page || 1)));
+  const zeroStart = (currentPage - 1) * safeSize;
+  const pageItems = items.slice(zeroStart, zeroStart + safeSize);
+
+  return {
+    pageItems,
+    currentPage,
+    totalPages,
+    startIndex: totalItems === 0 ? 0 : zeroStart + 1,
+    endIndex: totalItems === 0 ? 0 : zeroStart + pageItems.length,
+    totalItems
+  };
+}
+
+export function buildPartnersExportData(sellers: readonly AdminSeller[]): {
+  headers: string[];
+  rows: (string | number)[][];
+} {
+  const headers = [
+    "Partner ID",
+    "Business Name",
+    "Contact Person",
+    "Category",
+    "Business Type",
+    "Verification Status",
+    "Email",
+    "Mobile",
+    "GSTIN",
+    "Total Stores",
+    "Active Stores",
+    "Primary City",
+    "State",
+    "Postal Code",
+    "Primary Address",
+    "Coordinates",
+    "Rejection Reason",
+    "Registered Date"
+  ];
+
+  const rows = sellers.map((seller) => {
+    const stores = seller.stores || [];
+    const primaryStore = stores[0];
+    const activeStores = stores.filter((s) => s.isActive).length;
+    const category = getPartnerCategoryLabel(classifyAdminPartnerCategory(seller));
+    const coords =
+      primaryStore?.latitude != null && primaryStore?.longitude != null
+        ? `${primaryStore.latitude}, ${primaryStore.longitude}`
+        : "";
+
+    return [
+      seller.sellerId || seller.id,
+      seller.businessName || "",
+      seller.contactPerson || "",
+      category,
+      seller.businessType || "",
+      seller.verificationStatus,
+      seller.user?.email || "",
+      seller.user?.mobile || "",
+      seller.gstin || "",
+      stores.length,
+      activeStores,
+      primaryStore?.city || "",
+      primaryStore?.state || "",
+      primaryStore?.postalCode || "",
+      primaryStore?.addressLine1 || "",
+      coords,
+      seller.rejectionReason || "",
+      seller.createdAt ? new Date(seller.createdAt).toLocaleDateString("en-IN") : ""
+    ];
+  });
+
+  return { headers, rows };
 }
 
 export function filterAdminOrders(

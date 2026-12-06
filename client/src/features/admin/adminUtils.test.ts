@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { AdBannerImage, AdminSeller, OrderRecord } from "../../services/api";
+import { buildSpreadsheetCsv, escapeCsvCell } from "../../lib/exportSpreadsheet";
 import {
+  buildPartnersExportData,
+  classifyAdminPartnerCategory,
   computeAdminOverviewMetrics,
   filterAdminAdBanners,
   filterAdminOrders,
   filterAdminSellers,
   formatChatTimestamp,
   normalizeAdminOrderStatus,
+  paginateItems,
+  PARTNERS_PAGE_SIZE,
   validateOrderTrackingForm
 } from "./adminUtils";
 
@@ -206,5 +211,85 @@ describe("adminUtils", () => {
     const olderDay = formatChatTimestamp("2026-12-01T09:15:00.000Z", new Date("2026-12-06T12:00:00.000Z"));
     expect(sameDay).not.toContain(",");
     expect(olderDay).toContain(",");
+  });
+
+  it("classifies partner categories, sorts latest/active first, and paginates 20 per page", () => {
+    const sellerPartner = makeSeller({
+      id: "p-seller",
+      sellerId: "ETP001",
+      businessType: "RETAILER",
+      verificationStatus: "APPROVED",
+      createdAt: "2026-12-01T10:00:00.000Z"
+    });
+    const techPartner = makeSeller({
+      id: "p-tech",
+      sellerId: "TECH101",
+      businessType: "TECHNICIAN",
+      businessName: "Kumar Plumbing Works",
+      verificationStatus: "PENDING",
+      createdAt: "2026-12-03T10:00:00.000Z",
+      stores: []
+    });
+    const machinePartner = makeSeller({
+      id: "p-mach",
+      sellerId: "ETP555",
+      businessType: "SELLER",
+      businessName: "Surya JCB & Crane Rentals",
+      verificationStatus: "APPROVED",
+      createdAt: "2026-12-05T10:00:00.000Z"
+    });
+
+    expect(classifyAdminPartnerCategory(sellerPartner)).toBe("SELLERS");
+    expect(classifyAdminPartnerCategory(techPartner)).toBe("TECHNICIANS");
+    expect(classifyAdminPartnerCategory(machinePartner)).toBe("MACHINERY");
+
+    const all = [techPartner, sellerPartner, machinePartner];
+    expect(filterAdminSellers(all, "", "ALL", "SELLERS")).toHaveLength(1);
+    expect(filterAdminSellers(all, "", "ALL", "TECHNICIANS")).toHaveLength(1);
+    expect(filterAdminSellers(all, "", "ALL", "MACHINERY")).toHaveLength(1);
+
+    // Active/approved sorted before pending, and newer createdAt first
+    const ordered = filterAdminSellers(all, "", "ALL", "ALL");
+    expect(ordered.map((p) => p.id)).toEqual(["p-mach", "p-seller", "p-tech"]);
+
+    // Pagination at 20 per page
+    const twentyFive = Array.from({ length: 25 }, (_, i) => i + 1);
+    const page1 = paginateItems(twentyFive, 1, PARTNERS_PAGE_SIZE);
+    expect(page1.pageItems).toHaveLength(20);
+    expect(page1.totalPages).toBe(2);
+    expect(page1.startIndex).toBe(1);
+    expect(page1.endIndex).toBe(20);
+
+    const page2 = paginateItems(twentyFive, 2, PARTNERS_PAGE_SIZE);
+    expect(page2.pageItems).toEqual([21, 22, 23, 24, 25]);
+    expect(page2.startIndex).toBe(21);
+    expect(page2.endIndex).toBe(25);
+
+    const empty = paginateItems([], 3, PARTNERS_PAGE_SIZE);
+    expect(empty.currentPage).toBe(1);
+    expect(empty.startIndex).toBe(0);
+    expect(empty.endIndex).toBe(0);
+  });
+
+  it("builds safe Excel-compatible CSV export data for partners", () => {
+    const partner = makeSeller({
+      id: "s-exp",
+      sellerId: "ETP999",
+      businessName: 'Apex "Steels", Ltd',
+      rejectionReason: "=CMD()"
+    });
+
+    const { headers, rows } = buildPartnersExportData([partner]);
+    expect(headers).toContain("Partner ID");
+    expect(headers).toContain("Category");
+    expect(rows).toHaveLength(1);
+
+    expect(escapeCsvCell("=CMD()")).toBe("'=CMD()");
+    expect(escapeCsvCell('Apex "Steels", Ltd')).toBe('"Apex ""Steels"", Ltd"');
+
+    const csv = buildSpreadsheetCsv(headers, rows);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv).toContain("ETP999");
+    expect(csv).toContain("'=CMD()");
   });
 });

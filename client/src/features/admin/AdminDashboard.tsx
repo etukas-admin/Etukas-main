@@ -11,14 +11,15 @@ import {
   Headphones,
   ImagePlus,
   LayoutDashboard,
-  LogOut,
-  Mail,
+  Menu,
   MessageSquareText,
+  Moon,
   PanelsTopLeft,
   Phone,
   RefreshCw,
   Search,
   ShoppingBag,
+  Sun,
   Trash2,
   Truck,
   X
@@ -43,12 +44,14 @@ import {
 } from "../checkout/DeliveryStepsTracker";
 import { AdminNotificationsDropdown } from "./AdminNotificationsDropdown";
 import { AdminLiveChat } from "./AdminLiveChat";
+import { AdminDashboardSideNav, type AdminNavItem } from "./AdminDashboardSideNav";
+import { AdminPartnersTable } from "./AdminPartnersTable";
+import { AdminProfileCard } from "./AdminProfileCard";
 import {
   computeAdminOverviewMetrics,
   filterAdminAdBanners,
   filterAdminEnquiries,
   filterAdminOrders,
-  filterAdminSellers,
   normalizeAdminOrderStatus,
   validateOrderTrackingForm,
   type AdminSellerStatusFilter
@@ -67,6 +70,7 @@ const emptyBanner: HomepageBannerInput = {
 
 const validSections = ["dashboard", "partners", "orders", "banners", "enquiries"] as const;
 type AdminSection = (typeof validSections)[number];
+const ADMIN_DARK_MODE_KEY = "etukas_admin_dark_mode";
 
 const SECTION_TITLES: Record<AdminSection, string> = {
   dashboard: "Dashboard Overview",
@@ -75,10 +79,6 @@ const SECTION_TITLES: Record<AdminSection, string> = {
   banners: "Homepage Banners",
   enquiries: "Enquiries & Live Chat"
 };
-
-function coordinate(value: AdminSeller["stores"][number]["latitude"]) {
-  return value === null || value === undefined ? null : String(value);
-}
 
 function mapUrl(latitude: string, longitude: string) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${latitude},${longitude}`)}`;
@@ -204,157 +204,6 @@ function LoginForm({ onLogin }: { onLogin: (user: User) => void }) {
   );
 }
 
-function SellerCard({
-  seller,
-  onApprove,
-  onRequestReject,
-  onSetPending,
-  isUpdating
-}: {
-  seller: AdminSeller;
-  onApprove: (seller: AdminSeller) => void;
-  onRequestReject: (seller: AdminSeller) => void;
-  onSetPending: (seller: AdminSeller) => void;
-  isUpdating: boolean;
-}) {
-  return (
-    <article className="flex flex-col justify-between rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-gray-300">
-      <div>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="truncate font-bold text-gray-900">
-              {seller.businessName || seller.contactPerson}
-            </h3>
-            <p className="mt-0.5 text-xs font-medium text-gray-600">
-              {seller.contactPerson} · {seller.businessType}
-            </p>
-          </div>
-          <span
-            className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold ${
-              seller.verificationStatus === "APPROVED"
-                ? "border border-green-300 bg-green-100 text-green-800"
-                : seller.verificationStatus === "REJECTED"
-                ? "border border-red-300 bg-red-100 text-red-800"
-                : "border border-amber-300 bg-amber-100 text-amber-800"
-            }`}
-          >
-            {seller.verificationStatus === "APPROVED"
-              ? "APPROVED"
-              : seller.verificationStatus === "REJECTED"
-              ? "REJECTED"
-              : "PENDING"}
-          </span>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-700">
-          {seller.user?.email ? (
-            <a href={`mailto:${seller.user.email}`} className="inline-flex items-center gap-1 hover:text-etukas-red hover:underline">
-              <Mail size={12} className="text-gray-400" />
-              <span>{seller.user.email}</span>
-            </a>
-          ) : null}
-          {seller.user?.mobile ? (
-            <a href={`tel:${seller.user.mobile}`} className="inline-flex items-center gap-1 font-mono font-semibold hover:text-etukas-red hover:underline">
-              <Phone size={12} className="text-gray-400" />
-              <span>{seller.user.mobile}</span>
-            </a>
-          ) : null}
-        </div>
-
-        <div className="mt-2 flex flex-wrap gap-2">
-          {seller.sellerId ? (
-            <span className="rounded bg-gray-100 px-2 py-0.5 font-mono text-[11px] font-bold text-gray-700">
-              Partner ID: {seller.sellerId}
-            </span>
-          ) : null}
-          {seller.gstin ? (
-            <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-800">
-              GSTIN: {seller.gstin}
-            </span>
-          ) : null}
-        </div>
-
-        {seller.rejectionReason ? (
-          <p className="mt-2.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-            <strong>Rejection reason:</strong> {seller.rejectionReason}
-          </p>
-        ) : null}
-
-        <div className="mt-3.5 space-y-2.5">
-          {(seller.stores || []).map((store) => {
-            const latitude = coordinate(store.latitude);
-            const longitude = coordinate(store.longitude);
-            return (
-              <div key={store.id} className="rounded-lg bg-gray-50 p-3 text-xs">
-                <p className="font-semibold text-gray-900">
-                  {store.name}{" "}
-                  <span className="font-normal text-gray-500">
-                    ({store.isActive ? "active" : "inactive"})
-                  </span>
-                </p>
-                <p className="mt-1 text-gray-600">
-                  {store.addressLine1}, {store.city}, {store.state} {store.postalCode}
-                </p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-3">
-                  <span className="font-mono text-gray-600">{store.phone}</span>
-                  {latitude && longitude ? (
-                    <a
-                      className="inline-flex items-center gap-1 font-semibold text-etukas-red hover:underline"
-                      href={mapUrl(latitude, longitude)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open map <ExternalLink size={12} />
-                    </a>
-                  ) : (
-                    <span className="text-gray-400">No coordinates</span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-          {(seller.stores || []).length === 0 ? (
-            <p className="text-xs text-gray-500">No store location has been submitted.</p>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-3">
-        {seller.verificationStatus !== "APPROVED" ? (
-          <button
-            type="button"
-            disabled={isUpdating}
-            onClick={() => onApprove(seller)}
-            className="rounded-lg bg-green-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-green-800 disabled:opacity-50"
-          >
-            {isUpdating ? "Updating..." : "Approve partner"}
-          </button>
-        ) : null}
-        {seller.verificationStatus !== "REJECTED" ? (
-          <button
-            type="button"
-            disabled={isUpdating}
-            onClick={() => onRequestReject(seller)}
-            className="rounded-lg bg-red-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-red-800 disabled:opacity-50"
-          >
-            Reject
-          </button>
-        ) : null}
-        {seller.verificationStatus !== "PENDING" ? (
-          <button
-            type="button"
-            disabled={isUpdating}
-            onClick={() => onSetPending(seller)}
-            className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-bold text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
-          >
-            Set pending
-          </button>
-        ) : null}
-      </div>
-    </article>
-  );
-}
-
 export function AdminDashboard() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -365,6 +214,14 @@ export function AdminDashboard() {
 
   const [sessionUser, setSessionUser] = useState<User | null>(() => getStoredUser());
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(ADMIN_DARK_MODE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
 
   // Partner state
   const [partnerFilter, setPartnerFilter] = useState("");
@@ -514,10 +371,10 @@ export function AdminDashboard() {
     return () => URL.revokeObjectURL(previewUrl);
   }, [imageFile]);
 
-  // Modal Escape handling & body scroll lock
+  // Modal & mobile drawer Escape handling & body scroll lock
   useEffect(() => {
-    const hasModal = Boolean(selectedAdminOrder || rejectTargetSeller);
-    if (!hasModal) return;
+    const hasOverlay = Boolean(selectedAdminOrder || rejectTargetSeller || isMobileDrawerOpen);
+    if (!hasOverlay) return;
 
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -530,6 +387,8 @@ export function AdminDashboard() {
         } else if (selectedAdminOrder) {
           setSelectedAdminOrder(null);
           setTrackingFormError(null);
+        } else if (isMobileDrawerOpen) {
+          setIsMobileDrawerOpen(false);
         }
       }
     };
@@ -539,7 +398,7 @@ export function AdminDashboard() {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [rejectTargetSeller, selectedAdminOrder]);
+  }, [isMobileDrawerOpen, rejectTargetSeller, selectedAdminOrder]);
 
   useEffect(() => {
     if (me.isError) {
@@ -552,6 +411,7 @@ export function AdminDashboard() {
     if (!validSections.includes((routeSection ?? "") as AdminSection)) {
       navigate("/admin-dashboard/dashboard", { replace: true });
     }
+    setIsMobileDrawerOpen(false);
     window.scrollTo({ top: 0 });
   }, [navigate, routeSection]);
 
@@ -814,11 +674,6 @@ export function AdminDashboard() {
     [sellerList, orderList, openChatCount, enquiryList.length]
   );
 
-  const filteredSellers = useMemo(
-    () => filterAdminSellers(sellerList, partnerFilter, partnerStatusFilter),
-    [sellerList, partnerFilter, partnerStatusFilter]
-  );
-
   const filteredOrders = useMemo(
     () => filterAdminOrders(orderList, orderFilter, orderStatusFilter),
     [orderList, orderFilter, orderStatusFilter]
@@ -882,12 +737,7 @@ export function AdminDashboard() {
     void chatSessions.refetch();
   };
 
-  const navigation: Array<{
-    id: AdminSection;
-    label: string;
-    icon: typeof LayoutDashboard;
-    badge?: number;
-  }> = [
+  const navigation: AdminNavItem[] = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "partners", label: "Partners", icon: Handshake, badge: metrics.pendingPartners },
     {
@@ -905,86 +755,69 @@ export function AdminDashboard() {
     .slice(0, 4);
   const recentOrderPreview = orderList.slice(0, 5);
 
+  const handleSignOut = () => {
+    void marketplaceApi.logout();
+    setSessionUser(null);
+  };
+
+  const toggleDarkMode = () => {
+    setIsDarkMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(ADMIN_DARK_MODE_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage errors in restricted browsing modes.
+      }
+      return next;
+    });
+  };
+
   return (
-    <main className="min-h-screen bg-[#f7f7f8] text-etukas-black md:flex">
-      <aside className="hidden w-64 shrink-0 border-r border-gray-200 bg-white md:flex md:flex-col">
-        <Link
-          to="/admin-dashboard/dashboard"
-          className="flex h-20 items-center gap-3 border-b border-gray-100 px-6"
-        >
-          <img src="/etukas-logo.png" alt="Etukas" className="h-9 w-9 object-contain" />
-          <span className="text-xl font-extrabold tracking-tight">
-            Etukas <span className="text-etukas-red">Admin</span>
-          </span>
-        </Link>
-        <nav aria-label="Admin navigation" className="space-y-1 px-3 py-5">
-          {navigation.map(({ id, label, icon: Icon, badge }) => (
-            <Link
-              key={id}
-              to={`/admin-dashboard/${id}`}
-              className={`flex items-center justify-between rounded-lg px-3 py-3 text-sm font-semibold transition-colors ${
-                activeSection === id
-                  ? "bg-etukas-red text-white shadow-sm"
-                  : "text-gray-600 hover:bg-etukas-pink hover:text-etukas-red"
-              }`}
-            >
-              <span className="flex items-center gap-3">
-                <Icon size={18} /> {label}
-              </span>
-              {badge !== undefined && badge > 0 ? (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-bold ${
-                    activeSection === id
-                      ? "bg-white text-etukas-red"
-                      : "bg-rose-100 text-rose-700"
-                  }`}
-                >
-                  {badge}
-                </span>
-              ) : null}
-            </Link>
-          ))}
-        </nav>
-        <div className="mt-auto border-t border-gray-100 p-4">
-          <p className="truncate text-sm font-semibold">{me.data.name}</p>
-          <p className="truncate text-xs text-gray-500">{me.data.email}</p>
-          <button
-            type="button"
-            onClick={() => {
-              void marketplaceApi.logout();
-              setSessionUser(null);
-            }}
-            className="mt-4 inline-flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-etukas-pink hover:text-etukas-red"
-          >
-            <LogOut size={16} /> Sign out
-          </button>
-        </div>
-      </aside>
+    <main
+      className={`min-h-screen transition-colors duration-200 md:flex ${
+        isDarkMode ? "admin-dark bg-[#0b1120] text-slate-100" : "bg-[#f7f7f8] text-etukas-black"
+      }`}
+    >
+      <AdminDashboardSideNav
+        navigation={navigation}
+        activeSection={activeSection}
+        user={{ name: me.data.name, email: me.data.email }}
+        isMobileDrawerOpen={isMobileDrawerOpen}
+        onCloseMobileDrawer={() => setIsMobileDrawerOpen(false)}
+        onSignOut={handleSignOut}
+      />
 
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-20 border-b border-gray-200 bg-white/95 px-4 py-3 backdrop-blur md:px-8">
           <div className="flex items-center justify-between gap-3">
-            <Link
-              to="/admin-dashboard/dashboard"
-              className="flex min-w-0 items-center gap-2 md:hidden"
-            >
-              <img src="/etukas-logo.png" alt="Etukas" className="h-8 w-8 object-contain" />
-              <span className="truncate font-extrabold">
-                Etukas <span className="text-etukas-red">Admin</span>
-              </span>
-            </Link>
+            <div className="flex min-w-0 items-center gap-2 md:hidden">
+              <button
+                type="button"
+                onClick={() => setIsMobileDrawerOpen(true)}
+                aria-label="Open admin navigation menu"
+                aria-expanded={isMobileDrawerOpen}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-100"
+              >
+                <Menu size={18} />
+              </button>
+              <Link
+                to="/admin-dashboard/dashboard"
+                className="flex min-w-0 items-center gap-2"
+              >
+                <img src="/etukas-logo.png" alt="Etukas" className="h-8 w-8 object-contain" />
+                <span className="truncate font-extrabold">
+                  Etukas <span className="text-etukas-red">Admin</span>
+                </span>
+              </Link>
+            </div>
             <h1 className="hidden text-xl font-extrabold md:block">
               {SECTION_TITLES[activeSection]}
             </h1>
 
-            <div className="flex items-center gap-2.5">
-              <p className="hidden truncate text-sm text-gray-500 lg:block">
-                {me.data.name}
-              </p>
-
+            <div className="flex items-center gap-2 sm:gap-2.5">
               <Link
                 to="/"
-                className="hidden items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-xs font-semibold text-gray-600 transition hover:border-etukas-red hover:text-etukas-red sm:inline-flex"
+                className="hidden items-center gap-1 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 shadow-sm transition hover:border-etukas-red hover:text-etukas-red sm:inline-flex"
               >
                 <ExternalLink size={13} /> Storefront
               </Link>
@@ -992,16 +825,22 @@ export function AdminDashboard() {
               <AdminNotificationsDropdown onNavigate={handleNotificationNavigate} />
 
               <button
+                id="admin-theme-toggle-btn"
                 type="button"
-                onClick={() => {
-                  void marketplaceApi.logout();
-                  setSessionUser(null);
-                }}
-                className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:border-etukas-red hover:text-etukas-red"
+                onClick={toggleDarkMode}
+                aria-pressed={isDarkMode}
+                aria-label={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
+                title={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
+                className="focus-ring flex h-10 w-10 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-700 shadow-sm transition hover:border-etukas-red hover:bg-rose-50/50 hover:text-etukas-red"
               >
-                <LogOut size={16} />
-                <span className="hidden sm:inline">Sign out</span>
+                {isDarkMode ? (
+                  <Sun size={19} className="text-amber-400" aria-hidden="true" />
+                ) : (
+                  <Moon size={19} aria-hidden="true" />
+                )}
               </button>
+
+              <AdminProfileCard user={me.data} onSignOut={handleSignOut} />
             </div>
           </div>
 
@@ -1334,114 +1173,30 @@ export function AdminDashboard() {
 
           {/* ================= 2. PARTNERS ================= */}
           {activeSection === "partners" ? (
-            <section
-              id="partners"
-              className="scroll-mt-32 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6"
-            >
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.14em] text-etukas-red">
-                    Partner network
-                  </p>
-                  <h2 className="mt-1 text-xl font-extrabold sm:text-2xl">
-                    Partners and locations
-                  </h2>
-                  <p className="mt-1 text-sm text-gray-600">
-                    Review applications, manage partner status, and inspect store coordinates.
-                  </p>
-                </div>
-                <label className="w-full text-sm font-semibold sm:max-w-xs">
-                  <span className="sr-only">Filter partners</span>
-                  <span className="relative block">
-                    <Search
-                      size={16}
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                    />
-                    <input
-                      aria-label="Filter by partner, ID, GSTIN, mobile, or location"
-                      placeholder="Search name, Partner ID, GSTIN, city..."
-                      value={partnerFilter}
-                      onChange={(event) => setPartnerFilter(event.target.value)}
-                      className="w-full rounded-lg border border-gray-300 py-2.5 pl-9 pr-8 font-normal outline-none transition focus:border-etukas-red focus:ring-2 focus:ring-etukas-pink"
-                    />
-                    {partnerFilter ? (
-                      <button
-                        type="button"
-                        onClick={() => setPartnerFilter("")}
-                        aria-label="Clear partner search"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                      >
-                        <X size={14} />
-                      </button>
-                    ) : null}
-                  </span>
-                </label>
-              </div>
-
-              <div className="mt-4 flex flex-wrap items-center gap-1.5 border-b border-gray-100 pb-3 text-xs font-semibold">
-                {(
-                  [
-                    ["ALL", "All Partners", metrics.totalPartners],
-                    ["PENDING", "Pending", metrics.pendingPartners],
-                    ["APPROVED", "Approved", metrics.approvedPartners],
-                    ["REJECTED", "Rejected", metrics.rejectedPartners]
-                  ] as const
-                ).map(([statusKey, label, count]) => (
-                  <button
-                    key={statusKey}
-                    type="button"
-                    onClick={() => setPartnerStatusFilter(statusKey)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                      partnerStatusFilter === statusKey
-                        ? "bg-etukas-red text-white"
-                        : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                    }`}
-                  >
-                    <span>{label}</span>
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        partnerStatusFilter === statusKey
-                          ? "bg-white/20 text-white"
-                          : "bg-white text-gray-700"
-                      }`}
-                    >
-                      {count}
-                    </span>
-                  </button>
-                ))}
-              </div>
-
-              {sellers.isLoading ? (
-                <p className="mt-4 text-sm text-gray-500">Loading partner applications...</p>
-              ) : null}
-              {sellers.error ? (
-                <p role="alert" className="mt-4 text-sm text-red-700">
-                  {sellers.error.message}
-                </p>
-              ) : null}
-              <div className="mt-4 grid gap-4 lg:grid-cols-2">
-                {filteredSellers.map((seller) => (
-                  <SellerCard
-                    key={seller.id}
-                    seller={seller}
-                    onApprove={(selected) =>
-                      sellerStatus.mutate({ seller: selected, status: "APPROVED" })
-                    }
-                    onRequestReject={(selected) => {
-                      setRejectTargetSeller(selected);
-                      setRejectReasonInput(selected.rejectionReason || "");
-                    }}
-                    onSetPending={(selected) =>
-                      sellerStatus.mutate({ seller: selected, status: "PENDING" })
-                    }
-                    isUpdating={updatingSellerId === seller.id && sellerStatus.isPending}
-                  />
-                ))}
-              </div>
-              {!sellers.isLoading && filteredSellers.length === 0 ? (
-                <p className="mt-4 text-sm text-gray-500">No partners match this filter.</p>
-              ) : null}
-            </section>
+            <AdminPartnersTable
+              sellers={sellerList}
+              isLoading={sellers.isLoading}
+              errorMessage={sellers.error ? sellers.error.message : null}
+              search={partnerFilter}
+              onSearchChange={setPartnerFilter}
+              statusFilter={partnerStatusFilter}
+              onStatusFilterChange={setPartnerStatusFilter}
+              updatingSellerId={updatingSellerId}
+              isMutationPending={sellerStatus.isPending}
+              onApprove={(selected) =>
+                sellerStatus.mutate({ seller: selected, status: "APPROVED" })
+              }
+              onRequestReject={(selected) => {
+                setRejectTargetSeller(selected);
+                setRejectReasonInput(selected.rejectionReason || "");
+              }}
+              onSetPending={(selected) =>
+                sellerStatus.mutate({ seller: selected, status: "PENDING" })
+              }
+              onExportSuccess={(count) =>
+                showToast("success", `Exported ${count} partner records to spreadsheet.`)
+              }
+            />
           ) : null}
 
           {/* ================= 3. ORDERS & LIVE TRACKING ================= */}

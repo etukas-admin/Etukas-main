@@ -366,3 +366,171 @@ textarea {
     transition-duration: 1ms;
   }
 }
+
+/* Scoped dark mode theme for Etukas Admin Dashboard */
+.admin-dark {
+  color-scheme: dark;
+  background-color: #0b1120;
+  color: #f1f5f9;
+}
+
+.admin-dark .bg-\[\#f7f7f8\] {
+  background-color: #0b1120;
+}
+
+.admin-dark .bg-\[\#f9fafb\],
+.admin-dark .bg-gray-50,
+.admin-dark .bg-gray-50\/80,
+.admin-dark .bg-gray-50\/70,
+.admin-dark .bg-gray-50\/50 {
+  background-color: #0f172a;
+}
+
+.admin-dark .bg-white {
+  background-color: #111827;
+}
+
+.admin-dark .bg-white\/95,
+.admin-dark .bg-white\/90 {
+  background-color: rgba(17, 24, 39, 0.94);
+}
+
+.admin-dark .bg-gray-100,
+.admin-dark .bg-gray-100\/70,
+.admin-dark .bg-gray-200 {
+  background-color: #1e293b;
+}
+
+.admin-dark .bg-white.text-etukas-red {
+  background-color: #ffffff;
+  color: #c52228;
+}
+
+.admin-dark .bg-etukas-pink,
+.admin-dark .bg-etukas-pink\/50,
+.admin-dark .bg-rose-50\/70,
+.admin-dark .bg-rose-50\/40,
+.admin-dark .bg-red-50,
+.admin-dark .bg-red-50\/70 {
+  background-color: rgba(197, 34, 40, 0.14);
+}
+
+.admin-dark .bg-blue-50 {
+  background-color: rgba(37, 99, 235, 0.14);
+}
+
+.admin-dark .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+
+.admin-dark .bg-orange-50\/50,
+.admin-dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+.admin-dark .hover\:bg-gray-50:hover,
+.admin-dark .hover\:bg-gray-50\/70:hover,
+.admin-dark .hover\:bg-gray-100:hover,
+.admin-dark .hover\:bg-gray-100\/70:hover,
+.admin-dark .hover\:bg-gray-200:hover {
+  background-color: #1e293b;
+}
+
+.admin-dark .hover\:bg-etukas-pink:hover,
+.admin-dark .hover\:bg-rose-50\/50:hover {
+  background-color: rgba(197, 34, 40, 0.18);
+}
+
+.admin-dark .text-etukas-black,
+.admin-dark .text-gray-900 {
+  color: #f8fafc;
+}
+
+.admin-dark .text-gray-800,
+.admin-dark .text-gray-700 {
+  color: #e2e8f0;
+}
+
+.admin-dark .text-gray-600,
+.admin-dark .text-gray-500 {
+  color: #94a3b8;
+}
+
+.admin-dark .text-gray-400 {
+  color: #64748b;
+}
+
+.admin-dark .text-blue-950 {
+  color: #bfdbfe;
+}
+
+.admin-dark .text-orange-900 {
+  color: #fed7aa;
+}
+
+.admin-dark .text-red-900,
+.admin-dark .text-red-800,
+.admin-dark .text-red-700 {
+  color: #fca5a5;
+}
+
+.admin-dark .text-emerald-900,
+.admin-dark .text-emerald-700 {
+  color: #6ee7b7;
+}
+
+.admin-dark .text-white {
+  color: #ffffff;
+}
+
+.admin-dark .border-gray-100,
+.admin-dark .border-gray-200,
+.admin-dark .border-gray-200\/80 {
+  border-color: #1e293b;
+}
+
+.admin-dark .border-gray-300 {
+  border-color: #334155;
+}
+
+.admin-dark .border-orange-200 {
+  border-color: rgba(251, 146, 60, 0.35);
+}
+
+.admin-dark .border-blue-100 {
+  border-color: rgba(59, 130, 246, 0.3);
+}
+
+.admin-dark .border-red-200 {
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.admin-dark .border-emerald-200 {
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.admin-dark .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #1e293b;
+}
+
+.admin-dark .ring-white {
+  --tw-ring-color: #111827;
+}
+
+.admin-dark input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.admin-dark select,
+.admin-dark textarea {
+  background-color: #0f172a;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+.admin-dark input::placeholder,
+.admin-dark textarea::placeholder {
+  color: #64748b;
+}
+
+.admin-dark option {
+  background-color: #111827;
+  color: #f8fafc;
+}
