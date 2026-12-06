@@ -14,7 +14,7 @@ import { TechniciansGrid } from "./TechniciansGrid";
 import { MachineryGrid } from "./MachineryGrid";
 import { SpotlightPromotionsSection } from "./SpotlightPromotionsSection";
 import { marketplaceApi, getProductImageUrl } from "../../services/api";
-import type { AdBannerImage } from "../../services/api";
+import { AdBannerDisplay } from "./AdBannerDisplay";
 import { ADDRESS_CHANGE_EVENT, getSelectedAddress } from "../location/locationStore";
 import {
   BricksBlocksIcon,
@@ -135,54 +135,6 @@ const defaultPromoSlides = [
     className: "from-[#262137] via-[#633d75] to-[#c14854]"
   }
 ] as const;
-
-function AdBannerDisplay({ images, section, className, autoSlide = false }: { images: AdBannerImage[]; section: number; className: string; autoSlide?: boolean }) {
-  const [activeSlide, setActiveSlide] = useState(0);
-  useEffect(() => {
-    if (!autoSlide || images.length < 2) {
-      setActiveSlide(0);
-      return;
-    }
-    const timer = window.setInterval(() => setActiveSlide((current) => (current + 1) % images.length), 4500);
-    return () => window.clearInterval(timer);
-  }, [autoSlide, images.length]);
-
-  if (!images.length) return null;
-  if (autoSlide) {
-    return (
-      <div className={`mx-auto ${className}`} aria-label={`Homepage ad banners, section ${section}`}>
-        <div className="relative h-full overflow-hidden rounded-2xl bg-gray-100">
-          <div className="flex h-full transition-transform duration-700 ease-in-out motion-reduce:transition-none" style={{ width: `${images.length * 100}%`, transform: `translateX(-${activeSlide * (100 / images.length)}%)` }}>
-            {images.map((image) => (
-              <Link key={image.id} to="/products" style={{ width: `${100 / images.length}%` }} className="relative block h-full flex-none overflow-hidden rounded-2xl">
-                <img src={image.imageUrl} alt={`Sponsored banner ${image.bannerNumber}`} className="h-full w-full rounded-2xl object-contain" />
-                <span className="absolute right-3 top-3 rounded bg-black/55 px-2.5 py-1 text-[10px] font-bold tracking-wide text-white">AD</span>
-              </Link>
-            ))}
-          </div>
-        </div>
-        {images.length > 1 ? (
-          <div className="mt-2 flex h-2 items-center justify-center gap-1.5" aria-label="Choose featured brand banner">
-            {images.map((image, index) => (
-              <button key={image.id} type="button" aria-label={`Show featured brand banner ${image.bannerNumber}`} aria-current={index === activeSlide} onClick={() => setActiveSlide(index)} className={`h-1.5 rounded-full transition-all ${index === activeSlide ? "w-8 bg-black" : "w-5 bg-gray-300"}`} />
-            ))}
-          </div>
-        ) : null}
-      </div>
-    );
-  }
-
-  return (
-    <div className={`flex snap-x snap-mandatory gap-3 overflow-x-auto ${className}`} aria-label={`Homepage ad banners, section ${section}`}>
-      {images.map((image) => (
-        <Link key={image.id} to="/products" className="relative flex h-full w-full flex-none snap-center items-center justify-center overflow-hidden rounded-2xl bg-gray-50">
-          <img src={image.imageUrl} alt={`Sponsored banner ${image.bannerNumber}`} className="h-full w-full object-contain" />
-          <span className="absolute right-3 top-3 rounded bg-black/55 px-2.5 py-1 text-[10px] font-bold tracking-wide text-white">AD</span>
-        </Link>
-      ))}
-    </div>
-  );
-}
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -326,7 +278,7 @@ export function HomePage() {
         </Link>
       </section>
 
-      {sectionOneAds.length ? <section className="mx-auto max-w-7xl px-4 py-3 md:hidden"><AdBannerDisplay images={sectionOneAds} section={1} className="h-36" /></section> : null}
+      {sectionOneAds.length ? <section className="mx-auto max-w-7xl px-4 py-3 md:hidden"><AdBannerDisplay images={sectionOneAds} section={1} className="w-full" /></section> : null}
 
       <section className="hidden bg-etukas-black px-4 py-2 text-xs font-semibold text-white md:block">
         <div className="mx-auto flex max-w-7xl items-center gap-3 overflow-hidden">
@@ -335,7 +287,7 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="mx-auto hidden max-w-7xl gap-6 px-4 py-6 md:grid lg:grid-cols-[220px_1fr] lg:px-6">
+      <section className="mx-auto hidden max-w-7xl gap-6 px-4 py-6 md:grid lg:grid-cols-[220px_1fr] lg:items-start lg:px-6">
         <aside className="hidden rounded-md border border-gray-100 p-3 lg:block">
           <h2 className="px-2 text-sm font-bold">Marketplace</h2>
           {["Products", "Workers and professionals", "Construction equipment", "Rentals", "Real estate", "Designs and services"].map((item) => (
@@ -378,7 +330,7 @@ export function HomePage() {
             </div>
           </div>
         </div>
-        {sectionOneAds.length ? <AdBannerDisplay images={sectionOneAds} section={1} className="h-[300px] w-full" /> : null}
+        {sectionOneAds.length ? <AdBannerDisplay images={sectionOneAds} section={1} className="w-full max-w-4xl" /> : null}
       </section>
 
       {/* 1. Horizontal Side-Scroll Product Grid (Carousel) */}
@@ -406,9 +358,9 @@ export function HomePage() {
       <section className="mx-auto max-w-7xl px-4 py-4 lg:px-6" aria-labelledby="featured-brands-heading">
         <h2 id="featured-brands-heading" className="mb-4 text-xl font-extrabold text-gray-900 sm:text-2xl">Featured Brands</h2>
         {sectionTwoAds.length ? (
-          <AdBannerDisplay images={sectionTwoAds} section={2} autoSlide className="h-[190px] max-w-5xl sm:h-[240px] lg:h-[280px]" />
+          <AdBannerDisplay images={sectionTwoAds} section={2} className="w-full max-w-4xl" />
         ) : (
-          <Link to={promoLink} className="group relative mx-auto flex h-[190px] max-w-5xl items-center justify-center overflow-hidden rounded-2xl bg-yellow-300 shadow-sm sm:h-[240px] lg:h-[280px]" aria-label={`Sponsored: ${currentPromo.title}`}>
+          <Link to={promoLink} className="group relative mx-auto block aspect-[16/9] w-full max-w-4xl overflow-hidden rounded-2xl bg-yellow-300 shadow-sm" aria-label={`Sponsored: ${currentPromo.title}`}>
             <img
               src="/images/AdBannerImages/ultratech-banner.png"
               onError={(event) => {
@@ -418,9 +370,9 @@ export function HomePage() {
                   : "https://images.unsplash.com/photo-1503387762-592deb58ef4e?auto=format&fit=crop&w=1600&q=85";
               }}
               alt="UltraTech Cement: Strong foundations for a better tomorrow"
-              className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.01]"
+              className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.01]"
             />
-            <span className="absolute right-3 top-3 rounded bg-black/55 px-2.5 py-1 text-[10px] font-bold tracking-wide text-white">AD</span>
+            <span className="absolute right-2.5 top-2.5 rounded bg-black/55 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white sm:right-3 sm:top-3 sm:px-2.5 sm:py-1">AD</span>
           </Link>
         )}
       </section>
@@ -433,7 +385,7 @@ export function HomePage() {
         onProductSelect={(product) => navigate(`/product/${product.id}`)}
       />
 
-      {sectionThreeAds.length ? <section className="mx-auto max-w-7xl px-4 py-4 lg:px-6"><AdBannerDisplay images={sectionThreeAds} section={3} className="h-[190px] sm:h-[240px] lg:h-[280px]" /></section> : null}
+      {sectionThreeAds.length ? <section className="mx-auto max-w-7xl px-4 py-4 lg:px-6"><AdBannerDisplay images={sectionThreeAds} section={3} className="w-full max-w-4xl" /></section> : null}
 
       <section className="border-y border-gray-100 bg-gray-50 px-4 py-10">
         <div className="mx-auto grid max-w-7xl gap-4 md:grid-cols-3">

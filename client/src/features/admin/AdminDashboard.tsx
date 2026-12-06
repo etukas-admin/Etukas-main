@@ -904,7 +904,7 @@ export function AdminDashboard() {
                 setAdBannerFileError(null);
               }} className="mt-1 block w-full rounded border border-gray-300 px-3 py-2 font-normal" />
             </label>
-            {adBannerPreview ? <img src={adBannerPreview} alt="Selected ad banner preview" className="max-h-36 w-full rounded border border-gray-200 bg-gray-50 object-contain sm:col-span-2 lg:col-span-4" /> : null}
+            {adBannerPreview ? <img src={adBannerPreview} alt="Selected ad banner preview" className="aspect-[16/9] w-full max-w-md rounded border border-gray-200 bg-gray-50 object-cover object-center sm:col-span-2 lg:col-span-4" /> : null}
             {adBannerFileError || saveAdBanner.error ? <p role="alert" className="text-sm text-red-700 sm:col-span-2 lg:col-span-4">{adBannerFileError ?? saveAdBanner.error?.message}</p> : null}
             <button type="submit" disabled={!adBannerFile || saveAdBanner.isPending} className="inline-flex w-fit items-center gap-2 rounded-md bg-etukas-red px-4 py-2 text-sm font-bold text-white disabled:opacity-50 sm:col-span-2 lg:col-span-4">
               <ImagePlus size={16} /> {saveAdBanner.isPending ? "Uploading..." : "Upload AdBanner"}
@@ -915,7 +915,7 @@ export function AdminDashboard() {
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {adBanners.data?.map((image) => (
               <article key={image.id} className="overflow-hidden rounded-lg border border-gray-200">
-                <img src={image.imageUrl} alt={`Section ${image.section}, banner ${image.bannerNumber}`} className="h-36 w-full bg-gray-50 object-contain" />
+                <img src={image.imageUrl} alt={`Section ${image.section}, banner ${image.bannerNumber}`} className="aspect-[16/9] w-full bg-gray-50 object-cover object-center" />
                 <div className="flex items-center justify-between gap-2 p-3">
                   <div>
                     <p className="text-sm font-bold">Section {image.section} · Banner {image.bannerNumber}</p>
