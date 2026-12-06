@@ -9,6 +9,7 @@ import {
   Grid3X3,
   Handshake,
   Home,
+  Info,
   LogIn,
   LogOut,
   MapPin,
@@ -37,6 +38,7 @@ const MAIN_NAV = [
   { label: "Rentals", href: "/rentals", icon: Wrench },
   { label: "Real Estate", href: "/real-estate", icon: Building2 },
   { label: "Designs", href: "/designs", icon: Boxes },
+  { label: "About Us", href: "/about", icon: Info },
   { label: "Cart", href: "/cart", icon: ShoppingCart }
 ] as const;
 

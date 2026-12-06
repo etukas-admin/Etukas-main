@@ -13,6 +13,7 @@ import {
   OrderDetailsPage
 } from "./features/account";
 import { AdminDashboard } from "./features/admin/AdminDashboard";
+import { AboutUsPage } from "./features/about/AboutUsPage";
 import { CartPage } from "./features/cart/CartPage";
 import { CheckoutPage } from "./features/checkout/CheckoutPage";
 import { OrderConfirmedPage } from "./features/checkout/OrderConfirmedPage";
@@ -89,6 +90,8 @@ export default function App() {
         <Route path="products/cement/:brandSlug" element={<CementOrderMatrixPage />} />
         <Route path="categories/cement" element={<Navigate to="/products/cement" replace />} />
         <Route path="stores" element={<StoresPage />} />
+        <Route path="about" element={<AboutUsPage />} />
+        <Route path="about-us" element={<Navigate to="/about" replace />} />
         <Route path="technicians" element={<TechniciansPage />} />
         <Route path="technicians/:category" element={<TechniciansPage />} />
         <Route path="categories" element={<CategoriesPage />} />

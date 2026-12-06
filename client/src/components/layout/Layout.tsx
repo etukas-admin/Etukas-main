@@ -60,6 +60,7 @@ export function Layout() {
   };
   const isCategoriesPage = location.pathname === "/categories";
   const isHomePage = location.pathname === "/";
+  const isAboutPage = location.pathname === "/about";
   const isCheckoutPage = location.pathname === "/checkout";
   const isOrderPage = location.pathname.startsWith("/order-confirmed");
   const isAccountHubPage =
@@ -73,15 +74,15 @@ export function Layout() {
       className={`min-h-screen ${
         isPartnerPage
           ? "bg-slate-950 pb-0"
-          : isCheckoutPage || isOrderPage || isAccountSubPage
+          : isCheckoutPage || isOrderPage || isAccountSubPage || isAboutPage
           ? "bg-white pb-0 md:pb-0"
           : "bg-white pb-16 md:pb-0"
       }`}
     >
-      {/* Dynamic Header: Dedicated PartnerHeader for Partner pages, desktop-only Header on mobile Categories & Account views */}
+      {/* Dynamic Header: Dedicated PartnerHeader for Partner pages, none on About Us (uses its own minimized header), desktop-only Header on mobile Categories & Account views */}
       {isPartnerPage ? (
         <PartnerHeader />
-      ) : isCategoriesPage || isAccountHubPage || isAccountSubPage ? (
+      ) : isAboutPage ? null : isCategoriesPage || isAccountHubPage || isAccountSubPage ? (
         <Header className="hidden md:block" />
       ) : (
         <Header />
@@ -155,7 +156,7 @@ export function Layout() {
             </div>
           </div>
         </footer>
-      ) : isHomePage ? (
+      ) : isHomePage || isAboutPage ? (
         <footer className="border-t border-gray-100 bg-etukas-black px-4 py-6 text-white md:py-8">
           <div className="mx-auto max-w-7xl rounded-[18px] border border-white/10 bg-[#0b0b0b] px-4 py-6 sm:px-5 md:px-7 md:py-7 lg:px-8">
             <div className="mb-6">
@@ -192,7 +193,7 @@ export function Layout() {
               <section>
                 <h3 className="text-base font-bold leading-tight text-white sm:text-lg md:text-xl">About Etukas</h3>
                 <ul className="mt-3 space-y-2 text-xs leading-snug text-slate-300 sm:text-sm md:text-base">
-                  <li><Link to="/" className="transition-colors hover:text-white">About Us</Link></li>
+                  <li><Link to="/about" className="transition-colors hover:text-white">About Us</Link></li>
                   <li><Link to="/partner-hub" className="transition-colors hover:text-white">Become a Seller</Link></li>
                   <li><Link to="/" className="transition-colors hover:text-white">Careers</Link></li>
                 </ul>
@@ -249,8 +250,8 @@ export function Layout() {
         </footer>
       ) : null}
 
-      {/* Customer bottom navigation is shown only on customer pages (not on checkout, order, or account subpages) */}
-      {isPartnerPage || isCheckoutPage || isOrderPage || isAccountSubPage ? null : <BottomNav />}
+      {/* Customer bottom navigation is shown only on customer pages (not on about, checkout, order, or account subpages) */}
+      {isPartnerPage || isCheckoutPage || isOrderPage || isAccountSubPage || isAboutPage ? null : <BottomNav />}
 
       {/* Branded transition loader when entering Etukas Partner from Customer Marketplace */}
       <PartnerTransitionLoader
