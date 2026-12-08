@@ -15,7 +15,10 @@ import {
   Factory,
   Handshake,
   HelpCircle,
+  KeyRound,
+  Loader2,
   LocateFixed,
+  MailCheck,
   MapPin,
   Phone,
   Settings2,
@@ -41,6 +44,7 @@ import {
 import { Link } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
+import { useCountdown } from "../../hooks/useCountdown";
 import { ApiError, marketplaceApi } from "../../services/api";
 import type { SellerRegistrationResult } from "../../services/api";
 import { TechnicianRegistrationForm } from "../technicians/TechnicianRegistrationForm";
@@ -173,17 +177,113 @@ export function PartnerHubPage() {
   const [selectedPartnerCategory, setSelectedPartnerCategory] = useState<string>("seller");
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
+  // Step 1 Email OTP + Password state
+  const [partnerOtp, setPartnerOtp] = useState("");
+  const [isPartnerOtpSent, setIsPartnerOtpSent] = useState(false);
+  const [isPartnerEmailVerified, setIsPartnerEmailVerified] = useState(false);
+  const [partnerVerificationToken, setPartnerVerificationToken] = useState<string | null>(null);
+  const [partnerOtpInfo, setPartnerOtpInfo] = useState<string | null>(null);
+  const [partnerOtpError, setPartnerOtpError] = useState<string | null>(null);
+  const [partnerPassword, setPartnerPassword] = useState("");
+  const [partnerConfirmPassword, setPartnerConfirmPassword] = useState("");
+  const [showPartnerPassword, setShowPartnerPassword] = useState(false);
+  const {
+    secondsLeft: partnerOtpSecondsLeft,
+    start: startPartnerOtpCountdown,
+    reset: resetPartnerOtpCountdown
+  } = useCountdown(0);
+
   // Step 1: Contact info
   const step1Form = useForm<SellerRegStep1Input>({
     resolver: zodResolver(sellerRegStep1Schema),
     defaultValues: { contactPerson: "", mobile: "", email: "" }
   });
 
+  const sendPartnerOtpMutation = useMutation({
+    mutationFn: async () => {
+      const valid = await step1Form.trigger(["contactPerson", "mobile", "email"]);
+      if (!valid) {
+        throw new Error("Please fill in your name, mobile number, and a valid email address first.");
+      }
+      const emailVal = step1Form.getValues("email").trim().toLowerCase();
+      return marketplaceApi.sendOtp({
+        email: emailVal,
+        role: "partner",
+        purpose: "registration"
+      });
+    },
+    onSuccess: (data) => {
+      setIsPartnerOtpSent(true);
+      setPartnerOtpError(null);
+      setPartnerOtpInfo(data.message || "A 6-digit verification code has been sent to your email.");
+      startPartnerOtpCountdown(data.resendAfterSeconds ?? 60);
+    },
+    onError: (err: Error) => {
+      setPartnerOtpError(err.message);
+    }
+  });
+
+  const verifyPartnerOtpMutation = useMutation({
+    mutationFn: async () => {
+      const emailVal = step1Form.getValues("email").trim().toLowerCase();
+      if (!/^\d{6}$/.test(partnerOtp.trim())) {
+        throw new Error("Please enter the 6-digit OTP sent to your email.");
+      }
+      return marketplaceApi.verifyOtp({
+        email: emailVal,
+        role: "partner",
+        purpose: "registration",
+        otp: partnerOtp.trim()
+      });
+    },
+    onSuccess: (data) => {
+      setIsPartnerEmailVerified(true);
+      setPartnerVerificationToken(data.verificationToken);
+      setPartnerOtpError(null);
+      setPartnerOtpInfo(null);
+      resetPartnerOtpCountdown();
+    },
+    onError: (err: Error) => {
+      setPartnerOtpError(err.message);
+    }
+  });
+
+  const handleChangePartnerEmail = () => {
+    setIsPartnerOtpSent(false);
+    setIsPartnerEmailVerified(false);
+    setPartnerVerificationToken(null);
+    setPartnerOtp("");
+    setPartnerOtpInfo(null);
+    setPartnerOtpError(null);
+    setPartnerPassword("");
+    setPartnerConfirmPassword("");
+    resetPartnerOtpCountdown();
+  };
+
   const step1Mutation = useMutation({
-    mutationFn: marketplaceApi.sellerRegStep1,
+    mutationFn: async (values: SellerRegStep1Input) => {
+      if (!isPartnerEmailVerified || !partnerVerificationToken) {
+        throw new Error("Please verify your email with OTP before continuing.");
+      }
+      if (partnerPassword.length < 8) {
+        throw new Error("Password must be at least 8 characters.");
+      }
+      if (partnerPassword !== partnerConfirmPassword) {
+        throw new Error("Passwords do not match.");
+      }
+      return marketplaceApi.sellerRegStep1({
+        contactPerson: values.contactPerson.trim(),
+        mobile: values.mobile.trim(),
+        email: values.email.trim().toLowerCase(),
+        password: partnerPassword,
+        verificationToken: partnerVerificationToken
+      });
+    },
     onSuccess: (data) => {
       setRegistrationToken(data.registrationToken ?? null);
       setRegistrationResult(data);
+      setPartnerPassword("");
+      setPartnerConfirmPassword("");
       if (data.registrationStep === 2) {
         // Already completed step 2 before
         setCurrentStep(2);
@@ -436,9 +536,18 @@ export function PartnerHubPage() {
             {/* Step 1: Contact Info */}
             {currentStep === 0 && (
               <form
-                onSubmit={step1Form.handleSubmit((values) =>
-                  step1Mutation.mutate(values)
-                )}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!isPartnerOtpSent) {
+                    setPartnerOtpError(null);
+                    sendPartnerOtpMutation.mutate();
+                  } else if (!isPartnerEmailVerified) {
+                    setPartnerOtpError(null);
+                    verifyPartnerOtpMutation.mutate();
+                  } else {
+                    void step1Form.handleSubmit((values) => step1Mutation.mutate(values))(e);
+                  }
+                }}
                 className="animate-fadeIn rounded-2xl border border-gray-100 bg-white p-6 shadow-xl shadow-gray-100/50 md:p-8"
               >
                 <div className="mb-6 flex items-center gap-3">
@@ -450,14 +559,14 @@ export function PartnerHubPage() {
                       Contact Information
                     </h2>
                     <p className="text-sm text-gray-500">
-                      Enter your details to become an Etukas Partner
+                      Verify your email address and set your Partner password
                     </p>
                   </div>
                 </div>
 
                 {/* Partner category selector in form */}
                 <div className="mb-6">
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
+                  <label className="mb-2 block text-sm font-semibold text-gray-700">
                     Partner Category *
                   </label>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -478,11 +587,6 @@ export function PartnerHubPage() {
                     ))}
                   </div>
                 </div>
-
-                <p className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                  <strong>Note:</strong> OTP verification is disabled for now. Your mobile
-                  number will be saved directly.
-                </p>
 
                 <div className="space-y-5">
                   <label className="block text-sm font-semibold text-gray-700">
@@ -517,38 +621,190 @@ export function PartnerHubPage() {
                     </span>
                   </label>
 
-                  <label className="block text-sm font-semibold text-gray-700">
-                    Email Address *
-                    <Input
-                      className="mt-2"
-                      type="email"
-                      placeholder="partner@example.com"
-                      {...step1Form.register("email")}
-                    />
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label className="block text-sm font-semibold text-gray-700">
+                        Email Address *
+                      </label>
+                      {(isPartnerOtpSent || isPartnerEmailVerified) && (
+                        <button
+                          type="button"
+                          onClick={handleChangePartnerEmail}
+                          className="text-xs font-semibold text-orange-600 hover:underline"
+                        >
+                          Change Email
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-2 flex gap-2">
+                      <Input
+                        className="flex-1"
+                        type="email"
+                        placeholder="partner@example.com"
+                        disabled={isPartnerOtpSent || isPartnerEmailVerified}
+                        {...step1Form.register("email")}
+                      />
+                      {!isPartnerOtpSent && !isPartnerEmailVerified && (
+                        <Button
+                          type="button"
+                          onClick={() => {
+                            setPartnerOtpError(null);
+                            sendPartnerOtpMutation.mutate();
+                          }}
+                          disabled={sendPartnerOtpMutation.isPending}
+                          className="shrink-0 bg-gradient-to-r from-[#e94560] to-[#f97316] px-4 text-xs font-bold text-white hover:opacity-90"
+                        >
+                          {sendPartnerOtpMutation.isPending ? (
+                            <>
+                              <Loader2 size={15} className="animate-spin" /> Sending...
+                            </>
+                          ) : (
+                            "Send OTP"
+                          )}
+                        </Button>
+                      )}
+                    </div>
                     <span className="mt-1 block text-sm text-red-500">
                       {step1Form.formState.errors.email?.message}
                     </span>
-                  </label>
+                  </div>
+
+                  {/* Email Verified Badge */}
+                  {isPartnerEmailVerified && (
+                    <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-700">
+                      <MailCheck size={16} className="shrink-0" />
+                      <span>Email verified! Create your Partner password below.</span>
+                    </div>
+                  )}
+
+                  {/* OTP Verification Box */}
+                  {isPartnerOtpSent && !isPartnerEmailVerified && (
+                    <div className="space-y-3 rounded-xl border border-orange-200 bg-orange-50/60 p-4">
+                      {partnerOtpInfo && (
+                        <p className="text-xs font-medium text-gray-700">{partnerOtpInfo}</p>
+                      )}
+
+                      <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                          Enter 6-Digit OTP *
+                        </label>
+                        <Input
+                          inputMode="numeric"
+                          maxLength={6}
+                          className="mt-1.5 bg-white text-center font-mono text-lg tracking-[0.4em]"
+                          placeholder="000000"
+                          value={partnerOtp}
+                          onChange={(e) => setPartnerOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <Button
+                          type="button"
+                          onClick={() => {
+                            setPartnerOtpError(null);
+                            verifyPartnerOtpMutation.mutate();
+                          }}
+                          disabled={verifyPartnerOtpMutation.isPending || partnerOtp.trim().length !== 6}
+                          className="flex-1 bg-gradient-to-r from-[#e94560] to-[#f97316] text-xs font-bold text-white hover:opacity-90"
+                        >
+                          {verifyPartnerOtpMutation.isPending ? (
+                            <>
+                              <Loader2 size={15} className="animate-spin" /> Verifying...
+                            </>
+                          ) : (
+                            <>
+                              <KeyRound size={15} /> Verify OTP
+                            </>
+                          )}
+                        </Button>
+
+                        <button
+                          type="button"
+                          disabled={partnerOtpSecondsLeft > 0 || sendPartnerOtpMutation.isPending}
+                          onClick={() => {
+                            setPartnerOtpError(null);
+                            sendPartnerOtpMutation.mutate();
+                          }}
+                          className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700 transition-colors hover:border-orange-500 hover:text-orange-600 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {partnerOtpSecondsLeft > 0
+                            ? `Resend OTP in ${partnerOtpSecondsLeft}s`
+                            : sendPartnerOtpMutation.isPending
+                              ? "Sending..."
+                              : "Resend OTP"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Password Fields (Unlocked only after OTP verification) */}
+                  {isPartnerEmailVerified && (
+                    <div className="grid gap-4 pt-1 md:grid-cols-2">
+                      <div>
+                        <label className="block text-sm font-semibold text-gray-700">
+                          Create Password *
+                        </label>
+                        <div className="relative mt-2">
+                          <Input
+                            type={showPartnerPassword ? "text" : "password"}
+                            className="pr-11"
+                            placeholder="At least 8 characters"
+                            value={partnerPassword}
+                            onChange={(e) => setPartnerPassword(e.target.value)}
+                            required
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPartnerPassword(!showPartnerPassword)}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-700"
+                            aria-label={showPartnerPassword ? "Hide password" : "Show password"}
+                          >
+                            {showPartnerPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-semibold text-gray-700">
+                          Confirm Password *
+                        </label>
+                        <Input
+                          type={showPartnerPassword ? "text" : "password"}
+                          className="mt-2"
+                          placeholder="Re-enter password"
+                          value={partnerConfirmPassword}
+                          onChange={(e) => setPartnerConfirmPassword(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {step1Mutation.error && (
+                {(partnerOtpError || step1Mutation.error) && (
                   <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
-                    {step1Mutation.error.message}
+                    {partnerOtpError || step1Mutation.error?.message}
                   </p>
                 )}
 
-                <Button
-                  className="mt-6 w-full bg-gradient-to-r from-[#e94560] to-[#f97316] text-white hover:opacity-90"
-                  disabled={step1Mutation.isPending}
-                >
-                  {step1Mutation.isPending ? (
-                    "Saving..."
-                  ) : (
-                    <>
-                      Register & Continue <ArrowRight size={18} />
-                    </>
-                  )}
-                </Button>
+                {isPartnerEmailVerified && (
+                  <Button
+                    type="submit"
+                    className="mt-6 w-full bg-gradient-to-r from-[#e94560] to-[#f97316] text-white hover:opacity-90"
+                    disabled={step1Mutation.isPending}
+                  >
+                    {step1Mutation.isPending ? (
+                      <>
+                        <Loader2 size={18} className="animate-spin" /> Creating Account...
+                      </>
+                    ) : (
+                      <>
+                        Create Account &amp; Continue <ArrowRight size={18} />
+                      </>
+                    )}
+                  </Button>
+                )}
 
                 <p className="mt-4 text-center text-xs text-gray-400">
                   By continuing, you agree to Etukas{" "}
@@ -832,7 +1088,7 @@ export function PartnerHubPage() {
                       </button>
                     </div>
 
-                    {registrationResult.tempPassword && (
+                    {registrationResult.tempPassword ? (
                       <div className="flex items-center justify-between rounded-lg bg-amber-50 p-4 shadow-sm">
                         <div>
                           <p className="text-xs font-medium uppercase text-amber-600">
@@ -845,7 +1101,7 @@ export function PartnerHubPage() {
                             <button
                               type="button"
                               onClick={() => setShowSuccessPass(!showSuccessPass)}
-                              className="text-amber-800 hover:text-black p-1"
+                              className="p-1 text-amber-800 hover:text-black"
                               aria-label="Toggle password view"
                             >
                               {showSuccessPass ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -862,6 +1118,10 @@ export function PartnerHubPage() {
                           <Copy size={14} />
                           {copiedField === "password" ? "Copied!" : "Copy"}
                         </button>
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs font-medium text-emerald-800">
+                        Your email is verified and your Partner password is set. Sign in anytime using your Partner ID or Email.
                       </div>
                     )}
                   </div>

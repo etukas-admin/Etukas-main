@@ -10,7 +10,10 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  KeyRound,
+  Loader2,
   LocateFixed,
+  MailCheck,
   MapPin,
   Phone,
   Shield,
@@ -30,6 +33,7 @@ import {
 } from "@etukas/shared";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
+import { useCountdown } from "../../hooks/useCountdown";
 import { ApiError, marketplaceApi } from "../../services/api";
 import type { SellerRegistrationResult } from "../../services/api";
 
@@ -82,17 +86,113 @@ export function SellerHubPage() {
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [showSuccessPass, setShowSuccessPass] = useState(false);
 
+  // Step 1 Email OTP + Password state
+  const [sellerOtp, setSellerOtp] = useState("");
+  const [isSellerOtpSent, setIsSellerOtpSent] = useState(false);
+  const [isSellerEmailVerified, setIsSellerEmailVerified] = useState(false);
+  const [sellerVerificationToken, setSellerVerificationToken] = useState<string | null>(null);
+  const [sellerOtpInfo, setSellerOtpInfo] = useState<string | null>(null);
+  const [sellerOtpError, setSellerOtpError] = useState<string | null>(null);
+  const [sellerPassword, setSellerPassword] = useState("");
+  const [sellerConfirmPassword, setSellerConfirmPassword] = useState("");
+  const [showSellerPassword, setShowSellerPassword] = useState(false);
+  const {
+    secondsLeft: sellerOtpSecondsLeft,
+    start: startSellerOtpCountdown,
+    reset: resetSellerOtpCountdown
+  } = useCountdown(0);
+
   // Step 1: Contact info
   const step1Form = useForm<SellerRegStep1Input>({
     resolver: zodResolver(sellerRegStep1Schema),
     defaultValues: { contactPerson: "", mobile: "", email: "" }
   });
 
+  const sendSellerOtpMutation = useMutation({
+    mutationFn: async () => {
+      const valid = await step1Form.trigger(["contactPerson", "mobile", "email"]);
+      if (!valid) {
+        throw new Error("Please fill in your name, mobile number, and a valid email address first.");
+      }
+      const emailVal = step1Form.getValues("email").trim().toLowerCase();
+      return marketplaceApi.sendOtp({
+        email: emailVal,
+        role: "partner",
+        purpose: "registration"
+      });
+    },
+    onSuccess: (data) => {
+      setIsSellerOtpSent(true);
+      setSellerOtpError(null);
+      setSellerOtpInfo(data.message || "A 6-digit verification code has been sent to your email.");
+      startSellerOtpCountdown(data.resendAfterSeconds ?? 60);
+    },
+    onError: (err: Error) => {
+      setSellerOtpError(err.message);
+    }
+  });
+
+  const verifySellerOtpMutation = useMutation({
+    mutationFn: async () => {
+      const emailVal = step1Form.getValues("email").trim().toLowerCase();
+      if (!/^\d{6}$/.test(sellerOtp.trim())) {
+        throw new Error("Please enter the 6-digit OTP sent to your email.");
+      }
+      return marketplaceApi.verifyOtp({
+        email: emailVal,
+        role: "partner",
+        purpose: "registration",
+        otp: sellerOtp.trim()
+      });
+    },
+    onSuccess: (data) => {
+      setIsSellerEmailVerified(true);
+      setSellerVerificationToken(data.verificationToken);
+      setSellerOtpError(null);
+      setSellerOtpInfo(null);
+      resetSellerOtpCountdown();
+    },
+    onError: (err: Error) => {
+      setSellerOtpError(err.message);
+    }
+  });
+
+  const handleChangeSellerEmail = () => {
+    setIsSellerOtpSent(false);
+    setIsSellerEmailVerified(false);
+    setSellerVerificationToken(null);
+    setSellerOtp("");
+    setSellerOtpInfo(null);
+    setSellerOtpError(null);
+    setSellerPassword("");
+    setSellerConfirmPassword("");
+    resetSellerOtpCountdown();
+  };
+
   const step1Mutation = useMutation({
-    mutationFn: marketplaceApi.sellerRegStep1,
+    mutationFn: async (values: SellerRegStep1Input) => {
+      if (!isSellerEmailVerified || !sellerVerificationToken) {
+        throw new Error("Please verify your email with OTP before continuing.");
+      }
+      if (sellerPassword.length < 8) {
+        throw new Error("Password must be at least 8 characters.");
+      }
+      if (sellerPassword !== sellerConfirmPassword) {
+        throw new Error("Passwords do not match.");
+      }
+      return marketplaceApi.sellerRegStep1({
+        contactPerson: values.contactPerson.trim(),
+        mobile: values.mobile.trim(),
+        email: values.email.trim().toLowerCase(),
+        password: sellerPassword,
+        verificationToken: sellerVerificationToken
+      });
+    },
     onSuccess: (data) => {
       setRegistrationToken(data.registrationToken ?? null);
       setRegistrationResult(data);
+      setSellerPassword("");
+      setSellerConfirmPassword("");
       if (data.registrationStep === 2) {
         // Already completed step 2 before
         setCurrentStep(2);
@@ -328,9 +428,18 @@ export function SellerHubPage() {
             {/* Step 1: Contact Info */}
             {currentStep === 0 && (
               <form
-                onSubmit={step1Form.handleSubmit((values) =>
-                  step1Mutation.mutate(values)
-                )}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!isSellerOtpSent) {
+                    setSellerOtpError(null);
+                    sendSellerOtpMutation.mutate();
+                  } else if (!isSellerEmailVerified) {
+                    setSellerOtpError(null);
+                    verifySellerOtpMutation.mutate();
+                  } else {
+                    void step1Form.handleSubmit((values) => step1Mutation.mutate(values))(e);
+                  }
+                }}
                 className="animate-fadeIn rounded-2xl border border-gray-100 bg-white p-6 shadow-xl shadow-gray-100/50 md:p-8"
               >
                 <div className="mb-6 flex items-center gap-3">
@@ -342,15 +451,10 @@ export function SellerHubPage() {
                       Contact Information
                     </h2>
                     <p className="text-sm text-gray-500">
-                      Enter your details to get started
+                      Verify your email address and set your Seller password
                     </p>
                   </div>
                 </div>
-
-                <p className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                  <strong>Note:</strong> OTP verification is disabled for now. Your mobile
-                  number will be saved directly.
-                </p>
 
                 <div className="space-y-5">
                   <label className="block text-sm font-semibold text-gray-700">
@@ -385,38 +489,187 @@ export function SellerHubPage() {
                     </span>
                   </label>
 
-                  <label className="block text-sm font-semibold text-gray-700">
-                    Email Address *
-                    <Input
-                      className="mt-2"
-                      type="email"
-                      placeholder="seller@example.com"
-                      {...step1Form.register("email")}
-                    />
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label className="block text-sm font-semibold text-gray-700">
+                        Email Address *
+                      </label>
+                      {(isSellerOtpSent || isSellerEmailVerified) && (
+                        <button
+                          type="button"
+                          onClick={handleChangeSellerEmail}
+                          className="text-xs font-semibold text-orange-600 hover:underline"
+                        >
+                          Change Email
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-2 flex gap-2">
+                      <Input
+                        className="flex-1"
+                        type="email"
+                        placeholder="seller@example.com"
+                        disabled={isSellerOtpSent || isSellerEmailVerified}
+                        {...step1Form.register("email")}
+                      />
+                      {!isSellerOtpSent && !isSellerEmailVerified && (
+                        <Button
+                          type="button"
+                          onClick={() => {
+                            setSellerOtpError(null);
+                            sendSellerOtpMutation.mutate();
+                          }}
+                          disabled={sendSellerOtpMutation.isPending}
+                          className="shrink-0 bg-gradient-to-r from-[#e94560] to-[#f97316] px-4 text-xs font-bold text-white hover:opacity-90"
+                        >
+                          {sendSellerOtpMutation.isPending ? (
+                            <>
+                              <Loader2 size={15} className="animate-spin" /> Sending...
+                            </>
+                          ) : (
+                            "Send OTP"
+                          )}
+                        </Button>
+                      )}
+                    </div>
                     <span className="mt-1 block text-sm text-red-500">
                       {step1Form.formState.errors.email?.message}
                     </span>
-                  </label>
+                  </div>
+
+                  {isSellerEmailVerified && (
+                    <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-700">
+                      <MailCheck size={16} className="shrink-0" />
+                      <span>Email verified! Create your Seller password below.</span>
+                    </div>
+                  )}
+
+                  {isSellerOtpSent && !isSellerEmailVerified && (
+                    <div className="space-y-3 rounded-xl border border-orange-200 bg-orange-50/60 p-4">
+                      {sellerOtpInfo && (
+                        <p className="text-xs font-medium text-gray-700">{sellerOtpInfo}</p>
+                      )}
+
+                      <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                          Enter 6-Digit OTP *
+                        </label>
+                        <Input
+                          inputMode="numeric"
+                          maxLength={6}
+                          className="mt-1.5 bg-white text-center font-mono text-lg tracking-[0.4em]"
+                          placeholder="000000"
+                          value={sellerOtp}
+                          onChange={(e) => setSellerOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <Button
+                          type="button"
+                          onClick={() => {
+                            setSellerOtpError(null);
+                            verifySellerOtpMutation.mutate();
+                          }}
+                          disabled={verifySellerOtpMutation.isPending || sellerOtp.trim().length !== 6}
+                          className="flex-1 bg-gradient-to-r from-[#e94560] to-[#f97316] text-xs font-bold text-white hover:opacity-90"
+                        >
+                          {verifySellerOtpMutation.isPending ? (
+                            <>
+                              <Loader2 size={15} className="animate-spin" /> Verifying...
+                            </>
+                          ) : (
+                            <>
+                              <KeyRound size={15} /> Verify OTP
+                            </>
+                          )}
+                        </Button>
+
+                        <button
+                          type="button"
+                          disabled={sellerOtpSecondsLeft > 0 || sendSellerOtpMutation.isPending}
+                          onClick={() => {
+                            setSellerOtpError(null);
+                            sendSellerOtpMutation.mutate();
+                          }}
+                          className="h-10 rounded-lg border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700 transition-colors hover:border-orange-500 hover:text-orange-600 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {sellerOtpSecondsLeft > 0
+                            ? `Resend OTP in ${sellerOtpSecondsLeft}s`
+                            : sendSellerOtpMutation.isPending
+                              ? "Sending..."
+                              : "Resend OTP"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {isSellerEmailVerified && (
+                    <div className="grid gap-4 pt-1 md:grid-cols-2">
+                      <div>
+                        <label className="block text-sm font-semibold text-gray-700">
+                          Create Password *
+                        </label>
+                        <div className="relative mt-2">
+                          <Input
+                            type={showSellerPassword ? "text" : "password"}
+                            className="pr-11"
+                            placeholder="At least 8 characters"
+                            value={sellerPassword}
+                            onChange={(e) => setSellerPassword(e.target.value)}
+                            required
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowSellerPassword(!showSellerPassword)}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-700"
+                            aria-label={showSellerPassword ? "Hide password" : "Show password"}
+                          >
+                            {showSellerPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-semibold text-gray-700">
+                          Confirm Password *
+                        </label>
+                        <Input
+                          type={showSellerPassword ? "text" : "password"}
+                          className="mt-2"
+                          placeholder="Re-enter password"
+                          value={sellerConfirmPassword}
+                          onChange={(e) => setSellerConfirmPassword(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {step1Mutation.error && (
+                {(sellerOtpError || step1Mutation.error) && (
                   <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
-                    {step1Mutation.error.message}
+                    {sellerOtpError || step1Mutation.error?.message}
                   </p>
                 )}
 
-                <Button
-                  className="mt-6 w-full bg-gradient-to-r from-[#e94560] to-[#f97316] text-white hover:opacity-90"
-                  disabled={step1Mutation.isPending}
-                >
-                  {step1Mutation.isPending ? (
-                    "Saving..."
-                  ) : (
-                    <>
-                      Register & Continue <ArrowRight size={18} />
-                    </>
-                  )}
-                </Button>
+                {isSellerEmailVerified && (
+                  <Button
+                    type="submit"
+                    className="mt-6 w-full bg-gradient-to-r from-[#e94560] to-[#f97316] text-white hover:opacity-90"
+                    disabled={step1Mutation.isPending}
+                  >
+                    {step1Mutation.isPending ? (
+                      <>
+                        <Loader2 size={18} className="animate-spin" /> Creating Account...
+                      </>
+                    ) : (
+                      <>
+                        Create Account &amp; Continue <ArrowRight size={18} />
+                      </>
+                    )}
+                  </Button>
+                )}
 
                 <p className="mt-4 text-center text-xs text-gray-400">
                   By continuing, you agree to Etukas{" "}
@@ -683,7 +936,7 @@ export function SellerHubPage() {
                       </button>
                     </div>
 
-                    {registrationResult.tempPassword && (
+                    {registrationResult.tempPassword ? (
                       <div className="flex items-center justify-between rounded-lg bg-amber-50 p-4 shadow-sm">
                         <div>
                           <p className="text-xs font-medium uppercase text-amber-600">
@@ -696,7 +949,7 @@ export function SellerHubPage() {
                             <button
                               type="button"
                               onClick={() => setShowSuccessPass(!showSuccessPass)}
-                              className="text-amber-800 hover:text-black p-1"
+                              className="p-1 text-amber-800 hover:text-black"
                               aria-label="Toggle password view"
                             >
                               {showSuccessPass ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -713,6 +966,10 @@ export function SellerHubPage() {
                           <Copy size={14} />
                           {copiedField === "password" ? "Copied!" : "Copy"}
                         </button>
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs font-medium text-emerald-800">
+                        Your email is verified and your Seller password is set. Sign in anytime using your Seller ID or Email.
                       </div>
                     )}
                   </div>

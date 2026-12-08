@@ -254,6 +254,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const isAuthOrPublic =
     path.startsWith("/auth/login") ||
     path.startsWith("/auth/register") ||
+    path.startsWith("/auth/send-otp") ||
+    path.startsWith("/auth/verify-otp") ||
     path.startsWith("/auth/forgot-password") ||
     path.startsWith("/auth/reset-password") ||
     path.startsWith("/auth/refresh") ||
@@ -266,6 +268,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const skipAuthRefresh =
     path.startsWith("/auth/login") ||
     path.startsWith("/auth/register") ||
+    path.startsWith("/auth/send-otp") ||
+    path.startsWith("/auth/verify-otp") ||
     path.startsWith("/auth/forgot-password") ||
     path.startsWith("/auth/reset-password") ||
     path.startsWith("/auth/refresh") ||
@@ -402,14 +406,42 @@ export const marketplaceApi = {
     setSession(result.accessToken, result.csrfToken, result.user);
     return result.user;
   },
+  sendOtp: (body: {
+    email: string;
+    role: "customer" | "partner";
+    purpose: "registration" | "forgot_password";
+  }) =>
+    api<{ message: string; expiresInSeconds: number; resendAfterSeconds: number }>("/auth/send-otp", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  verifyOtp: (body: {
+    email: string;
+    role: "customer" | "partner";
+    purpose: "registration" | "forgot_password";
+    otp: string;
+  }) =>
+    api<{ verified: boolean; verificationToken: string; message: string }>("/auth/verify-otp", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
   requestPasswordReset: (body: { identifier: string }) =>
     api<{ message: string }>("/auth/forgot-password", { method: "POST", body: JSON.stringify(body) }),
-  resetPassword: (body: {
-    identifier: string;
-    newPassword: string;
-    otp?: string;
-    currentPassword?: string;
-  }) => api<{ message: string }>("/auth/reset-password", { method: "POST", body: JSON.stringify(body) }),
+  resetPassword: (
+    body:
+      | {
+          email: string;
+          role: "customer" | "partner";
+          newPassword: string;
+          verificationToken?: string;
+        }
+      | {
+          identifier: string;
+          newPassword: string;
+          otp?: string;
+          currentPassword?: string;
+        }
+  ) => api<{ message: string }>("/auth/reset-password", { method: "POST", body: JSON.stringify(body) }),
   logout: async () => {
     try {
       await api("/auth/logout", { method: "POST" });
@@ -419,7 +451,13 @@ export const marketplaceApi = {
   me: (options?: RequestOptions) => api<User>("/auth/me", { signal: options?.signal }),
   updateProfile: (body: { name: string; mobile?: string }) =>
     api<User>("/auth/me", { method: "PATCH", body: JSON.stringify(body) }),
-  register: (body: { name: string; email: string; mobile: string; password: string }) => api<User>("/auth/register", { method: "POST", body: JSON.stringify(body) }),
+  register: (body: {
+    name: string;
+    email: string;
+    mobile: string;
+    password: string;
+    verificationToken?: string;
+  }) => api<User>("/auth/register", { method: "POST", body: JSON.stringify(body) }),
   submitSellerEnquiry: (body: SellerEnquiryInput) => api<SellerEnquiry>("/seller-enquiries", { method: "POST", body: JSON.stringify(body) }),
   adminSellerEnquiries: (options?: RequestOptions) => api<SellerEnquiry[]>("/admin/seller-enquiries", { signal: options?.signal }),
   adminSellerEnquiry: (id: string, options?: RequestOptions) => api<SellerEnquiry>(`/admin/seller-enquiries/${encodeURIComponent(id)}`, { signal: options?.signal }),
@@ -574,7 +612,13 @@ export const marketplaceApi = {
       { signal: options?.signal }
     );
   },
-  sellerRegStep1: (body: { contactPerson: string; mobile: string; email: string }) =>
+  sellerRegStep1: (body: {
+    contactPerson: string;
+    mobile: string;
+    email: string;
+    password?: string;
+    verificationToken?: string;
+  }) =>
     api<SellerRegistrationResult>("/seller-registration/step1", { method: "POST", body: JSON.stringify(body) }),
   sellerRegStep2: (body: Record<string, unknown>) =>
     api<SellerRegistrationResult>("/seller-registration/step2", { method: "POST", body: JSON.stringify(body) }),

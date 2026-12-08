@@ -7,6 +7,7 @@ import { prisma } from "../../config/prisma.js";
 import { optionalAuth, signOnboardingToken, verifyOnboardingToken } from "../../middleware/auth.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
 import { AdminNotificationType } from "@prisma/client";
+import { assertVerifiedEmailOtp, normalizeOtpEmail } from "../auth/otp.service.js";
 
 export const sellerRegistrationRouter = Router();
 
@@ -63,7 +64,7 @@ async function compressImage(base64: string): Promise<Buffer> {
 sellerRegistrationRouter.post("/step1", optionalAuth, async (req, res, next) => {
   try {
     const input = sellerRegStep1Schema.parse(req.body);
-    const normalizedEmail = input.email.trim().toLowerCase();
+    const normalizedEmail = normalizeOtpEmail(input.email);
 
     // Check if mobile or email is already registered
     const existingUser = await prisma.user.findUnique({ where: { mobile: input.mobile } });
@@ -96,17 +97,28 @@ sellerRegistrationRouter.post("/step1", optionalAuth, async (req, res, next) => 
       }
     }
 
+    // New partner registration requires verified Email OTP and a user-chosen password
+    let passwordHash: string | undefined;
+    if (!existingUser) {
+      if (!input.password || input.password.length < 8) {
+        throw new HttpError(400, "PASSWORD_REQUIRED", "Password must be at least 8 characters.");
+      }
+      await assertVerifiedEmailOtp({
+        email: normalizedEmail,
+        role: "partner",
+        purpose: "registration",
+        verificationToken: input.verificationToken
+      });
+      passwordHash = await bcrypt.hash(input.password, 12);
+    }
+
     // Generate unique seller ID
     let sellerId = generateSellerId();
     while (await prisma.sellerProfile.findUnique({ where: { sellerId } })) {
       sellerId = generateSellerId();
     }
 
-    // Generate password for the seller
-    const tempPassword = generatePassword();
-    const passwordHash = await bcrypt.hash(tempPassword, 12);
-
-    // Create user + seller profile in a transaction
+    // Create user + seller profile in a transaction and consume the used OTP
     const result = await prisma.$transaction(async (tx) => {
       let user = existingUser;
 
@@ -116,7 +128,7 @@ sellerRegistrationRouter.post("/step1", optionalAuth, async (req, res, next) => 
             name: input.contactPerson,
             email: normalizedEmail,
             mobile: input.mobile,
-            passwordHash,
+            passwordHash: passwordHash!,
             roles: ["SELLER"]
           }
         });
@@ -140,6 +152,12 @@ sellerRegistrationRouter.post("/step1", optionalAuth, async (req, res, next) => 
         }
       });
 
+      if (!existingUser) {
+        await tx.emailOtp.deleteMany({
+          where: { email: normalizedEmail, role: "partner", purpose: "registration" }
+        });
+      }
+
       return { userId: user.id, sellerId: profile.sellerId, email: user.email };
     });
 
@@ -150,7 +168,6 @@ sellerRegistrationRouter.post("/step1", optionalAuth, async (req, res, next) => 
       registrationToken,
       sellerId: result.sellerId,
       email: result.email,
-      tempPassword: existingUser ? undefined : tempPassword,
       registrationStep: 1,
       message: "Contact information saved. Please continue to business details."
     });
