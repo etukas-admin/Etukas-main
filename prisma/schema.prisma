@@ -546,3 +546,19 @@ model AuditLog {
 
   @@index([actorId, action])
 }
+
+model EmailOtp {
+  id         String   @id @default(cuid())
+  email      String   @db.VarChar(180)
+  role       String   @db.VarChar(20)
+  purpose    String   @db.VarChar(30)
+  otpHash    String   @map("otp_hash") @db.VarChar(128)
+  expiresAt  DateTime @map("expires_at")
+  isVerified Boolean  @default(false) @map("is_verified")
+  attempts   Int      @default(0)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([email, role, purpose])
+  @@index([expiresAt])
+  @@map("email_otps")
+}

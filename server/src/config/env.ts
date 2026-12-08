@@ -36,7 +36,13 @@ const envSchema = z.object({
   COOKIE_DOMAIN: z.string().optional(),
   COOKIE_SECURE: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default("lax"),
-  PAYMENT_PROVIDER: z.enum(["mock", "razorpay"]).default("mock")
+  PAYMENT_PROVIDER: z.enum(["mock", "razorpay"]).default("mock"),
+  BREVO_SMTP_HOST: z.string().trim().default("smtp-relay.brevo.com"),
+  BREVO_SMTP_PORT: z.coerce.number().int().positive().default(587),
+  BREVO_SMTP_USER: z.string().trim().optional().default(""),
+  BREVO_SMTP_KEY: z.string().trim().optional().default(""),
+  SENDER_EMAIL: z.string().trim().email().default("noreply@etukas.com"),
+  SENDER_NAME: z.string().trim().default("Etukas")
 });
 
 const parsed = envSchema.safeParse(process.env);

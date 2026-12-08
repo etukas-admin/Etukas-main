@@ -2,14 +2,35 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { Router } from "express";
 import jwt from "jsonwebtoken";
-import { forgotPasswordSchema, loginSchema, registerSchema, resetPasswordSchema } from "@etukas/shared";
+import {
+  forgotPasswordSchema,
+  loginSchema,
+  registerSchema,
+  resetPasswordSchema,
+  sendOtpSchema,
+  verifyOtpSchema,
+  type OtpRole
+} from "@etukas/shared";
 import { Role } from "@prisma/client";
 import { env } from "../../config/env.js";
 import { prisma } from "../../config/prisma.js";
 import { requireAuth, signAccessToken, signRefreshToken } from "../../middleware/auth.js";
 import { clearAuthCookies, cookieOptions, issueCsrf, loginLimiter } from "../../middleware/security.js";
+import { emailService } from "../../services/email.service.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
 import { cleanPhone, loadTechnicians, saveTechnicians } from "../technicians/technicians.routes.js";
+import {
+  OTP_MAX_ATTEMPTS,
+  OTP_RESEND_COOLDOWN_MS,
+  OTP_TTL_MS,
+  assertVerifiedEmailOtp,
+  consumeEmailOtp,
+  generateNumericOtp,
+  hashEmailOtp,
+  normalizeOtpEmail,
+  signOtpVerificationToken,
+  verifyHashedOtp
+} from "./otp.service.js";
 
 export const authRouter = Router();
 
@@ -140,21 +161,280 @@ authRouter.get("/csrf", (_req, res) => {
   return sendOk(res, { csrfToken: issueCsrf(res) });
 });
 
+async function findAccountForOtp(email: string, role: OtpRole) {
+  const normalizedEmail = normalizeOtpEmail(email);
+  const user = await prisma.user.findFirst({
+    where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+    include: {
+      customerProfile: { select: { id: true } },
+      sellerProfile: { select: { id: true, sellerId: true } }
+    }
+  });
+
+  const technicians = role === "partner" ? loadTechnicians() : [];
+  const techIndex =
+    role === "partner"
+      ? technicians.findIndex((t) => t.email?.toLowerCase() === normalizedEmail)
+      : -1;
+  const tech = techIndex >= 0 ? technicians[techIndex] : null;
+
+  const isCustomerAccount = Boolean(
+    user && (user.roles.includes(Role.CUSTOMER) || user.customerProfile)
+  );
+  const isPartnerAccount = Boolean(
+    (user &&
+      (user.roles.includes(Role.SELLER) ||
+        user.roles.includes(Role.MANUFACTURER) ||
+        user.sellerProfile)) ||
+      tech
+  );
+  const isAdminAccount = Boolean(user?.roles.includes(Role.ADMIN));
+
+  return {
+    user,
+    tech,
+    techIndex,
+    technicians,
+    isCustomerAccount,
+    isPartnerAccount,
+    isAdminAccount
+  };
+}
+
+authRouter.post("/send-otp", async (req, res, next) => {
+  try {
+    const input = sendOtpSchema.parse(req.body);
+    const email = normalizeOtpEmail(input.email);
+    const { role, purpose } = input;
+
+    const { user, tech, isCustomerAccount, isPartnerAccount, isAdminAccount } =
+      await findAccountForOtp(email, role);
+
+    if (purpose === "registration") {
+      if (user || (role === "partner" && tech)) {
+        throw new HttpError(
+          400,
+          "EMAIL_ALREADY_REGISTERED",
+          "Email is already registered. Please log in."
+        );
+      }
+    } else {
+      if (isAdminAccount) {
+        throw new HttpError(
+          403,
+          "ADMIN_PASSWORD_RESET_DISABLED",
+          "Administrator passwords must be reset by an authorized operator."
+        );
+      }
+      if ((role === "customer" && !isCustomerAccount) || (role === "partner" && !isPartnerAccount)) {
+        throw new HttpError(404, "ACCOUNT_NOT_FOUND", "No account found with this email.");
+      }
+    }
+
+    const existing = await prisma.emailOtp.findUnique({
+      where: {
+        email_role_purpose: { email, role, purpose }
+      }
+    });
+
+    if (existing) {
+      const elapsedMs = Date.now() - existing.createdAt.getTime();
+      if (elapsedMs < OTP_RESEND_COOLDOWN_MS) {
+        const retryAfterSeconds = Math.max(
+          1,
+          Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000)
+        );
+        res.setHeader("Retry-After", String(retryAfterSeconds));
+        throw new HttpError(
+          429,
+          "OTP_RATE_LIMITED",
+          `Please wait ${retryAfterSeconds} seconds before requesting a new OTP.`,
+          { retryAfterSeconds }
+        );
+      }
+    }
+
+    const otp = generateNumericOtp();
+    const otpHash = hashEmailOtp(email, role, purpose, otp);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + OTP_TTL_MS);
+
+    await prisma.emailOtp.upsert({
+      where: {
+        email_role_purpose: { email, role, purpose }
+      },
+      create: {
+        email,
+        role,
+        purpose,
+        otpHash,
+        expiresAt,
+        isVerified: false,
+        attempts: 0,
+        createdAt: now
+      },
+      update: {
+        otpHash,
+        expiresAt,
+        isVerified: false,
+        attempts: 0,
+        createdAt: now
+      }
+    });
+
+    try {
+      await emailService.sendOtpEmail({ to: email, otp, role, purpose });
+    } catch (mailErr) {
+      await prisma.emailOtp
+        .deleteMany({ where: { email, role, purpose } })
+        .catch(() => {});
+      console.error("[EmailOTP] Failed to send OTP email:", mailErr);
+      if (mailErr instanceof HttpError) throw mailErr;
+      throw new HttpError(
+        502,
+        "EMAIL_DELIVERY_FAILED",
+        "Unable to send verification email. Please verify your email address and try again."
+      );
+    }
+
+    return sendOk(res, {
+      message: "A 6-digit verification code has been sent to your email.",
+      expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+      resendAfterSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000)
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+authRouter.post("/verify-otp", async (req, res, next) => {
+  try {
+    const input = verifyOtpSchema.parse(req.body);
+    const email = normalizeOtpEmail(input.email);
+    const { role, purpose, otp } = input;
+
+    const record = await prisma.emailOtp.findUnique({
+      where: {
+        email_role_purpose: { email, role, purpose }
+      }
+    });
+
+    if (!record) {
+      throw new HttpError(
+        400,
+        "OTP_NOT_FOUND",
+        "No active verification code found. Please request a new OTP."
+      );
+    }
+
+    if (record.expiresAt <= new Date()) {
+      await prisma.emailOtp.deleteMany({ where: { id: record.id } }).catch(() => {});
+      throw new HttpError(
+        400,
+        "OTP_EXPIRED",
+        "Verification code has expired. Please request a new OTP."
+      );
+    }
+
+    if (record.attempts >= OTP_MAX_ATTEMPTS) {
+      throw new HttpError(
+        429,
+        "OTP_MAX_ATTEMPTS",
+        "Maximum verification attempts exceeded. Please request a new OTP."
+      );
+    }
+
+    const candidateHash = hashEmailOtp(email, role, purpose, otp);
+    if (!verifyHashedOtp(record.otpHash, candidateHash)) {
+      const updated = await prisma.emailOtp.update({
+        where: { id: record.id },
+        data: { attempts: { increment: 1 } }
+      });
+      const remainingAttempts = Math.max(0, OTP_MAX_ATTEMPTS - updated.attempts);
+      throw new HttpError(
+        400,
+        "INVALID_OTP",
+        remainingAttempts > 0
+          ? `Invalid OTP. ${remainingAttempts} attempt(s) remaining.`
+          : "Maximum verification attempts exceeded. Please request a new OTP.",
+        { remainingAttempts }
+      );
+    }
+
+    const extendedExpiry = new Date(Math.max(record.expiresAt.getTime(), Date.now() + OTP_TTL_MS));
+    await prisma.emailOtp.update({
+      where: { id: record.id },
+      data: { isVerified: true, expiresAt: extendedExpiry }
+    });
+
+    const verificationToken = signOtpVerificationToken({ email, role, purpose });
+    return sendOk(res, {
+      verified: true,
+      verificationToken,
+      message: "Email verified successfully."
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 authRouter.post("/register", async (req, res, next) => {
   try {
     const input = registerSchema.parse(req.body);
-    const passwordHash = await bcrypt.hash(input.password, 12);
-    const user = await prisma.user.create({
-      data: {
-        name: input.name,
-        email: input.email.toLowerCase(),
-        mobile: input.mobile,
-        passwordHash,
-        roles: [Role.CUSTOMER],
-        customerProfile: { create: {} }
-      },
-      select: { id: true, name: true, email: true, mobile: true, roles: true }
+    if (input.role === Role.ADMIN) {
+      throw new HttpError(403, "FORBIDDEN", "Administrator accounts cannot be self-registered.");
+    }
+
+    const email = normalizeOtpEmail(input.email);
+    const otpRole: OtpRole =
+      input.role === Role.SELLER || input.role === Role.MANUFACTURER ? "partner" : "customer";
+
+    await assertVerifiedEmailOtp({
+      email,
+      role: otpRole,
+      purpose: "registration",
+      verificationToken: input.verificationToken
     });
+
+    const existingEmailUser = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
+      select: { id: true }
+    });
+    if (existingEmailUser) {
+      throw new HttpError(400, "EMAIL_ALREADY_REGISTERED", "Email is already registered. Please log in.");
+    }
+
+    const existingMobileUser = await prisma.user.findUnique({
+      where: { mobile: input.mobile },
+      select: { id: true }
+    });
+    if (existingMobileUser) {
+      throw new HttpError(409, "MOBILE_ALREADY_REGISTERED", "Mobile number is already registered.");
+    }
+
+    const passwordHash = await bcrypt.hash(input.password, 12);
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          name: input.name,
+          email,
+          mobile: input.mobile,
+          passwordHash,
+          roles: [otpRole === "partner" ? input.role : Role.CUSTOMER],
+          ...(otpRole === "partner"
+            ? { sellerProfile: { create: { contactPerson: input.name } } }
+            : { customerProfile: { create: {} } })
+        },
+        select: { id: true, name: true, email: true, mobile: true, roles: true }
+      });
+
+      await tx.emailOtp.deleteMany({
+        where: { email, role: otpRole, purpose: "registration" }
+      });
+
+      return created;
+    });
+
     const csrfToken = issueCsrf(res);
     return sendCreated(res, { ...user, csrfToken });
   } catch (error) {
@@ -283,7 +563,69 @@ authRouter.post("/forgot-password", loginLimiter, async (req, res, next) => {
 authRouter.post("/reset-password", loginLimiter, async (req, res, next) => {
   try {
     const input = resetPasswordSchema.parse(req.body);
-    const { user, tech, techIndex, technicians } = await lookupAccountByIdentifier(input.identifier);
+
+    // Primary Email OTP verified flow ({ email, role, newPassword, verificationToken? })
+    if (input.email && input.role) {
+      const email = normalizeOtpEmail(input.email);
+      await assertVerifiedEmailOtp({
+        email,
+        role: input.role,
+        purpose: "forgot_password",
+        verificationToken: input.verificationToken
+      });
+
+      const {
+        user,
+        tech,
+        techIndex,
+        technicians,
+        isCustomerAccount,
+        isPartnerAccount,
+        isAdminAccount
+      } = await findAccountForOtp(email, input.role);
+
+      if (isAdminAccount) {
+        throw new HttpError(
+          403,
+          "ADMIN_PASSWORD_RESET_DISABLED",
+          "Administrator passwords must be reset by an authorized operator."
+        );
+      }
+
+      if (
+        (input.role === "customer" && !isCustomerAccount) ||
+        (input.role === "partner" && !isPartnerAccount)
+      ) {
+        throw new HttpError(404, "ACCOUNT_NOT_FOUND", "No account found with this email.");
+      }
+
+      const newHash = await bcrypt.hash(input.newPassword, 12);
+
+      if (user) {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { passwordHash: newHash, refreshTokenHash: null }
+        });
+      }
+
+      if (input.role === "partner" && tech) {
+        const updatedTech = { ...tech, passwordHash: newHash };
+        delete updatedTech.tempPassword;
+        delete updatedTech.refreshTokenHash;
+        technicians[techIndex] = updatedTech;
+        saveTechnicians(technicians);
+      }
+
+      await consumeEmailOtp(email, input.role, "forgot_password");
+
+      return sendOk(res, {
+        message: "Password reset successful! You can now log in with your new password."
+      });
+    }
+
+    // Legacy identifier-based reset flow (preserved for backward compatibility)
+    const identifier = input.identifier!.trim();
+    const { user, tech, techIndex, technicians } = await lookupAccountByIdentifier(identifier);
 
     if (user?.roles.includes(Role.ADMIN)) {
       throw new HttpError(

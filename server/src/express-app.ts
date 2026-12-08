@@ -170,6 +170,7 @@ export function createApp() {
   app.get("/api/v1/health/db", dbHealthHandler);
   app.use("/api/v1", apiLimiter);
   app.use("/api/v1/auth", authRouter);
+  app.use("/api/auth", apiLimiter, authRouter);
   app.use("/api/v1/categories", categoriesRouter);
   app.use("/api/v1/tmt", tmtRouter);
   app.use("/api/v1/bricks", bricksRouter);

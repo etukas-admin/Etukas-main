@@ -57,6 +57,8 @@ export function clearAuthCookies(res: Response) {
 const CSRF_EXEMPT_EXACT_PATHS = new Set([
   "/auth/login",
   "/auth/register",
+  "/auth/send-otp",
+  "/auth/verify-otp",
   "/auth/forgot-password",
   "/auth/reset-password",
   "/auth/csrf",

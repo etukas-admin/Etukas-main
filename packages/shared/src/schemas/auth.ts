@@ -2,12 +2,34 @@ import { z } from "zod";
 
 export const roleSchema = z.enum(["CUSTOMER", "SELLER", "MANUFACTURER", "ADMIN"]);
 
+export const otpRoleSchema = z.enum(["customer", "partner"]);
+export type OtpRole = z.infer<typeof otpRoleSchema>;
+
+export const otpPurposeSchema = z.enum(["registration", "forgot_password"]);
+export type OtpPurpose = z.infer<typeof otpPurposeSchema>;
+
+export const sendOtpSchema = z.object({
+  email: z.string().trim().email("Enter a valid email address").max(180),
+  role: otpRoleSchema,
+  purpose: otpPurposeSchema
+});
+export type SendOtpInput = z.infer<typeof sendOtpSchema>;
+
+export const verifyOtpSchema = z.object({
+  email: z.string().trim().email("Enter a valid email address").max(180),
+  role: otpRoleSchema,
+  purpose: otpPurposeSchema,
+  otp: z.string().trim().regex(/^\d{6}$/, "Enter a valid 6-digit OTP")
+});
+export type VerifyOtpInput = z.infer<typeof verifyOtpSchema>;
+
 export const registerSchema = z.object({
   name: z.string().min(2).max(120),
   email: z.string().email().max(180),
   mobile: z.string().min(8).max(20),
   password: z.string().min(8).max(128),
   role: roleSchema.default("CUSTOMER"),
+  verificationToken: z.string().trim().min(1).optional(),
   deliveryLocation: z
     .object({
       label: z.string().min(2).max(160),
@@ -32,7 +54,10 @@ export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 
 export const resetPasswordSchema = z
   .object({
-    identifier: z.string().trim().min(2, "Enter your registered email or mobile number"),
+    email: z.string().trim().email("Enter a valid email address").max(180).optional(),
+    role: otpRoleSchema.optional(),
+    verificationToken: z.string().trim().min(1).optional(),
+    identifier: z.string().trim().min(2, "Enter your registered email or mobile number").optional(),
     newPassword: z.string().min(8, "Password must be at least 8 characters").max(128),
     otp: z
       .string()
@@ -41,9 +66,32 @@ export const resetPasswordSchema = z
       .optional(),
     currentPassword: z.string().min(1).optional()
   })
-  .refine((data) => Boolean(data.otp || data.currentPassword), {
-    message: "Verification code (OTP) or current password is required",
-    path: ["otp"]
+  .superRefine((data, ctx) => {
+    if (data.email && data.role) {
+      return;
+    }
+    if (data.email && !data.role) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["role"],
+        message: "Account role is required for email password reset"
+      });
+      return;
+    }
+    if (!data.identifier) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["identifier"],
+        message: "Enter your registered email or mobile number"
+      });
+    }
+    if (!data.otp && !data.currentPassword) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["otp"],
+        message: "Verification code (OTP) or current password is required"
+      });
+    }
   });
 
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
@@ -104,7 +152,9 @@ export type SellerEnquiryInput = z.infer<typeof sellerEnquirySchema>;
 export const sellerRegStep1Schema = z.object({
   contactPerson: z.string().trim().min(2, "Name is required").max(120),
   mobile: z.string().trim().min(10, "Enter a valid 10-digit mobile number").max(15),
-  email: z.string().trim().email("Enter a valid email").max(180)
+  email: z.string().trim().email("Enter a valid email").max(180),
+  password: z.string().min(8, "Password must be at least 8 characters").max(128).optional(),
+  verificationToken: z.string().trim().min(1).optional()
 });
 
 export const sellerRegStep2Schema = z
