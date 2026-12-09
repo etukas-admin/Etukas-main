@@ -9,6 +9,7 @@ export type BricksSubCategory =
   | "red-clay-bricks"
   | "fly-ash-bricks"
   | "aac-blocks"
+  | "cement-bricks"
   | "concrete-blocks";
 
 export type BricksPricingUnit = "piece" | "cbm";
@@ -26,7 +27,6 @@ export interface BricksSubCategoryInfo {
   slug: BricksSubCategory;
   name: string;
   shortName: string;
-  teluguTitle: string;
   isCode: string;
   description: string;
   showBreakageNote: boolean;
@@ -39,12 +39,11 @@ export interface BricksSubCategoryInfo {
 export const BRICKS_SUBCATEGORIES: readonly BricksSubCategoryInfo[] = [
   {
     slug: "red-clay-bricks",
-    name: "Red Clay Bricks",
-    shortName: "Red Clay Bricks",
-    teluguTitle: "ఎర్ర ఇటుకలు",
+    name: "Clay Bricks",
+    shortName: "Clay Bricks",
     isCode: "IS 1077",
     description:
-      "Telangana & AP regional kiln-fired clay bricks — Karimnagar, Krishna Belt, Kadiyam–Tuni & local country kilns.",
+      "Kiln-fired red clay bricks — chamber, wire-cut, and table-moulded bricks from verified partner kilns.",
     showBreakageNote: true,
     supportsCbmToggle: false,
     defaultPricingUnit: "piece",
@@ -53,12 +52,11 @@ export const BRICKS_SUBCATEGORIES: readonly BricksSubCategoryInfo[] = [
   },
   {
     slug: "fly-ash-bricks",
-    name: "Fly Ash / Cement Bricks",
+    name: "Fly Ash Bricks",
     shortName: "Fly Ash Bricks",
-    teluguTitle: "ఫ్లై యాష్ ఇటుకలు",
     isCode: "IS 12894",
     description:
-      "Hydraulic pressed high-strength grey bricks (9\" × 4\" × 3\" and BIS modular) with uniform edges & low mortar waste.",
+      "Hydraulic pressed high-strength fly ash bricks with uniform edges and low mortar waste.",
     showBreakageNote: true,
     supportsCbmToggle: false,
     defaultPricingUnit: "piece",
@@ -69,10 +67,9 @@ export const BRICKS_SUBCATEGORIES: readonly BricksSubCategoryInfo[] = [
     slug: "aac-blocks",
     name: "AAC Blocks",
     shortName: "AAC Blocks",
-    teluguTitle: "ఏఏసీ బ్లాక్స్",
     isCode: "IS 2185 (Part 3)",
     description:
-      "Autoclaved Aerated Concrete lightweight, thermal-insulated blocks (600 × 200 mm) from top TS & AP brands.",
+      "Autoclaved Aerated Concrete lightweight, thermal-insulated blocks (600 × 200 mm) for fast masonry.",
     showBreakageNote: false,
     supportsCbmToggle: true,
     defaultPricingUnit: "cbm",
@@ -80,13 +77,25 @@ export const BRICKS_SUBCATEGORIES: readonly BricksSubCategoryInfo[] = [
     defaultMoqUnit: "CBM"
   },
   {
+    slug: "cement-bricks",
+    name: "Cement Bricks",
+    shortName: "Cement Bricks",
+    isCode: "IS 2185",
+    description:
+      "High-density vibro-pressed solid cement bricks for plinth walls, structural masonry, and damp-prone areas.",
+    showBreakageNote: true,
+    supportsCbmToggle: false,
+    defaultPricingUnit: "piece",
+    defaultMoq: 500,
+    defaultMoqUnit: "Bricks"
+  },
+  {
     slug: "concrete-blocks",
-    name: "Solid & Hollow Concrete Blocks",
+    name: "Concrete Blocks",
     shortName: "Concrete Blocks",
-    teluguTitle: "కాంక్రీట్ బ్లాక్స్",
     isCode: "IS 2185 (Part 1)",
     description:
-      "Standard load-bearing & compound wall concrete blocks (16\" × 8\" × 4\"/6\"/8\") for fast structural masonry.",
+      "Standard solid & hollow concrete blocks (16\" × 8\" × 4\"/6\"/8\") for load-bearing and compound walls.",
     showBreakageNote: false,
     supportsCbmToggle: true,
     defaultPricingUnit: "piece",
@@ -134,10 +143,16 @@ export interface BricksVariant {
   is_active?: boolean;
 }
 
+export const BRICKS_DYNAMIC_RADIUS_TIERS_KM = [
+  25, 40, 60, 100, 250, 500, 1000, 5000
+] as const;
+export const LONG_RANGE_MANUFACTURER_MIN_RADIUS_KM = 500;
+
 export interface BricksMetadata {
   sub_category: BricksSubCategory;
   item_slug: string;
   origin_or_brand: string;
+  area_name?: string;
   kiln_mark?: string;
   is_code: string;
   compressive_strength_mpa: string;
@@ -147,6 +162,7 @@ export interface BricksMetadata {
   moq: number;
   moq_unit: "Bricks" | "CBM" | "Blocks";
   unloading: BricksUnloadingConfig;
+  delivery_charge_per_brick_per_km_inr?: number;
   bulk_slabs: BricksBulkSlab[];
   breakage_allowance_note?: string;
   variants: BricksVariant[];
@@ -158,10 +174,11 @@ export interface BricksCatalogItem {
   sub_category: BricksSubCategory;
   category_slug: BricksSubCategory;
   slug: string;
+  product_slug?: string;
   name: string;
-  telugu_subtitle: string;
   origin_or_brand: string;
   origin_region: string;
+  area_name?: string;
   tagline: string;
   is_code: string;
   compressive_strength_mpa: string;
@@ -181,6 +198,8 @@ export interface BricksCatalogItem {
   show_breakage_note: boolean;
   supports_cbm_toggle: boolean;
   unloading: BricksUnloadingConfig;
+  delivery_charge_per_brick_per_km_inr?: number;
+  delivery_radius_km?: number;
   bulk_slabs: BricksBulkSlab[];
   variants: BricksVariant[];
   image_url?: string;
@@ -452,546 +471,14 @@ export function defaultBulkSlabsForSubCategory(
   ];
 }
 
-// ─── Master Catalog (Telangana & Andhra Pradesh Bricks & Blocks) ──────────────
-
-interface MasterBricksSeed {
-  id: string;
-  sub_category: BricksSubCategory;
-  slug: string;
-  name: string;
-  telugu_subtitle: string;
-  origin_or_brand: string;
-  origin_region: string;
-  tagline: string;
-  is_code: string;
-  compressive_strength_mpa: string;
-  water_absorption: string;
-  dry_density_kg_m3: string;
-  quick_spec_pill: string;
-  badge_text: string;
-  monogram: string;
-  accent_from: string;
-  accent_to: string;
-  base_piece_price_inr?: number;
-  base_cbm_price_inr?: number;
-  moq: number;
-  moq_unit: "Bricks" | "CBM" | "Blocks";
-  is_hollow_concrete?: boolean;
-  unloading_mode: UnloadingChargeMode;
-  unloading_per_1000_inr: number;
-}
-
-const MASTER_BRICKS_SEEDS: readonly MasterBricksSeed[] = [
-  // 1. Red Clay Bricks (4 Telangana & AP regional origins)
-  {
-    id: "brick-karimnagar-red",
-    sub_category: "red-clay-bricks",
-    slug: "karimnagar-red-bricks",
-    name: "Karimnagar Red Bricks",
-    telugu_subtitle: "కరీంనగర్ ఎర్ర ఇటుకలు (1st Class Chamber / Wire-Cut)",
-    origin_or_brand: "Karimnagar Kiln Belt",
-    origin_region: "Karimnagar & Peddapalli, Telangana",
-    tagline:
-      "Dense 1st Class chamber & wire-cut red clay bricks with sharp arrises, metallic ring, and low efflorescence.",
-    is_code: "IS 1077",
-    compressive_strength_mpa: "7.5 – 10.0 MPa",
-    water_absorption: "< 15%",
-    dry_density_kg_m3: "1,850 kg/m³",
-    quick_spec_pill: '9" × 4" × 3" | 1st Class Chamber',
-    badge_text: "Wire-Cut / Chamber",
-    monogram: "KR",
-    accent_from: "#b91c1c",
-    accent_to: "#7f1d1d",
-    base_piece_price_inr: 10,
-    moq: 500,
-    moq_unit: "Bricks",
-    unloading_mode: "extra",
-    unloading_per_1000_inr: 500
-  },
-  {
-    id: "brick-vijayawada-krishna",
-    sub_category: "red-clay-bricks",
-    slug: "vijayawada-krishna-bricks",
-    name: "Vijayawada / Krishna Belt Bricks",
-    telugu_subtitle: "విజయవాడ / కృష్ణా బెల్ట్ ఎర్ర ఇటుకలు (Alluvial Clay)",
-    origin_or_brand: "Krishna River Alluvial Belt",
-    origin_region: "Vijayawada, Ibrahimpatnam & Guntur, AP",
-    tagline:
-      "Rich alluvial river-clay kiln bricks prized across Coastal AP for smooth plaster bond and uniform deep terracotta burn.",
-    is_code: "IS 1077",
-    compressive_strength_mpa: "7.0 – 9.0 MPa",
-    water_absorption: "< 16%",
-    dry_density_kg_m3: "1,800 kg/m³",
-    quick_spec_pill: '9" × 4" × 3" | Alluvial Clay',
-    badge_text: "Krishna Belt",
-    monogram: "VK",
-    accent_from: "#c2410c",
-    accent_to: "#7c2d12",
-    base_piece_price_inr: 9.5,
-    moq: 500,
-    moq_unit: "Bricks",
-    unloading_mode: "extra",
-    unloading_per_1000_inr: 450
-  },
-  {
-    id: "brick-rajahmundry-kadiyam",
-    sub_category: "red-clay-bricks",
-    slug: "rajahmundry-kadiyam-bricks",
-    name: "Rajahmundry / East Godavari (Kadiyam–Tuni Belt) Bricks",
-    telugu_subtitle: "రాజమండ్రి / తూర్పు గోదావరి (కడియం–తుని) ఇటుకలు",
-    origin_or_brand: "Kadiyam–Tuni Kiln Cluster",
-    origin_region: "Rajahmundry, Kadiyam & Tuni, AP",
-    tagline:
-      "Godavari delta clay bricks fired in continuous bull-trench kilns for consistent size and coastal weather durability.",
-    is_code: "IS 1077",
-    compressive_strength_mpa: "7.0 – 8.5 MPa",
-    water_absorption: "< 16%",
-    dry_density_kg_m3: "1,780 kg/m³",
-    quick_spec_pill: '9" × 4" × 3" | Godavari Delta',
-    badge_text: "Kadiyam–Tuni",
-    monogram: "KT",
-    accent_from: "#dc2626",
-    accent_to: "#9a3412",
-    base_piece_price_inr: 9,
-    moq: 500,
-    moq_unit: "Bricks",
-    unloading_mode: "extra",
-    unloading_per_1000_inr: 450
-  },
-  {
-    id: "brick-local-country",
-    sub_category: "red-clay-bricks",
-    slug: "local-country-bricks",
-    name: "Local Table-Moulded Country Bricks",
-    telugu_subtitle: "లోకల్ టేబుల్-మోల్డెడ్ దేశీ ఇటుకలు (1st & 2nd Class)",
-    origin_or_brand: "Local Country Kilns",
-    origin_region: "Rangareddy, Nalgonda, Warangal & Kurnool",
-    tagline:
-      "Economical 1st & 2nd Class table-moulded country bricks ideal for compound walls, partition infill, and budget masonry.",
-    is_code: "IS 1077",
-    compressive_strength_mpa: "4.5 – 6.0 MPa",
-    water_absorption: "< 19%",
-    dry_density_kg_m3: "1,680 kg/m³",
-    quick_spec_pill: '9" × 4" × 3" | 1st & 2nd Class',
-    badge_text: "Economy Country",
-    monogram: "LC",
-    accent_from: "#d97706",
-    accent_to: "#92400e",
-    base_piece_price_inr: 7.5,
-    moq: 500,
-    moq_unit: "Bricks",
-    unloading_mode: "included",
-    unloading_per_1000_inr: 0
-  },
-
-  // 2. Fly Ash / Cement Bricks
-  {
-    id: "brick-hyd-fly-ash",
-    sub_category: "fly-ash-bricks",
-    slug: "hyderabad-hydraulic-fly-ash",
-    name: "Hydraulic Pressed Fly Ash Bricks",
-    telugu_subtitle: "హైడ్రాలిక్ ఫ్లై యాష్ ఇటుకలు",
-    origin_or_brand: "TS/AP Hydraulic Plants",
-    origin_region: "Patancheru, Shamshabad & Vijayawada",
-    tagline:
-      "High-pressure hydraulic pressed grey fly ash bricks with razor-sharp corners that save up to 25% cement plaster.",
-    is_code: "IS 12894",
-    compressive_strength_mpa: "7.5 – 10.0 MPa",
-    water_absorption: "< 12%",
-    dry_density_kg_m3: "1,850 kg/m³",
-    quick_spec_pill: '9" × 4" × 3" | High Strength',
-    badge_text: "Hydraulic Pressed",
-    monogram: "FA",
-    accent_from: "#475569",
-    accent_to: "#1e293b",
-    base_piece_price_inr: 8,
-    moq: 500,
-    moq_unit: "Bricks",
-    unloading_mode: "extra",
-    unloading_per_1000_inr: 400
-  },
-  {
-    id: "brick-thermal-fly-ash",
-    sub_category: "fly-ash-bricks",
-    slug: "thermal-fly-ash-bricks",
-    name: "Thermal Grade Fly Ash Bricks (NTPC / VTPS)",
-    telugu_subtitle: "థర్మల్ పవర్ గ్రేడ్ ఫ్లై యాష్ ఇటుకలు",
-    origin_or_brand: "Ramagundam & VTPS Ash Belt",
-    origin_region: "Ramagundam, Kothagudem & Ibrahimpatnam",
-    tagline:
-      "Low-efflorescence high-pozzolanic fly ash bricks cured in steam/mist chambers for multi-storey residential frames.",
-    is_code: "IS 12894",
-    compressive_strength_mpa: "8.5 – 10.5 MPa",
-    water_absorption: "< 10%",
-    dry_density_kg_m3: "1,900 kg/m³",
-    quick_spec_pill: '9" × 4" × 3" | Zero Efflorescence',
-    badge_text: "Thermal Ash Grade",
-    monogram: "TA",
-    accent_from: "#334155",
-    accent_to: "#0f172a",
-    base_piece_price_inr: 8.5,
-    moq: 500,
-    moq_unit: "Bricks",
-    unloading_mode: "extra",
-    unloading_per_1000_inr: 400
-  },
-  {
-    id: "brick-vibro-cement",
-    sub_category: "fly-ash-bricks",
-    slug: "vibro-cement-bricks",
-    name: "Vibro-Pressed Solid Cement Bricks",
-    telugu_subtitle: "వైబ్రో-ప్రెస్డ్ సిమెంట్ ఇటుకలు",
-    origin_or_brand: "Vibro Cement Units",
-    origin_region: "Hyderabad, Visakhapatnam & Tirupati",
-    tagline:
-      "Dense OPC cement + stone dust vibro-compacted bricks engineered for plinth beams, manholes, and damp-prone walls.",
-    is_code: "IS 2185",
-    compressive_strength_mpa: "9.5 – 11.5 MPa",
-    water_absorption: "< 9%",
-    dry_density_kg_m3: "2,050 kg/m³",
-    quick_spec_pill: "190 × 90 × 90 mm | Heavy Duty",
-    badge_text: "Vibro Cement",
-    monogram: "VC",
-    accent_from: "#64748b",
-    accent_to: "#334155",
-    base_piece_price_inr: 9,
-    moq: 500,
-    moq_unit: "Bricks",
-    unloading_mode: "included",
-    unloading_per_1000_inr: 0
-  },
-
-  // 3. AAC Blocks (7 top TS & AP brands)
-  {
-    id: "aac-birla-aerocon",
-    sub_category: "aac-blocks",
-    slug: "birla-aerocon",
-    name: "Birla Aerocon (HIL)",
-    telugu_subtitle: "బిర్లా ఏరోకాన్ ఏఏసీ బ్లాక్స్",
-    origin_or_brand: "Birla Aerocon (HIL)",
-    origin_region: "Thimmapur (Hyderabad) & Vijayawada Depots",
-    tagline:
-      "India's pioneering GreenPro-certified AAC blocks with 3x faster masonry and up to 30% dead-load reduction.",
-    is_code: "IS 2185 (Part 3)",
-    compressive_strength_mpa: "4.0 – 4.5 MPa",
-    water_absorption: "Low Capillary",
-    dry_density_kg_m3: "550 – 650 kg/m³",
-    quick_spec_pill: "600 × 200 mm | Lightweight",
-    badge_text: "HIL Market Leader",
-    monogram: "BA",
-    accent_from: "#0369a1",
-    accent_to: "#0f172a",
-    base_cbm_price_inr: 4650,
-    moq: 5,
-    moq_unit: "CBM",
-    unloading_mode: "included",
-    unloading_per_1000_inr: 0
-  },
-  {
-    id: "aac-ultratech-xtralite",
-    sub_category: "aac-blocks",
-    slug: "ultratech-xtralite",
-    name: "UltraTech Xtralite",
-    telugu_subtitle: "అల్ట్రాటెక్ ఎక్స్‌ట్రాలైట్ ఏఏసీ బ్లాక్స్",
-    origin_or_brand: "UltraTech Xtralite",
-    origin_region: "Telangana & Andhra Pradesh Stockists",
-    tagline:
-      "Precision wire-cut autoclaved blocks from Aditya Birla Group for high-rise seismic safety and indoor thermal comfort.",
-    is_code: "IS 2185 (Part 3)",
-    compressive_strength_mpa: "4.0 – 4.5 MPa",
-    water_absorption: "Low Capillary",
-    dry_density_kg_m3: "550 – 650 kg/m³",
-    quick_spec_pill: "600 × 200 mm | Thermal Guard",
-    badge_text: "Aditya Birla",
-    monogram: "UX",
-    accent_from: "#eab308",
-    accent_to: "#1e293b",
-    base_cbm_price_inr: 4750,
-    moq: 5,
-    moq_unit: "CBM",
-    unloading_mode: "included",
-    unloading_per_1000_inr: 0
-  },
-  {
-    id: "aac-ncl-buildtek",
-    sub_category: "aac-blocks",
-    slug: "ncl-buildtek",
-    name: "NCL Buildtek",
-    telugu_subtitle: "ఎన్‌సీఎల్ బిల్డ్‌టెక్ ఏఏసీ బ్లాక్స్",
-    origin_or_brand: "NCL Buildtek",
-    origin_region: "Shadnagar (TS) & Mattapalli Plants",
-    tagline:
-      "Telangana's homegrown AAC powerhouse delivering tight ±1.5 mm dimensional tolerance and reliable site dispatch.",
-    is_code: "IS 2185 (Part 3)",
-    compressive_strength_mpa: "3.5 – 4.5 MPa",
-    water_absorption: "Low Capillary",
-    dry_density_kg_m3: "550 – 650 kg/m³",
-    quick_spec_pill: "600 × 200 mm | TS Local Plant",
-    badge_text: "Shadnagar Plant",
-    monogram: "NB",
-    accent_from: "#C52228",
-    accent_to: "#7f1d1d",
-    base_cbm_price_inr: 4450,
-    moq: 5,
-    moq_unit: "CBM",
-    unloading_mode: "included",
-    unloading_per_1000_inr: 0
-  },
-  {
-    id: "aac-magicrete",
-    sub_category: "aac-blocks",
-    slug: "magicrete",
-    name: "Magicrete",
-    telugu_subtitle: "మ్యాజిక్రీట్ ఏఏసీ బ్లాక్స్",
-    origin_or_brand: "Magicrete",
-    origin_region: "Hyderabad & AP Regional Hubs",
-    tagline:
-      "High-precision German-tech AAC blocks paired seamlessly with thin-bed polymer jointing mortar.",
-    is_code: "IS 2185 (Part 3)",
-    compressive_strength_mpa: "4.0 MPa",
-    water_absorption: "Low Capillary",
-    dry_density_kg_m3: "550 – 650 kg/m³",
-    quick_spec_pill: "600 × 200 mm | Precision Cut",
-    badge_text: "German Tech",
-    monogram: "MC",
-    accent_from: "#0d9488",
-    accent_to: "#115e59",
-    base_cbm_price_inr: 4500,
-    moq: 5,
-    moq_unit: "CBM",
-    unloading_mode: "included",
-    unloading_per_1000_inr: 0
-  },
-  {
-    id: "aac-acc",
-    sub_category: "aac-blocks",
-    slug: "acc-aac",
-    name: "ACC",
-    telugu_subtitle: "ఏసీసీ ఏఏసీ బ్లాక్స్",
-    origin_or_brand: "ACC",
-    origin_region: "Hyderabad, Warangal & Vizag Depots",
-    tagline:
-      "ACC Suraksha-grade autoclaved aerated blocks offering 4-hour fire resistance and superior acoustic insulation.",
-    is_code: "IS 2185 (Part 3)",
-    compressive_strength_mpa: "4.0 MPa",
-    water_absorption: "Low Capillary",
-    dry_density_kg_m3: "550 – 650 kg/m³",
-    quick_spec_pill: "600 × 200 mm | Fire Rated",
-    badge_text: "ACC Trusted",
-    monogram: "AC",
-    accent_from: "#dc2626",
-    accent_to: "#1e293b",
-    base_cbm_price_inr: 4600,
-    moq: 5,
-    moq_unit: "CBM",
-    unloading_mode: "included",
-    unloading_per_1000_inr: 0
-  },
-  {
-    id: "aac-renacon",
-    sub_category: "aac-blocks",
-    slug: "renacon",
-    name: "Renacon",
-    telugu_subtitle: "రెనాకాన్ ఏఏసీ బ్లాక్స్",
-    origin_or_brand: "Renacon",
-    origin_region: "South India & AP/TS Distributors",
-    tagline:
-      "IGBC GreenPro-certified AAC blocks manufactured with automated autoclave curing for zero crack shrinkage.",
-    is_code: "IS 2185 (Part 3)",
-    compressive_strength_mpa: "3.5 – 4.5 MPa",
-    water_absorption: "Low Capillary",
-    dry_density_kg_m3: "550 – 650 kg/m³",
-    quick_spec_pill: "600 × 200 mm | GreenPro",
-    badge_text: "GreenPro Certified",
-    monogram: "RN",
-    accent_from: "#16a34a",
-    accent_to: "#14532d",
-    base_cbm_price_inr: 4400,
-    moq: 5,
-    moq_unit: "CBM",
-    unloading_mode: "included",
-    unloading_per_1000_inr: 0
-  },
-  {
-    id: "aac-nucon",
-    sub_category: "aac-blocks",
-    slug: "nucon",
-    name: "Nucon",
-    telugu_subtitle: "న్యూకాన్ ఏఏసీ బ్లాక్స్",
-    origin_or_brand: "Nucon",
-    origin_region: "Hyderabad & Telangana Belt",
-    tagline:
-      "Cost-effective local AAC block plant offering quick 24-hour site delivery across Hyderabad ORR and district towns.",
-    is_code: "IS 2185 (Part 3)",
-    compressive_strength_mpa: "3.5 – 4.2 MPa",
-    water_absorption: "Low Capillary",
-    dry_density_kg_m3: "550 – 650 kg/m³",
-    quick_spec_pill: "600 × 200 mm | Fast Dispatch",
-    badge_text: "Value AAC",
-    monogram: "NC",
-    accent_from: "#2563eb",
-    accent_to: "#1e3a8a",
-    base_cbm_price_inr: 4350,
-    moq: 5,
-    moq_unit: "CBM",
-    unloading_mode: "included",
-    unloading_per_1000_inr: 0
-  },
-
-  // 4. Solid & Hollow Concrete Blocks
-  {
-    id: "cb-solid-load-bearing",
-    sub_category: "concrete-blocks",
-    slug: "solid-concrete-blocks",
-    name: "Solid Load-Bearing Concrete Blocks",
-    telugu_subtitle: "సాలిడ్ లోడ్-బేరింగ్ కాంక్రీట్ బ్లాక్స్",
-    origin_or_brand: "Etukas Verified Block Yards",
-    origin_region: "Hyderabad, Rangareddy, Vijayawada & Vizag",
-    tagline:
-      "High-density vibro-compacted solid blocks (16\" × 8\" × 4\"/6\"/8\") built for foundation walls, basements, and load-bearing structures.",
-    is_code: "IS 2185 (Part 1)",
-    compressive_strength_mpa: "5.0 – 7.0 MPa",
-    water_absorption: "< 10%",
-    dry_density_kg_m3: "1,950 kg/m³",
-    quick_spec_pill: '16" × 8" × 4"/6"/8" | High Load',
-    badge_text: "Solid Grade A",
-    monogram: "SC",
-    accent_from: "#52525b",
-    accent_to: "#27272a",
-    base_piece_price_inr: 42,
-    moq: 200,
-    moq_unit: "Blocks",
-    is_hollow_concrete: false,
-    unloading_mode: "extra",
-    unloading_per_1000_inr: 1200
-  },
-  {
-    id: "cb-hollow-blocks",
-    sub_category: "concrete-blocks",
-    slug: "hollow-concrete-blocks",
-    name: "Hollow Concrete Blocks",
-    telugu_subtitle: "హాలో కాంక్రీట్ బ్లాక్స్",
-    origin_or_brand: "Etukas Verified Block Yards",
-    origin_region: "Telangana & Andhra Pradesh",
-    tagline:
-      "Twin-core hollow concrete blocks reducing wall dead weight by 25% while providing built-in thermal & conduit cavities.",
-    is_code: "IS 2185 (Part 1)",
-    compressive_strength_mpa: "4.0 – 5.0 MPa",
-    water_absorption: "< 10%",
-    dry_density_kg_m3: "1,450 kg/m³",
-    quick_spec_pill: '16" × 8" × 4"/6"/8" | Twin-Core',
-    badge_text: "Hollow Thermal",
-    monogram: "HC",
-    accent_from: "#71717a",
-    accent_to: "#3f3f46",
-    base_piece_price_inr: 38,
-    moq: 200,
-    moq_unit: "Blocks",
-    is_hollow_concrete: true,
-    unloading_mode: "extra",
-    unloading_per_1000_inr: 1000
-  },
-  {
-    id: "cb-compound-wall-blocks",
-    sub_category: "concrete-blocks",
-    slug: "compound-wall-blocks",
-    name: "Heavy-Duty Compound Wall Blocks",
-    telugu_subtitle: "కాంపౌండ్ వాల్ కాంక్రీట్ బ్లాక్స్",
-    origin_or_brand: "Etukas Verified Block Yards",
-    origin_region: "Hyderabad ORR, Guntur & Tirupati",
-    tagline:
-      "Coarse-textured 16\" × 8\" concrete blocks engineered for rapid perimeter & boundary wall construction with minimal mortar.",
-    is_code: "IS 2185 (Part 1)",
-    compressive_strength_mpa: "5.5 – 7.5 MPa",
-    water_absorption: "< 10%",
-    dry_density_kg_m3: "2,000 kg/m³",
-    quick_spec_pill: '16" × 8" × 6"/8" | Compound Wall',
-    badge_text: "Boundary Special",
-    monogram: "CW",
-    accent_from: "#44403c",
-    accent_to: "#1c1917",
-    base_piece_price_inr: 46,
-    moq: 200,
-    moq_unit: "Blocks",
-    is_hollow_concrete: false,
-    unloading_mode: "included",
-    unloading_per_1000_inr: 0
-  }
-] as const;
-
-export const BRICKS_MASTER_CATALOG: readonly BricksCatalogItem[] =
-  MASTER_BRICKS_SEEDS.map((seed) => {
-    const subInfo = getBricksSubCategoryInfo(seed.sub_category);
-    const variants = buildDefaultVariantsForSubCategory({
-      subCategory: seed.sub_category,
-      slug: seed.slug,
-      basePiecePriceInr: seed.base_piece_price_inr,
-      baseCbmPriceInr: seed.base_cbm_price_inr,
-      isHollowConcrete: seed.is_hollow_concrete,
-      moqPerVariant: 1
-    });
-    const startingPiece = Math.min(
-      ...variants.map((v) => v.price_per_piece_inr)
-    );
-    const startingCbm = Math.min(...variants.map((v) => v.price_per_cbm_inr));
-
-    return {
-      id: seed.id,
-      sub_category: seed.sub_category,
-      category_slug: seed.sub_category,
-      slug: seed.slug,
-      name: seed.name,
-      telugu_subtitle: seed.telugu_subtitle,
-      origin_or_brand: seed.origin_or_brand,
-      origin_region: seed.origin_region,
-      tagline: seed.tagline,
-      is_code: seed.is_code,
-      compressive_strength_mpa: seed.compressive_strength_mpa,
-      water_absorption: seed.water_absorption,
-      dry_density_kg_m3: seed.dry_density_kg_m3,
-      quick_spec_pill: seed.quick_spec_pill,
-      badge_text: seed.badge_text,
-      monogram: seed.monogram,
-      accent_from: seed.accent_from,
-      accent_to: seed.accent_to,
-      starting_price_per_piece_inr: startingPiece,
-      starting_price_per_cbm_inr: startingCbm,
-      moq: seed.moq,
-      moq_unit: seed.moq_unit,
-      moq_label: `MOQ: ${seed.moq.toLocaleString("en-IN")} ${seed.moq_unit}`,
-      gst_percent: seed.sub_category === "red-clay-bricks" ? 12 : 18,
-      show_breakage_note: subInfo.showBreakageNote,
-      supports_cbm_toggle: subInfo.supportsCbmToggle,
-      unloading: {
-        mode: seed.unloading_mode,
-        charge_per_1000_bricks_inr: seed.unloading_per_1000_inr,
-        charge_per_cbm_inr:
-          seed.sub_category === "aac-blocks" ? 0 : undefined,
-        note:
-          seed.unloading_mode === "included"
-            ? "Unloading labor included at ground level"
-            : `Extra ₹${seed.unloading_per_1000_inr.toLocaleString("en-IN")} per 1,000 ${
-                seed.sub_category === "concrete-blocks" ? "blocks" : "bricks"
-              }`
-      },
-      bulk_slabs: defaultBulkSlabsForSubCategory(seed.sub_category),
-      variants,
-      has_live_seller_listing: false,
-      delivery_eta: "Same day / Next morning"
-    };
-  });
+// Partner-only live catalog (no fixed regional master items)
+export const BRICKS_MASTER_CATALOG: readonly BricksCatalogItem[] = [];
 
 export function findMasterBricksItem(
-  categorySlug: string,
-  itemSlug: string
+  _categorySlug: string,
+  _itemSlug: string
 ): BricksCatalogItem | undefined {
-  const cat = categorySlug.trim().toLowerCase();
-  const slug = itemSlug.trim().toLowerCase();
-  return (
-    BRICKS_MASTER_CATALOG.find(
-      (item) => item.category_slug === cat && item.slug === slug
-    ) ?? BRICKS_MASTER_CATALOG.find((item) => item.slug === slug)
-  );
+  return undefined;
 }
 
 // ─── Unit Conversions & Calculators ───────────────────────────────────────────
@@ -1127,6 +614,20 @@ export function calculateUnloadingChargeInr(params: {
   return Math.round(
     (params.totalPieces / 1000) * Math.max(0, params.unloading.charge_per_1000_bricks_inr)
   );
+}
+
+export function calculateBricksDeliveryChargeInr(params: {
+  totalPieces: number;
+  distanceKm?: number | null;
+  ratePerBrickPerKmInr?: number | null;
+}): number {
+  const pieces = Math.max(0, Number(params.totalPieces) || 0);
+  const dist = Number(params.distanceKm ?? 0);
+  const rate = Number(params.ratePerBrickPerKmInr ?? 0);
+  if (pieces <= 0 || !Number.isFinite(dist) || dist <= 0 || !Number.isFinite(rate) || rate <= 0) {
+    return 0;
+  }
+  return Math.round(pieces * dist * rate);
 }
 
 export interface WallCalculatorInput {
@@ -1335,6 +836,7 @@ export const bricksSubCategorySchema = z.enum([
   "red-clay-bricks",
   "fly-ash-bricks",
   "aac-blocks",
+  "cement-bricks",
   "concrete-blocks"
 ]);
 
@@ -1363,8 +865,9 @@ export const bricksBulkSlabSchema = z.object({
 export const sellerBricksListingSchema = z.object({
   subCategory: bricksSubCategorySchema,
   presetSlug: z.string().trim().min(2).max(120).optional(),
-  title: z.string().trim().min(2).max(140),
+  title: z.string().trim().min(2).max(160),
   originOrBrand: z.string().trim().min(2).max(120),
+  areaName: z.string().trim().max(120).optional(),
   kilnMark: z.string().trim().max(80).optional(),
   isCode: z.string().trim().min(2).max(40).default("IS 1077"),
   compressiveStrengthMpa: z.string().trim().min(2).max(40).default("7.5 MPa"),
@@ -1377,8 +880,9 @@ export const sellerBricksListingSchema = z.object({
   unloadingMode: z.enum(["included", "extra"]).default("included"),
   unloadingChargePer1000Inr: z.coerce.number().min(0).max(50_000).default(0),
   unloadingChargePerCbmInr: z.coerce.number().min(0).max(10_000).optional(),
+  deliveryChargePerBrickPerKmInr: z.coerce.number().min(0).max(1000).default(0),
   includeBreakageNote: z.boolean().default(true),
-  deliveryRadiusKm: z.coerce.number().int().min(1).max(500).default(30),
+  deliveryRadiusKm: z.coerce.number().int().min(1).max(5000).default(30),
   description: z.string().trim().max(1000).optional(),
   imageBase64: z.string().optional(),
   suggestedImageUrl: z.string().trim().max(500).optional(),

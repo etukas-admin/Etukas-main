@@ -103,7 +103,7 @@ export const sellerProductSchema = z.object({
   discountMinor: z.coerce.number().int().min(0).default(0),
   stockQuantity: z.coerce.number().int().min(0),
   minOrderQuantity: z.coerce.number().int().positive().default(1),
-  deliveryRadiusKm: z.coerce.number().int().min(1).max(500).default(25),
+  deliveryRadiusKm: z.coerce.number().int().min(1).max(5000).default(25),
   isActive: z.boolean().default(false)
 });
 

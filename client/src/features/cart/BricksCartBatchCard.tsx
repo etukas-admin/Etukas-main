@@ -290,6 +290,12 @@ export function BricksCartBatchCard({
                 Unloading: +₹{totals.unloadingChargeInr.toLocaleString("en-IN")}
               </span>
             ) : null}
+            {totals.deliveryChargeInr > 0 ? (
+              <span className="rounded-full bg-blue-50 px-2.5 py-1 font-bold text-blue-800 ring-1 ring-blue-200">
+                Delivery{batch.distanceKm != null ? ` (${batch.distanceKm} km)` : ""}: +₹
+                {totals.deliveryChargeInr.toLocaleString("en-IN")}
+              </span>
+            ) : null}
           </div>
 
           <div className="text-right">

@@ -82,6 +82,23 @@ function SubCategoryMasonryArtwork({ subCategory }: { subCategory: BricksSubCate
     );
   }
 
+  if (subCategory === "cement-bricks") {
+    return (
+      <svg
+        viewBox="0 0 180 110"
+        className="h-24 w-40 drop-shadow-md transition-transform duration-300 group-hover:scale-105"
+        aria-hidden="true"
+      >
+        <rect x="14" y="68" width="48" height="24" rx="2.5" fill="#475569" stroke="#1e293b" strokeWidth="1.5" />
+        <rect x="66" y="68" width="48" height="24" rx="2.5" fill="#334155" stroke="#0f172a" strokeWidth="1.5" />
+        <rect x="118" y="68" width="48" height="24" rx="2.5" fill="#475569" stroke="#1e293b" strokeWidth="1.5" />
+        <rect x="36" y="42" width="52" height="24" rx="2.5" fill="#64748b" stroke="#1e293b" strokeWidth="1.5" />
+        <rect x="92" y="42" width="52" height="24" rx="2.5" fill="#475569" stroke="#1e293b" strokeWidth="1.5" />
+        <rect x="52" y="14" width="76" height="26" rx="3" fill="#94a3b8" stroke="#1e293b" strokeWidth="1.5" />
+      </svg>
+    );
+  }
+
   // Concrete Blocks (Solid & Hollow)
   return (
     <svg
@@ -162,6 +179,8 @@ export function BricksVisualBadge({ item, mode = "card" }: BricksVisualBadgeProp
       ? "from-orange-50 via-red-50/70 to-amber-50"
       : item.sub_category === "fly-ash-bricks"
       ? "from-slate-100 via-gray-50 to-slate-200/70"
+      : item.sub_category === "cement-bricks"
+      ? "from-zinc-100 via-slate-100 to-stone-200/70"
       : item.sub_category === "aac-blocks"
       ? "from-sky-50 via-white to-slate-100"
       : "from-stone-100 via-zinc-100 to-stone-200/80";
@@ -169,13 +188,13 @@ export function BricksVisualBadge({ item, mode = "card" }: BricksVisualBadgeProp
   return (
     <div
       className={cn(
-        "relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden border-b border-gray-100 bg-gradient-to-br p-3",
+        "relative flex aspect-[4/3] sm:aspect-video w-full flex-col items-center justify-center overflow-hidden border-b border-gray-100 bg-gradient-to-br p-2 sm:p-3",
         bgGradient
       )}
     >
       {/* Top-left Origin / Brand Tag */}
       <span
-        className="absolute left-3 top-3 z-10 max-w-[58%] truncate rounded-full px-2.5 py-0.5 text-[10px] font-extrabold tracking-wide text-white shadow-xs"
+        className="absolute left-2 top-2 sm:left-3 sm:top-3 z-10 max-w-[56%] truncate rounded-full px-2 py-0.5 text-[9px] sm:text-[10px] font-extrabold tracking-wide text-white shadow-xs"
         style={{
           backgroundImage: `linear-gradient(135deg, ${item.accent_from}, ${item.accent_to})`
         }}
@@ -184,7 +203,7 @@ export function BricksVisualBadge({ item, mode = "card" }: BricksVisualBadgeProp
       </span>
 
       {/* Top-right IS Code Badge */}
-      <span className="absolute right-3 top-3 z-10 rounded-full bg-white/95 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-etukas-black shadow-xs ring-1 ring-gray-200">
+      <span className="absolute right-2 top-2 sm:right-3 sm:top-3 z-10 rounded-full bg-white/95 px-2 py-0.5 text-[9px] sm:text-[10px] font-black uppercase tracking-wide text-etukas-black shadow-xs ring-1 ring-gray-200">
         {item.is_code}
       </span>
 
@@ -201,7 +220,7 @@ export function BricksVisualBadge({ item, mode = "card" }: BricksVisualBadgeProp
       )}
 
       {/* Bottom Quick-Spec Pill */}
-      <span className="absolute bottom-2.5 left-3 right-3 mx-auto w-fit max-w-[92%] truncate rounded-full bg-etukas-black/85 px-3 py-1 text-[10px] font-bold text-white backdrop-blur-xs shadow-xs">
+      <span className="absolute bottom-2 left-2 right-2 sm:bottom-2.5 sm:left-3 sm:right-3 mx-auto w-fit max-w-[92%] truncate rounded-full bg-etukas-black/85 px-2.5 py-0.5 sm:px-3 sm:py-1 text-[9px] sm:text-[10px] font-bold text-white backdrop-blur-xs shadow-xs">
         {item.quick_spec_pill}
       </span>
     </div>

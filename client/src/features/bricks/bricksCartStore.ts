@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   BRICKS_BREAKAGE_NOTE,
+  calculateBricksDeliveryChargeInr,
   calculateUnloadingChargeInr,
   cbmToBrass,
   getApplicableBulkSlab,
@@ -61,7 +62,7 @@ export interface BricksCartBatch {
   categorySlug: BricksSubCategory;
   itemSlug: string;
   itemName: string;
-  teluguSubtitle: string;
+  teluguSubtitle?: string;
   originOrBrand: string;
   isCode: string;
   compressiveStrengthMpa: string;
@@ -71,6 +72,8 @@ export interface BricksCartBatch {
   showBreakageNote: boolean;
   breakageNote: string;
   unloading: BricksUnloadingConfig;
+  deliveryChargePerBrickPerKmInr?: number;
+  distanceKm?: number | null;
   bulkSlabs: BricksBulkSlab[];
   uomPreference: BricksOrderUom;
   storeProductId?: string;
@@ -141,10 +144,16 @@ export function computeBricksBatchTotals(batch: BricksCartBatch) {
     subCategory: batch.subCategory,
     unloading: batch.unloading
   });
+  const deliveryChargeInr = calculateBricksDeliveryChargeInr({
+    totalPieces,
+    distanceKm: batch.distanceKm,
+    ratePerBrickPerKmInr: batch.deliveryChargePerBrickPerKmInr
+  });
   const addonsTotalInr = Math.round(
     batch.addons.reduce((sum, a) => sum + a.quantity * a.unitPriceInr, 0)
   );
-  const grandTotalInr = netMaterialInr + unloadingChargeInr + addonsTotalInr;
+  const grandTotalInr =
+    netMaterialInr + unloadingChargeInr + deliveryChargeInr + addonsTotalInr;
   const grandTotalMinor = Math.round(grandTotalInr * 100);
   const vehicle = recommendBricksVehicle({
     subCategory: batch.subCategory,
@@ -163,6 +172,7 @@ export function computeBricksBatchTotals(batch: BricksCartBatch) {
     bulkDiscountInr,
     netMaterialInr,
     unloadingChargeInr,
+    deliveryChargeInr,
     addonsTotalInr,
     grandTotalInr,
     grandTotalMinor,
@@ -226,7 +236,6 @@ export function upsertBricksCartBatch(params: {
     categorySlug: item.category_slug,
     itemSlug: item.slug,
     itemName: item.name,
-    teluguSubtitle: item.telugu_subtitle,
     originOrBrand: item.origin_or_brand,
     isCode: item.is_code,
     compressiveStrengthMpa: item.compressive_strength_mpa,
@@ -236,6 +245,8 @@ export function upsertBricksCartBatch(params: {
     showBreakageNote: item.show_breakage_note,
     breakageNote: item.show_breakage_note ? BRICKS_BREAKAGE_NOTE : "",
     unloading: item.unloading,
+    deliveryChargePerBrickPerKmInr: item.delivery_charge_per_brick_per_km_inr ?? 0,
+    distanceKm: item.distance_km ?? null,
     bulkSlabs: item.bulk_slabs,
     uomPreference,
     storeProductId: item.store_product_id,

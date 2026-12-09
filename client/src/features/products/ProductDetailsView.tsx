@@ -30,6 +30,10 @@ import { marketplaceApi, getStoredUser } from "../../services/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 import { recordRecentlyViewedProduct, useWishlist } from "../account";
+import {
+  calculateBricksDeliveryChargeInr,
+  type BricksMetadata
+} from "../../types/bricks";
 
 interface ProductDetailsViewProps {
   product: StoreProduct;
@@ -111,6 +115,18 @@ export function ProductDetailsView({
     productNameLower.includes("iron") ||
     productNameLower.includes("steel");
 
+  const bricksMeta: BricksMetadata | null = useMemo(() => {
+    const direct = product.product.bricksMetadata;
+    if (direct && direct.sub_category) return direct;
+    const raw = product.product.tmtMetadata as (BricksMetadata & { _kind?: string }) | undefined;
+    if (raw && (raw._kind === "bricks" || raw.sub_category)) return raw;
+    return null;
+  }, [product.product.bricksMetadata, product.product.tmtMetadata]);
+
+  const bricksDeliveryRatePerKm = Number(
+    bricksMeta?.delivery_charge_per_brick_per_km_inr ?? 0
+  );
+
   // Selection states
   const [selectedGrade, setSelectedGrade] = useState<string>("opc-53");
   const [selectedIronSize, setSelectedIronSize] = useState<string>("12mm");
@@ -143,6 +159,15 @@ export function ProductDetailsView({
 
   const effectiveQuantity = Math.max(1, quantity);
   const totalPriceMinor = adjustedUnitBasePrice * effectiveQuantity;
+  const bricksDeliveryChargeInr =
+    bricksDeliveryRatePerKm > 0
+      ? calculateBricksDeliveryChargeInr({
+          totalPieces: effectiveQuantity,
+          distanceKm: product.distanceKm,
+          ratePerBrickPerKmInr: bricksDeliveryRatePerKm
+        })
+      : 0;
+  const bricksDeliveryChargeMinor = Math.round(bricksDeliveryChargeInr * 100);
 
   const originalUnitPrice =
     (product.discountMinor ?? 0) > 0
@@ -336,7 +361,23 @@ export function ProductDetailsView({
       imageUrl: product.product.images?.[0]?.url || FALLBACK_PRODUCT_IMAGE,
       category: product.product.category?.name || "Building Material",
       storeId: product.store.id,
-      storeName: product.store.name || "Etukas Verified Partner Store"
+      storeName: product.store.name || "Etukas Verified Partner Store",
+      ...(bricksMeta && bricksDeliveryRatePerKm > 0
+        ? {
+            _batchPricing: {
+              kind: "bricks" as const,
+              subCategory: bricksMeta.sub_category,
+              basePiecePriceInr: adjustedUnitBasePrice / 100,
+              blocksPerCbm: bricksMeta.variants?.[0]?.blocks_per_cbm || 450,
+              moq: bricksMeta.moq,
+              moqUnit: bricksMeta.moq_unit,
+              bulkSlabs: bricksMeta.bulk_slabs ?? [],
+              unloading: bricksMeta.unloading ?? { mode: "included", charge_per_1000_bricks_inr: 0 },
+              deliveryChargePerBrickPerKmInr: bricksDeliveryRatePerKm,
+              distanceKm: product.distanceKm ?? null
+            }
+          }
+        : {})
     };
 
     try {
@@ -684,7 +725,38 @@ export function ProductDetailsView({
                     <div className="text-emerald-600 font-bold">GST inclusive</div>
                   </div>
                 </div>
+                {bricksDeliveryRatePerKm > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-200/80 pt-2.5 text-xs">
+                    <span className="font-bold text-blue-800">
+                      Distance Delivery: ₹{bricksDeliveryRatePerKm}/{product.product.unit}/km
+                      {product.distanceKm != null
+                        ? ` × ${product.distanceKm} km × ${effectiveQuantity.toLocaleString("en-IN")} = +${formatMoney(bricksDeliveryChargeMinor)}`
+                        : " (select location for exact delivery total)"}
+                    </span>
+                    {bricksDeliveryChargeMinor > 0 && (
+                      <span className="font-black text-gray-900">
+                        Est. Total: {formatMoney(totalPriceMinor + bricksDeliveryChargeMinor)}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
+
+              {categorySlug === "bricks-blocks" && bricksMeta && (
+                <div className="mt-3">
+                  <Link
+                    to={`/products/bricks-blocks/${encodeURIComponent(
+                      bricksMeta.sub_category
+                    )}/${encodeURIComponent(
+                      product.product.slug || bricksMeta.item_slug
+                    )}?seller=${encodeURIComponent(product.id)}`}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-etukas-red/30 bg-etukas-pink/60 px-3.5 py-2 text-xs font-extrabold text-etukas-red hover:bg-etukas-pink"
+                  >
+                    <span>Open Size Matrix &amp; Wall Calculator</span>
+                    <ArrowRight size={13} />
+                  </Link>
+                </div>
+              )}
             </div>
 
             {/* Delivery Details Dropdown Section with Down Arrow Symbol */}
@@ -768,6 +840,26 @@ export function ProductDetailsView({
                       </div>
                     </div>
                   </div>
+
+                  {bricksDeliveryRatePerKm > 0 && (
+                    <div className="flex items-start gap-3 rounded-xl bg-blue-50/70 p-3 border border-blue-200">
+                      <Truck size={18} className="text-blue-700 shrink-0 mt-0.5" />
+                      <div>
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-blue-800">
+                          Delivery Charges by Distance
+                        </div>
+                        <div className="mt-0.5 font-bold text-blue-950">
+                          ₹{bricksDeliveryRatePerKm} per {product.product.unit} per km
+                          {bricksDeliveryChargeMinor > 0
+                            ? ` • ${formatMoney(bricksDeliveryChargeMinor)} for ${effectiveQuantity.toLocaleString("en-IN")} ${product.product.unit}s (${product.distanceKm} km)`
+                            : ""}
+                        </div>
+                        <div className="text-xs text-blue-800">
+                          Partner-configured distance transport rate calculated automatically at checkout.
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

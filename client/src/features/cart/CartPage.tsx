@@ -328,7 +328,9 @@ export function CartPage() {
           moq: batch.moq,
           moqUnit: batch.moqUnit,
           bulkSlabs: batch.bulkSlabs,
-          unloading: batch.unloading
+          unloading: batch.unloading,
+          deliveryChargePerBrickPerKmInr: batch.deliveryChargePerBrickPerKmInr ?? 0,
+          distanceKm: batch.distanceKm ?? null
         }
       }));
       const addonItems = batch.addons

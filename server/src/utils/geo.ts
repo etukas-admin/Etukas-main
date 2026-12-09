@@ -1,6 +1,8 @@
 export const DEFAULT_DELIVERY_RADIUS_KM = 25;
 export const MIN_DELIVERY_RADIUS_KM = 1;
-export const MAX_DELIVERY_RADIUS_KM = 500;
+export const MAX_DELIVERY_RADIUS_KM = 5000;
+export const DYNAMIC_RADIUS_TIERS_KM = [25, 40, 60, 100, 250, 500, 1000, 5000] as const;
+export const LONG_RANGE_RADIUS_THRESHOLD_KM = 500;
 
 /**
  * Computes great-circle distance in kilometers between two WGS84 coordinates
@@ -95,6 +97,64 @@ export function evaluateProductDeliveryRange(params: {
   }
 
   return { deliveryRadiusKm, distanceKm: null, isDeliverable: false };
+}
+
+export function selectDynamicRadiusListings<
+  T extends { distanceKm: number | null; deliveryRadiusKm: number }
+>(
+  items: T[],
+  hasCustomerCoordinates: boolean
+): {
+  items: T[];
+  appliedRadiusKm: number | null;
+  radiusExpanded: boolean;
+  includesLongRangeManufacturers: boolean;
+} {
+  const longRange = items.filter(
+    (item) => item.deliveryRadiusKm >= LONG_RANGE_RADIUS_THRESHOLD_KM
+  );
+
+  if (!hasCustomerCoordinates || items.length === 0) {
+    return {
+      items,
+      appliedRadiusKm: null,
+      radiusExpanded: false,
+      includesLongRangeManufacturers: longRange.length > 0
+    };
+  }
+
+  for (const tier of DYNAMIC_RADIUS_TIERS_KM) {
+    const tierMatches = items.filter(
+      (item) => item.distanceKm === null || item.distanceKm <= tier
+    );
+    if (tierMatches.length > 0) {
+      const combinedSet = new Set<T>([...tierMatches, ...longRange]);
+      const combined = Array.from(combinedSet).sort((a, b) => {
+        const distA = a.distanceKm ?? Number.POSITIVE_INFINITY;
+        const distB = b.distanceKm ?? Number.POSITIVE_INFINITY;
+        return distA - distB;
+      });
+      return {
+        items: combined,
+        appliedRadiusKm: tier,
+        radiusExpanded: tier > DYNAMIC_RADIUS_TIERS_KM[0],
+        includesLongRangeManufacturers: longRange.length > 0
+      };
+    }
+  }
+
+  const sortedAll = [...items].sort((a, b) => {
+    const distA = a.distanceKm ?? Number.POSITIVE_INFINITY;
+    const distB = b.distanceKm ?? Number.POSITIVE_INFINITY;
+    return distA - distB;
+  });
+
+  return {
+    items: sortedAll,
+    appliedRadiusKm: DYNAMIC_RADIUS_TIERS_KM[DYNAMIC_RADIUS_TIERS_KM.length - 1],
+    radiusExpanded: true,
+    includesLongRangeManufacturers: longRange.length > 0
+  };
 }
 
 export function isMissingColumnError(error: unknown, columnName: string): boolean {

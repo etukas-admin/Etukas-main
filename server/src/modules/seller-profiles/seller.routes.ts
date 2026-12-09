@@ -76,7 +76,7 @@ const newMaterialSchema = z.object({
   discountMinor: z.coerce.number().int().min(0).max(100_000_000).optional(),
   stockQuantity: z.coerce.number().int().min(0).max(10_000_000),
   minOrderQuantity: z.coerce.number().int().positive().max(1_000_000).optional(),
-  deliveryRadiusKm: z.coerce.number().int().min(1).max(500).optional(),
+  deliveryRadiusKm: z.coerce.number().int().min(1).max(5000).optional(),
   imageBase64: z.string().optional(),
   description: z.string().max(1000).optional()
 });
@@ -582,7 +582,7 @@ sellerRouter.patch("/products/:id", async (req, res, next) => {
       discountMinor: z.coerce.number().int().min(0).max(100_000_000).optional(),
       stockQuantity: z.coerce.number().int().min(0).max(10_000_000).optional(),
       minOrderQuantity: z.coerce.number().int().positive().optional(),
-      deliveryRadiusKm: z.coerce.number().int().min(1).max(500).optional(),
+      deliveryRadiusKm: z.coerce.number().int().min(1).max(5000).optional(),
       isActive: z.boolean().optional(),
       name: z.string().min(2).max(200).optional(),
       unit: z.string().min(1).max(50).optional(),
@@ -1214,7 +1214,7 @@ sellerRouter.post("/bricks-products", async (req, res, next) => {
 
     const productId = randomUUID();
     const imageId = parsedImage ? randomUUID() : undefined;
-    const itemSlug = input.presetSlug || slugifyBricksPart(`${input.originOrBrand}-${input.title}`) || `bricks-${randomUUID().slice(0, 6)}`;
+    const itemSlug = slugifyBricksPart(`${input.originOrBrand}-${input.title}`) || `bricks-${randomUUID().slice(0, 6)}`;
     const sku = `BRK-${slugifyBricksPart(input.originOrBrand).toUpperCase().replace(/-/g, "").slice(0, 6) || "YARD"}-${randomUUID().slice(0, 5).toUpperCase()}`;
     const productSlug = `${itemSlug}-${randomUUID().slice(0, 8)}`;
     const gstMultiplier = input.gstIncluded ? 1 : 1 + input.gstPercent / 100;
@@ -1257,6 +1257,7 @@ sellerRouter.post("/bricks-products", async (req, res, next) => {
       sub_category: input.subCategory,
       item_slug: itemSlug,
       origin_or_brand: input.originOrBrand,
+      area_name: input.areaName?.trim() || undefined,
       kiln_mark: input.kilnMark?.trim() || undefined,
       is_code: input.isCode,
       compressive_strength_mpa: input.compressiveStrengthMpa,
@@ -1274,6 +1275,10 @@ sellerRouter.post("/bricks-products", async (req, res, next) => {
             ? Math.round(input.unloadingChargePerCbmInr)
             : undefined
       },
+      delivery_charge_per_brick_per_km_inr: Math.max(
+        0,
+        Number(input.deliveryChargePerBrickPerKmInr ?? 0) || 0
+      ),
       bulk_slabs: input.bulkSlabs.map((s) => ({
         min_qty: s.minQty,
         unit: s.unit,
@@ -1395,6 +1400,7 @@ sellerRouter.post("/bricks-products", async (req, res, next) => {
       deliveryRadiusKm: resolvedRadiusKm,
       isActive: listing.isActive,
       title: input.title,
+      productSlug: listing.product?.slug ?? productSlug,
       presetSlug: input.presetSlug,
       imageUrl: storedImageUrl,
       metadata: bricksMetadata,
@@ -1422,7 +1428,6 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
     const gstMultiplier = input.gstIncluded ? 1 : 1 + input.gstPercent / 100;
     const resolvedRadiusKm = input.deliveryRadiusKm ?? listing.store?.serviceRadiusKm ?? 30;
     const itemSlug =
-      input.presetSlug ||
       (existingBricks?.metadata.origin_or_brand === input.originOrBrand
         ? existingBricks?.metadata.item_slug
         : undefined) ||
@@ -1466,6 +1471,7 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
       sub_category: input.subCategory,
       item_slug: itemSlug,
       origin_or_brand: input.originOrBrand,
+      area_name: input.areaName?.trim() || undefined,
       kiln_mark: input.kilnMark?.trim() || undefined,
       is_code: input.isCode,
       compressive_strength_mpa: input.compressiveStrengthMpa,
@@ -1483,6 +1489,10 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
             ? Math.round(input.unloadingChargePerCbmInr)
             : undefined
       },
+      delivery_charge_per_brick_per_km_inr: Math.max(
+        0,
+        Number(input.deliveryChargePerBrickPerKmInr ?? 0) || 0
+      ),
       bulk_slabs: input.bulkSlabs.map((s) => ({
         min_qty: s.minQty,
         unit: s.unit,
@@ -1577,6 +1587,7 @@ sellerRouter.patch("/bricks-products/:listingId", async (req, res, next) => {
       deliveryRadiusKm: resolvedRadiusKm,
       isActive: updated.isActive,
       title: input.title,
+      productSlug: listing.product?.slug,
       presetSlug: input.presetSlug,
       imageUrl: finalImageUrl,
       metadata: bricksMetadata,

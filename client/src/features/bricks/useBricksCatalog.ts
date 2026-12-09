@@ -1,13 +1,7 @@
-import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { marketplaceApi } from "../../services/api";
 import { queryKeys } from "../../lib/queryKeys";
-import {
-  BRICKS_MASTER_CATALOG,
-  findMasterBricksItem,
-  type BricksCatalogItem,
-  type BricksSubCategory
-} from "../../types/bricks";
+import type { BricksSubCategory } from "../../types/bricks";
 
 export function useBricksCatalog(params?: {
   subCategory?: BricksSubCategory | "all";
@@ -18,39 +12,19 @@ export function useBricksCatalog(params?: {
 }) {
   const query = useQuery({
     queryKey: queryKeys.bricks.catalog(params),
-    queryFn: ({ signal }) => marketplaceApi.bricksCatalog(params, { signal }),
+    queryFn: ({ signal }) => marketplaceApi.bricksCatalogWithMeta(params, { signal }),
     staleTime: 60_000,
     retry: 1
   });
 
-  const fallbackItems = useMemo<BricksCatalogItem[]>(() => {
-    const qLower = params?.q?.trim().toLowerCase() ?? "";
-    return BRICKS_MASTER_CATALOG.filter((item) => {
-      if (
-        params?.subCategory &&
-        params.subCategory !== "all" &&
-        item.sub_category !== params.subCategory
-      ) {
-        return false;
-      }
-      if (qLower) {
-        const hay = `${item.name} ${item.telugu_subtitle} ${item.origin_or_brand} ${item.origin_region} ${item.is_code} ${item.quick_spec_pill}`.toLowerCase();
-        if (!hay.includes(qLower)) return false;
-      }
-      return true;
-    }).map((item) => ({
-      ...item,
-      variants: item.variants.map((v) => ({ ...v })),
-      bulk_slabs: item.bulk_slabs.map((s) => ({ ...s })),
-      unloading: { ...item.unloading }
-    }));
-  }, [params?.subCategory, params?.q]);
-
-  const items = query.data !== undefined ? query.data : fallbackItems;
-
   return {
     ...query,
-    items
+    items: query.data?.items ?? [],
+    appliedRadiusKm: query.data?.meta?.appliedRadiusKm ?? null,
+    radiusExpanded: Boolean(query.data?.meta?.radiusExpanded),
+    includesLongRangeManufacturers: Boolean(
+      query.data?.meta?.includesLongRangeManufacturers
+    )
   };
 }
 
@@ -74,26 +48,9 @@ export function useBricksItemDetail(
     retry: 1
   });
 
-  const fallbackDetail = useMemo(() => {
-    if (!categorySlug || !itemSlug) return null;
-    const master = findMasterBricksItem(categorySlug, itemSlug);
-    if (!master) return null;
-    return {
-      item: {
-        ...master,
-        variants: master.variants.map((v) => ({ ...v })),
-        bulk_slabs: master.bulk_slabs.map((s) => ({ ...s })),
-        unloading: { ...master.unloading }
-      },
-      offers: [] as BricksCatalogItem[]
-    };
-  }, [categorySlug, itemSlug]);
-
-  const detail = query.data ?? fallbackDetail;
-
   return {
     ...query,
-    item: detail?.item ?? null,
-    offers: detail?.offers ?? []
+    item: query.data?.item ?? null,
+    offers: query.data?.offers ?? []
   };
 }

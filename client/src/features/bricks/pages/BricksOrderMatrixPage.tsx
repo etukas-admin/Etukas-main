@@ -29,6 +29,7 @@ import {
 } from "../../location/locationStore";
 import {
   BRICKS_BREAKAGE_NOTE,
+  calculateBricksDeliveryChargeInr,
   calculateUnloadingChargeInr,
   cbmToBrass,
   cbmToPieces,
@@ -68,6 +69,13 @@ export function BricksOrderMatrixPage() {
   const [selectedOfferId, setSelectedOfferId] = useState<string>(
     () => searchParams.get("seller") || ""
   );
+
+  useEffect(() => {
+    const sellerParam = searchParams.get("seller") || "";
+    if (sellerParam && sellerParam !== selectedOfferId) {
+      setSelectedOfferId(sellerParam);
+    }
+  }, [searchParams, selectedOfferId]);
   const [uom, setUom] = useState<BricksOrderUom>("pieces");
   const [piecesByLabel, setPiecesByLabel] = useState<Record<string, number>>({});
   const [cbmDraftByLabel, setCbmDraftByLabel] = useState<Record<string, string>>({});
@@ -269,6 +277,7 @@ export function BricksOrderMatrixPage() {
         bulkDiscountInr: 0,
         netMaterialInr: 0,
         unloadingChargeInr: 0,
+        deliveryChargeInr: 0,
         addonsTotalInr: 0,
         grandTotalInr: 0,
         vehicle: null
@@ -314,6 +323,12 @@ export function BricksOrderMatrixPage() {
       unloading: item.unloading
     });
 
+    const deliveryChargeInr = calculateBricksDeliveryChargeInr({
+      totalPieces,
+      distanceKm: item.distance_km,
+      ratePerBrickPerKmInr: item.delivery_charge_per_brick_per_km_inr
+    });
+
     const vehicle = recommendBricksVehicle({
       subCategory: item.sub_category,
       totalPieces,
@@ -332,8 +347,9 @@ export function BricksOrderMatrixPage() {
       bulkDiscountInr,
       netMaterialInr,
       unloadingChargeInr,
+      deliveryChargeInr,
       addonsTotalInr: 0,
-      grandTotalInr: netMaterialInr + unloadingChargeInr,
+      grandTotalInr: netMaterialInr + unloadingChargeInr + deliveryChargeInr,
       vehicle
     };
   }, [item, variants, piecesByLabel]);
@@ -518,7 +534,7 @@ export function BricksOrderMatrixPage() {
           Bricks / Blocks Item Not Found
         </h1>
         <p className="mt-2 text-sm text-gray-500">
-          We couldn&apos;t find that brick or block specification. Browse all Telangana &amp; AP options below.
+          We couldn&apos;t find that brick or block specification. Browse all partner listings below.
         </p>
         <Link
           to="/products/bricks-blocks"
@@ -532,7 +548,10 @@ export function BricksOrderMatrixPage() {
 
   const subInfo = getBricksSubCategoryInfo(item.sub_category);
   const isBrickSubCategory =
-    item.sub_category === "red-clay-bricks" || item.sub_category === "fly-ash-bricks";
+    item.sub_category === "red-clay-bricks" ||
+    item.sub_category === "fly-ash-bricks" ||
+    item.sub_category === "cement-bricks";
+  const deliveryRatePerKm = item.delivery_charge_per_brick_per_km_inr ?? 0;
 
   return (
     <main className="min-h-screen bg-gray-50/70 pb-56 md:pb-36">
@@ -570,8 +589,9 @@ export function BricksOrderMatrixPage() {
                 </div>
 
                 <p className="mt-0.5 text-xs font-semibold text-gray-500">
-                  {item.telugu_subtitle} • {item.origin_region}
-                  {item.store_name ? ` • Depot: ${item.store_name}` : ""}
+                  {item.origin_region}
+                  {item.store_name ? ` • Yard: ${item.store_name}` : ""}
+                  {item.distance_km != null ? ` • ${item.distance_km} km away` : ""}
                 </p>
 
                 {/* Spec Badges */}
@@ -598,6 +618,16 @@ export function BricksOrderMatrixPage() {
                       : item.unloading.note ||
                         `Unloading Extra: ₹${item.unloading.charge_per_1000_bricks_inr}/1k`}
                   </span>
+                  {deliveryRatePerKm > 0 ? (
+                    <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-800 ring-1 ring-blue-200">
+                      Delivery: ₹{deliveryRatePerKm}/{isBrickSubCategory ? "brick" : "block"}/km
+                      {item.distance_km != null
+                        ? ` (~₹${(deliveryRatePerKm * item.distance_km).toFixed(2)}/${
+                            isBrickSubCategory ? "brick" : "block"
+                          } at ${item.distance_km} km)`
+                        : ""}
+                    </span>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -741,6 +771,35 @@ export function BricksOrderMatrixPage() {
                 ) : null}
               </div>
             </div>
+          </div>
+        ) : null}
+
+        {/* Distance-based Delivery Charge Details */}
+        {deliveryRatePerKm > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50/90 px-4 py-3 text-xs text-blue-950">
+            <div className="flex items-start gap-2.5">
+              <Truck size={16} className="mt-0.5 shrink-0 text-blue-700" />
+              <div>
+                <strong className="font-extrabold">
+                  Distance Delivery Charge: ₹{deliveryRatePerKm} per{" "}
+                  {isBrickSubCategory ? "brick" : "block"} per km
+                </strong>
+                <p className="mt-0.5 text-[11px] text-blue-900">
+                  {item.distance_km != null
+                    ? `Your delivery site is ${item.distance_km} km away from ${
+                        item.store_name || "the yard"
+                      } (₹${(deliveryRatePerKm * item.distance_km).toFixed(2)}/${
+                        isBrickSubCategory ? "brick" : "block"
+                      }).`
+                    : "Set your exact GPS delivery location to calculate distance-based delivery charges."}
+                </p>
+              </div>
+            </div>
+            {totals.deliveryChargeInr > 0 ? (
+              <span className="rounded-xl bg-white px-3 py-1.5 text-xs font-black text-blue-800 ring-1 ring-blue-200">
+                +₹{totals.deliveryChargeInr.toLocaleString("en-IN")} delivery
+              </span>
+            ) : null}
           </div>
         ) : null}
 
@@ -1612,9 +1671,18 @@ export function BricksOrderMatrixPage() {
               <strong className="text-sm font-black tabular-nums sm:text-xl">
                 ₹{finalGrandTotalInr.toLocaleString("en-IN")}
               </strong>
-              {totals.unloadingChargeInr > 0 ? (
+              {totals.unloadingChargeInr > 0 || totals.deliveryChargeInr > 0 ? (
                 <span className="hidden text-[10px] text-amber-200 sm:block">
-                  Incl. ₹{totals.unloadingChargeInr.toLocaleString("en-IN")} unloading
+                  {[
+                    totals.unloadingChargeInr > 0
+                      ? `Incl. ₹${totals.unloadingChargeInr.toLocaleString("en-IN")} unloading`
+                      : null,
+                    totals.deliveryChargeInr > 0
+                      ? `₹${totals.deliveryChargeInr.toLocaleString("en-IN")} delivery (${item.distance_km} km)`
+                      : null
+                  ]
+                    .filter(Boolean)
+                    .join(" + ")}
                 </span>
               ) : null}
             </div>

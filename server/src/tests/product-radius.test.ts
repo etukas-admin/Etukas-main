@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   calculateDistanceKm,
   evaluateProductDeliveryRange,
-  resolveEffectiveDeliveryRadiusKm
+  resolveEffectiveDeliveryRadiusKm,
+  selectDynamicRadiusListings
 } from "../utils/geo.js";
 
 describe("Product Delivery Radius Filtering", () => {
@@ -32,9 +33,13 @@ describe("Product Delivery Radius Filtering", () => {
     expect(distHyderabad).toBeLessThan(430);
   });
 
-  it("prioritizes product-level deliveryRadiusKm over store default serviceRadiusKm", () => {
+  it("prioritizes product-level deliveryRadiusKm over store default serviceRadiusKm and supports 500+ km up to 5000 km", () => {
     expect(resolveEffectiveDeliveryRadiusKm(10, 30)).toBe(10);
     expect(resolveEffectiveDeliveryRadiusKm(80, 25)).toBe(80);
+    expect(resolveEffectiveDeliveryRadiusKm(500, 25)).toBe(500);
+    expect(resolveEffectiveDeliveryRadiusKm(1000, 25)).toBe(1000);
+    expect(resolveEffectiveDeliveryRadiusKm(2000, 25)).toBe(2000);
+    expect(resolveEffectiveDeliveryRadiusKm(9999, 25)).toBe(5000);
     expect(resolveEffectiveDeliveryRadiusKm(null, 40)).toBe(40);
     expect(resolveEffectiveDeliveryRadiusKm(undefined, undefined)).toBe(25);
   });
@@ -112,5 +117,44 @@ describe("Product Delivery Radius Filtering", () => {
       productRadiusKm: 20
     });
     expect(differentCity.isDeliverable).toBe(false);
+  });
+
+  it("progressively expands dynamic radius (25 -> 40 -> 60 -> 100 -> 500+) and always includes 500+ km manufacturers", () => {
+    const local12 = { id: "local-12", distanceKm: 12, deliveryRadiusKm: 25 };
+    const mid35 = { id: "mid-35", distanceKm: 35, deliveryRadiusKm: 40 };
+    const mid55 = { id: "mid-55", distanceKm: 55, deliveryRadiusKm: 60 };
+    const far88 = { id: "far-88", distanceKm: 88, deliveryRadiusKm: 100 };
+    const mfg650 = { id: "mfg-650", distanceKm: 650, deliveryRadiusKm: 1000 };
+
+    // 1. Local seller within 25 km stops at 25 km tier AND includes 500+ km manufacturer
+    const res25 = selectDynamicRadiusListings([local12, mid35, mfg650], true);
+    expect(res25.appliedRadiusKm).toBe(25);
+    expect(res25.radiusExpanded).toBe(false);
+    expect(res25.includesLongRangeManufacturers).toBe(true);
+    expect(res25.items.map((i) => i.id)).toEqual(["local-12", "mfg-650"]);
+
+    // 2. No seller within 25 km -> expands to 40 km
+    const res40 = selectDynamicRadiusListings([mid35, mid55, mfg650], true);
+    expect(res40.appliedRadiusKm).toBe(40);
+    expect(res40.radiusExpanded).toBe(true);
+    expect(res40.items.map((i) => i.id)).toEqual(["mid-35", "mfg-650"]);
+
+    // 3. No seller within 40 km -> expands to 60 km
+    const res60 = selectDynamicRadiusListings([mid55, far88, mfg650], true);
+    expect(res60.appliedRadiusKm).toBe(60);
+    expect(res60.radiusExpanded).toBe(true);
+    expect(res60.items.map((i) => i.id)).toEqual(["mid-55", "mfg-650"]);
+
+    // 4. No seller within 60 km -> expands to 100 km
+    const res100 = selectDynamicRadiusListings([far88, mfg650], true);
+    expect(res100.appliedRadiusKm).toBe(100);
+    expect(res100.radiusExpanded).toBe(true);
+    expect(res100.items.map((i) => i.id)).toEqual(["far-88", "mfg-650"]);
+
+    // 5. Only 500+ km manufacturer available -> expands to 1000 km tier and displays it
+    const res1000 = selectDynamicRadiusListings([mfg650], true);
+    expect(res1000.appliedRadiusKm).toBe(1000);
+    expect(res1000.radiusExpanded).toBe(true);
+    expect(res1000.items.map((i) => i.id)).toEqual(["mfg-650"]);
   });
 });

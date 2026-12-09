@@ -65,7 +65,7 @@ import {
   type ServiceDirectoryItem
 } from "./categoryVisuals";
 import { TMT_MASTER_BRANDS } from "../../types/tmt";
-import { BRICKS_MASTER_CATALOG, BRICKS_SUBCATEGORIES } from "../../types/bricks";
+import { BRICKS_SUBCATEGORIES } from "../../types/bricks";
 import { CEMENT_MASTER_BRANDS } from "../../types/cement";
 
 function CategoryThumbnail({
@@ -1315,17 +1315,17 @@ export function CategoriesPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h3 className="text-sm font-extrabold text-etukas-black">
-                          Bricks &amp; Blocks — Telangana &amp; AP Kilns &amp; AAC Brands
+                          Bricks &amp; Blocks — All Bricks Categories
                         </h3>
                         <p className="text-[11px] text-gray-500">
-                          Red Clay (Karimnagar, Krishna, Kadiyam), Fly Ash, AAC Blocks &amp; Concrete Blocks with Wall Calculator
+                          Clay Bricks, Fly Ash Bricks, AAC Blocks, Cement Bricks &amp; Concrete Blocks with Wall Calculator
                         </p>
                       </div>
                       <Link
                         to="/products/bricks-blocks"
                         className="text-xs font-extrabold text-etukas-red hover:underline"
                       >
-                        Explore All 4 Categories &rarr;
+                        Explore All Categories &rarr;
                       </Link>
                     </div>
                     <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
@@ -1339,25 +1339,7 @@ export function CategoriesPage() {
                             {sub.shortName}
                           </span>
                           <span className="block text-[10px] font-bold text-etukas-red">
-                            {sub.teluguTitle} • {sub.isCode}
-                          </span>
-                        </Link>
-                      ))}
-                      {BRICKS_MASTER_CATALOG.slice(0, 6).map((item) => (
-                        <Link
-                          key={item.id}
-                          to={`/products/bricks-blocks/${encodeURIComponent(
-                            item.category_slug
-                          )}/${encodeURIComponent(item.slug)}`}
-                          className="shrink-0 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-left transition hover:border-etukas-red hover:bg-etukas-pink/50"
-                        >
-                          <span className="block text-xs font-extrabold text-etukas-black">
-                            {item.name}
-                          </span>
-                          <span className="block text-[10px] font-bold text-etukas-red">
-                            {item.sub_category === "aac-blocks"
-                              ? `₹${item.starting_price_per_cbm_inr.toLocaleString("en-IN")}/CBM`
-                              : `₹${item.starting_price_per_piece_inr}/pc`}
+                            {sub.isCode}
                           </span>
                         </Link>
                       ))}

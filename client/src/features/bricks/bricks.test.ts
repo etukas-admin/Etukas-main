@@ -2,14 +2,18 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   BRICKS_MASTER_CATALOG,
   BRICKS_SUBCATEGORIES,
+  buildDefaultVariantsForSubCategory,
+  calculateBricksDeliveryChargeInr,
   calculateUnloadingChargeInr,
   calculateWallMaterialEstimate,
   cbmToBrass,
   cbmToPieces,
   computeBricksCrossSellItems,
+  defaultBulkSlabsForSubCategory,
   getApplicableBulkSlab,
   piecesToCbm,
-  recommendBricksVehicle
+  recommendBricksVehicle,
+  type BricksCatalogItem
 } from "../../types/bricks";
 import {
   clearBricksCartBatches,
@@ -20,42 +24,81 @@ import {
   upsertBricksCartBatch
 } from "./bricksCartStore";
 
-describe("Bricks & Blocks domain calculations & master catalog", () => {
-  it("exposes all 4 core sub-categories, 4 clay brick regional origins, and all 7 AAC brands", () => {
+function makeSampleBricksItem(overrides?: Partial<BricksCatalogItem>): BricksCatalogItem {
+  const subCategory = overrides?.sub_category ?? "red-clay-bricks";
+  const variants =
+    overrides?.variants ??
+    buildDefaultVariantsForSubCategory({
+      subCategory,
+      slug: overrides?.slug ?? "kakinada-red-bricks",
+      basePiecePriceInr: 10,
+      baseCbmPriceInr: 4650
+    });
+  return {
+    id: "listing-1",
+    sub_category: subCategory,
+    category_slug: subCategory,
+    slug: "kakinada-red-bricks",
+    name: "Kakinada 1st Class Clay Bricks",
+    origin_or_brand: "Kakinada Kilns",
+    origin_region: "Kakinada, Andhra Pradesh",
+    area_name: "Kakinada",
+    tagline: "Kiln fired clay bricks",
+    is_code: "IS 1077",
+    compressive_strength_mpa: "8.0 MPa",
+    water_absorption: "< 15%",
+    dry_density_kg_m3: "1,850 kg/m³",
+    quick_spec_pill: '9" × 4" × 3" | Kiln Fired',
+    badge_text: "Verified Yard Rate",
+    monogram: "KK",
+    accent_from: "#b91c1c",
+    accent_to: "#7f1d1d",
+    starting_price_per_piece_inr: 10,
+    starting_price_per_cbm_inr: 4500,
+    moq: 500,
+    moq_unit: subCategory === "aac-blocks" ? "CBM" : "Bricks",
+    moq_label: "MOQ: 500 Bricks",
+    gst_percent: 12,
+    show_breakage_note: true,
+    supports_cbm_toggle: subCategory === "aac-blocks" || subCategory === "concrete-blocks",
+    unloading: { mode: "extra", charge_per_1000_bricks_inr: 500 },
+    delivery_charge_per_brick_per_km_inr: 0,
+    delivery_radius_km: 50,
+    bulk_slabs: defaultBulkSlabsForSubCategory(subCategory),
+    variants,
+    store_product_id: "sp-1",
+    store_id: "store-1",
+    store_name: "Kakinada Kiln Yard",
+    store_city: "Kakinada",
+    distance_km: 10,
+    has_live_seller_listing: true,
+    ...overrides
+  };
+}
+
+describe("Bricks & Blocks domain calculations & categories", () => {
+  it("exposes all 5 clean English sub-categories without Telugu or fixed regional catalog items", () => {
+    expect(BRICKS_MASTER_CATALOG).toHaveLength(0);
     expect(BRICKS_SUBCATEGORIES.map((s) => s.slug)).toEqual([
       "red-clay-bricks",
       "fly-ash-bricks",
       "aac-blocks",
+      "cement-bricks",
       "concrete-blocks"
     ]);
-
-    const claySlugs = BRICKS_MASTER_CATALOG.filter(
-      (i) => i.sub_category === "red-clay-bricks"
-    ).map((i) => i.slug);
-    expect(claySlugs).toEqual([
-      "karimnagar-red-bricks",
-      "vijayawada-krishna-bricks",
-      "rajahmundry-kadiyam-bricks",
-      "local-country-bricks"
-    ]);
-
-    const aacSlugs = BRICKS_MASTER_CATALOG.filter(
-      (i) => i.sub_category === "aac-blocks"
-    ).map((i) => i.slug);
-    expect(aacSlugs).toEqual([
-      "birla-aerocon",
-      "ultratech-xtralite",
-      "ncl-buildtek",
-      "magicrete",
-      "acc-aac",
-      "renacon",
-      "nucon"
-    ]);
+    const serialized = JSON.stringify(BRICKS_SUBCATEGORIES);
+    expect(/[\u0C00-\u0C7F]/.test(serialized)).toBe(false);
+    expect(serialized).not.toContain("Karimnagar");
+    expect(serialized).not.toContain("East Godavari");
   });
 
   it("includes exact AAC block CBM conversion densities (83.3, 55.5, 41.6, 37 blocks/CBM)", () => {
-    const birla = BRICKS_MASTER_CATALOG.find((i) => i.slug === "birla-aerocon")!;
-    expect(birla.variants.map((v) => v.blocks_per_cbm)).toEqual([
+    const aacVariants = buildDefaultVariantsForSubCategory({
+      subCategory: "aac-blocks",
+      slug: "aac-sample",
+      baseCbmPriceInr: 4650
+    });
+    expect(aacVariants.map((v) => v.blocks_per_cbm)).toEqual([
       83.3, 55.5, 41.6, 37
     ]);
     expect(cbmToPieces(2, 41.6)).toBe(84);
@@ -64,8 +107,6 @@ describe("Bricks & Blocks domain calculations & master catalog", () => {
   });
 
   it("computes Wall Area -> Brick/Block estimates with door/window deductions and +5% wastage buffer", () => {
-    // 20 x 10 ft = 200 sq.ft gross; 1 door (21) + 1 window (16) = 37 sq.ft; net = 163 sq.ft
-    // 9" full-brick = 163 * 9.24 = 1507 -> +5% = 1583
     const clayEstimate = calculateWallMaterialEstimate({
       subCategory: "red-clay-bricks",
       wallLengthFt: 20,
@@ -108,7 +149,7 @@ describe("Bricks & Blocks domain calculations & master catalog", () => {
 
     expect(
       recommendBricksVehicle({
-        subCategory: "red-clay-bricks",
+        subCategory: "cement-bricks",
         totalPieces: 600,
         totalCbm: 1.33
       })?.label
@@ -147,7 +188,7 @@ describe("Bricks & Blocks domain calculations & master catalog", () => {
     ).toBe("6-Wheeler Lorry");
   });
 
-  it("computes contextual cross-sell add-ons for AAC Blocks vs Red/Fly Ash Bricks", () => {
+  it("computes contextual cross-sell add-ons for AAC Blocks vs Clay/Cement Bricks", () => {
     const aacAddons = computeBricksCrossSellItems({
       subCategory: "aac-blocks",
       totalPieces: 250,
@@ -155,11 +196,10 @@ describe("Bricks & Blocks domain calculations & master catalog", () => {
     });
     expect(aacAddons).toHaveLength(1);
     expect(aacAddons[0].name).toContain("Polymer Block Jointing Mortar");
-    // 6 CBM / 1.5 = 4 bags
     expect(aacAddons[0].recommendedQty).toBe(4);
 
     const clayAddons = computeBricksCrossSellItems({
-      subCategory: "red-clay-bricks",
+      subCategory: "cement-bricks",
       totalPieces: 2000,
       totalCbm: 4.44
     });
@@ -168,14 +208,12 @@ describe("Bricks & Blocks domain calculations & master catalog", () => {
     expect(clayAddons[1].name).toContain("Sand");
   });
 
-  it("evaluates bulk slab discounts and unloading labor charges accurately", () => {
-    const karimnagar = BRICKS_MASTER_CATALOG.find(
-      (i) => i.slug === "karimnagar-red-bricks"
-    )!;
+  it("evaluates bulk slab discounts, unloading labor charges, and per-brick distance delivery charges", () => {
+    const slabs = defaultBulkSlabsForSubCategory("red-clay-bricks");
     const slab = getApplicableBulkSlab({
       totalPieces: 3000,
       totalCbm: 6.67,
-      slabs: karimnagar.bulk_slabs
+      slabs
     });
     expect(slab?.discount_percent).toBe(5);
 
@@ -194,6 +232,21 @@ describe("Bricks & Blocks domain calculations & master catalog", () => {
       unloading: { mode: "included", charge_per_1000_bricks_inr: 500 }
     });
     expect(unloadingIncluded).toBe(0);
+
+    expect(
+      calculateBricksDeliveryChargeInr({
+        totalPieces: 1000,
+        distanceKm: 20,
+        ratePerBrickPerKmInr: 0.1
+      })
+    ).toBe(2000);
+    expect(
+      calculateBricksDeliveryChargeInr({
+        totalPieces: 1000,
+        distanceKm: null,
+        ratePerBrickPerKmInr: 0.1
+      })
+    ).toBe(0);
   });
 });
 
@@ -240,11 +293,12 @@ describe("bricksCartStore batch operations", () => {
     clearBricksCartBatches();
   });
 
-  it("saves bricks + cross-sell add-ons, applies bulk discount & unloading, and updates quantities", () => {
-    const karimnagar = BRICKS_MASTER_CATALOG.find(
-      (i) => i.slug === "karimnagar-red-bricks"
-    )!;
-    const standardVariant = karimnagar.variants[0];
+  it("saves bricks + cross-sell add-ons, applies bulk discount, unloading & distance delivery charge", () => {
+    const sample = makeSampleBricksItem({
+      delivery_charge_per_brick_per_km_inr: 0.1,
+      distance_km: 15
+    });
+    const standardVariant = sample.variants[0];
     const addons = computeBricksCrossSellItems({
       subCategory: "red-clay-bricks",
       totalPieces: 1000,
@@ -252,12 +306,12 @@ describe("bricksCartStore batch operations", () => {
     });
 
     const batch = upsertBricksCartBatch({
-      item: karimnagar,
+      item: sample,
       uomPreference: "pieces",
       piecesByVariantLabel: {
         [standardVariant.label]: 1000
       },
-      variants: karimnagar.variants,
+      variants: sample.variants,
       addons: [{ ...addons[0], quantity: 3 }]
     });
 
@@ -266,6 +320,7 @@ describe("bricksCartStore batch operations", () => {
     expect(totals.totalPieces).toBe(1000);
     expect(totals.appliedSlab?.discount_percent).toBe(2.5);
     expect(totals.unloadingChargeInr).toBe(500);
+    expect(totals.deliveryChargeInr).toBe(1500);
     expect(totals.addonsTotalInr).toBe(3 * addons[0].unitPriceInr);
     expect(totals.vehicle?.label).toBe("Tractor Trolley");
 
@@ -277,9 +332,19 @@ describe("bricksCartStore batch operations", () => {
   });
 
   it("preserves live seller add-on storeProductId and sums unrounded CBM across sizes", () => {
-    const birla = BRICKS_MASTER_CATALOG.find((i) => i.slug === "birla-aerocon")!;
-    const v1 = birla.variants[0]; // 83.3 blocks/CBM
-    const v2 = birla.variants[1]; // 55.5 blocks/CBM
+    const aacItem = makeSampleBricksItem({
+      sub_category: "aac-blocks",
+      category_slug: "aac-blocks",
+      slug: "aac-partner-blocks",
+      name: "Partner AAC Blocks",
+      moq: 5,
+      moq_unit: "CBM",
+      unloading: { mode: "included", charge_per_1000_bricks_inr: 0 },
+      store_product_id: "sp-aac-1",
+      store_id: "store-1"
+    });
+    const v1 = aacItem.variants[0]; // 83.3 blocks/CBM
+    const v2 = aacItem.variants[1]; // 55.5 blocks/CBM
     const mortar = computeBricksCrossSellItems({
       subCategory: "aac-blocks",
       totalPieces: 200,
@@ -287,13 +352,13 @@ describe("bricksCartStore batch operations", () => {
     })[0];
 
     const batch = upsertBricksCartBatch({
-      item: { ...birla, store_product_id: "sp-aac-1", store_id: "store-1" },
+      item: aacItem,
       uomPreference: "cbm",
       piecesByVariantLabel: {
-        [v1.label]: 100, // 1.20048 CBM
-        [v2.label]: 100  // 1.80180 CBM -> sum = 3.00228 -> 3.00 CBM
+        [v1.label]: 100,
+        [v2.label]: 100
       },
-      variants: birla.variants,
+      variants: aacItem.variants,
       addons: [
         {
           ...mortar,

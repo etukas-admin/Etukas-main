@@ -36,6 +36,7 @@ import { clearTmtCartBatches } from "../tmt/tmtCartStore";
 import { clearBricksCartBatches } from "../bricks/bricksCartStore";
 import { clearCementCartBatches } from "../cement/cementCartStore";
 import {
+  calculateBricksDeliveryChargeInr,
   calculateUnloadingChargeInr,
   getApplicableBulkSlab,
   type BricksBulkSlab,
@@ -218,6 +219,8 @@ export function CheckoutPage() {
     const effectivePriceByItemId = new Map<string, number>();
     const canDecrementByItemId = new Map<string, boolean>();
     let unloadingTotalMinor = 0;
+    let bricksDeliveryTotalMinor = 0;
+    const customDeliveryItemIds = new Set<string>();
 
     for (const [, group] of groupBySp.entries()) {
       const sampleMeta = group[0]._batchPricing;
@@ -231,6 +234,8 @@ export function CheckoutPage() {
           moqUnit: "Bricks" | "CBM" | "Blocks";
           bulkSlabs: BricksBulkSlab[];
           unloading: BricksUnloadingConfig;
+          deliveryChargePerBrickPerKmInr?: number;
+          distanceKm?: number | null;
         };
         const totalPieces = group.reduce((s, x) => s + x.quantity, 0);
         const totalCbm = Number(
@@ -283,6 +288,18 @@ export function CheckoutPage() {
               unloading: meta.unloading
             }) * 100;
         }
+
+        const customBricksDeliveryInr = calculateBricksDeliveryChargeInr({
+          totalPieces,
+          distanceKm: meta.distanceKm,
+          ratePerBrickPerKmInr: meta.deliveryChargePerBrickPerKmInr
+        });
+        if (customBricksDeliveryInr > 0) {
+          bricksDeliveryTotalMinor += Math.round(customBricksDeliveryInr * 100);
+          for (const it of group) {
+            customDeliveryItemIds.add(it.id);
+          }
+        }
       } else if (sampleMeta?.kind === "cement") {
         const meta = sampleMeta as {
           kind: "cement";
@@ -333,12 +350,19 @@ export function CheckoutPage() {
       const unitPrice = effectivePriceByItemId.get(it.id) ?? it.priceMinor;
       return sum + unitPrice * it.quantity;
     }, 0);
+    const nonCustomDeliverySubtotalMinor = items.reduce((sum, it) => {
+      if (customDeliveryItemIds.has(it.id)) return sum;
+      const unitPrice = effectivePriceByItemId.get(it.id) ?? it.priceMinor;
+      return sum + unitPrice * it.quantity;
+    }, 0);
 
     return {
       effectivePriceByItemId,
       canDecrementByItemId,
       sellingPriceMinor,
       discountedPriceMinor,
+      nonCustomDeliverySubtotalMinor,
+      bricksDeliveryTotalMinor,
       unloadingTotalMinor
     };
   }, [items]);
@@ -348,7 +372,14 @@ export function CheckoutPage() {
   const unloadingTotalMinor = resolvedPricing.unloadingTotalMinor;
   const discountMinor = Math.max(0, sellingPriceMinor - discountedPriceMinor);
   const protectPromiseFeeMinor = 4900; // ₹49 nominal protection & site inspection fee
-  const deliveryFeeMinor = discountedPriceMinor > 500000 ? 0 : 25000; // Free delivery above ₹5000
+  const standardDeliveryFeeMinor =
+    resolvedPricing.nonCustomDeliverySubtotalMinor > 0
+      ? resolvedPricing.nonCustomDeliverySubtotalMinor > 500000
+        ? 0
+        : 25000
+      : 0;
+  const deliveryFeeMinor =
+    resolvedPricing.bricksDeliveryTotalMinor + standardDeliveryFeeMinor; // Free standard delivery above ₹5000
   const totalAmountMinor =
     discountedPriceMinor + unloadingTotalMinor + protectPromiseFeeMinor + deliveryFeeMinor;
   const totalSavingsMinor = discountMinor;

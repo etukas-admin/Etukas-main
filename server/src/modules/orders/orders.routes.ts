@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import crypto, { randomUUID } from "node:crypto";
 import { Router } from "express";
 import {
+  calculateBricksDeliveryChargeInr,
   calculateCementUnloadingInr,
   calculateUnloadingChargeInr,
   cancelOrderSchema,
@@ -29,7 +30,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
 import { requireAuth, requireRole, type AuthUser } from "../../middleware/auth.js";
-import { isMissingColumnError } from "../../utils/geo.js";
+import { calculateDistanceKm, isMissingColumnError, parseCoordinate } from "../../utils/geo.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
 import {
   decrementBricksMetadataStock,
@@ -1057,6 +1058,7 @@ ordersRouter.post("/", async (req, res, next) => {
       { productId: string; meta: ReturnType<typeof resolveCementListingMetadata> & object; variantQtys: Map<string, number> }
     >();
     const unloadingMinorByStoreId = new Map<string, number>();
+    const bricksDeliveryMinorByStoreId = new Map<string, number>();
 
     // Pre-pass: group multi-variant Bricks & Cement lines per StoreProduct so listing-level MOQ, bulk slabs, and unloading match cart totals
     type ResolvedSpecialLine =
@@ -1233,6 +1235,29 @@ ordersRouter.post("/", async (req, res, next) => {
               sp.store.id,
               (unloadingMinorByStoreId.get(sp.store.id) ?? 0) + Math.round(unloadingInr * 100)
             );
+          }
+        }
+
+        const perBrickPerKmRate = Number(bricksMeta.delivery_charge_per_brick_per_km_inr ?? 0);
+        if (perBrickPerKmRate > 0) {
+          const custLat = parseCoordinate(deliveryAddress?.latitude);
+          const custLng = parseCoordinate(deliveryAddress?.longitude);
+          const stLat = parseCoordinate((sp.store as any)?.latitude);
+          const stLng = parseCoordinate((sp.store as any)?.longitude);
+          if (custLat !== null && custLng !== null && stLat !== null && stLng !== null) {
+            const distKm = calculateDistanceKm(custLat, custLng, stLat, stLng);
+            const bricksDeliveryInr = calculateBricksDeliveryChargeInr({
+              totalPieces,
+              distanceKm: distKm,
+              ratePerBrickPerKmInr: perBrickPerKmRate
+            });
+            if (bricksDeliveryInr > 0) {
+              bricksDeliveryMinorByStoreId.set(
+                sp.store.id,
+                (bricksDeliveryMinorByStoreId.get(sp.store.id) ?? 0) +
+                  Math.round(bricksDeliveryInr * 100)
+              );
+            }
           }
         }
       } else if (cementMeta) {
@@ -1518,12 +1543,32 @@ ordersRouter.post("/", async (req, res, next) => {
     const storeSubtotals = storeEntries.map(([, groupItems]) =>
       groupItems.reduce((sum, it) => sum + it.totalMinor, 0)
     );
-    const checkoutSubtotalMinor = storeSubtotals.reduce((sum, v) => sum + v, 0);
+    const standardDeliverySubtotals = storeEntries.map(([groupStoreId], idx) =>
+      (bricksDeliveryMinorByStoreId.get(groupStoreId) ?? 0) > 0 ? 0 : storeSubtotals[idx]
+    );
+    const standardDeliveryTotalSubtotal = standardDeliverySubtotals.reduce(
+      (sum, v) => sum + v,
+      0
+    );
 
     // Checkout-wide fee calculation matching CheckoutPage (allocated once across the checkout)
-    const checkoutDeliveryFeeMinor = checkoutSubtotalMinor > 500000 ? 0 : 25000;
+    const checkoutDeliveryFeeMinor =
+      standardDeliveryTotalSubtotal > 0
+        ? standardDeliveryTotalSubtotal > 500000
+          ? 0
+          : 25000
+        : 0;
     const checkoutProtectFeeMinor = 4900;
-    const deliveryAllocations = allocateProportionalFees(storeSubtotals, checkoutDeliveryFeeMinor);
+    const standardDeliveryAllocations = allocateProportionalFees(
+      standardDeliverySubtotals,
+      checkoutDeliveryFeeMinor
+    );
+    const deliveryAllocations = storeEntries.map(([groupStoreId], idx) => {
+      const customBricksDelivery = bricksDeliveryMinorByStoreId.get(groupStoreId) ?? 0;
+      return customBricksDelivery > 0
+        ? customBricksDelivery
+        : standardDeliveryAllocations[idx];
+    });
     const protectAllocations = allocateProportionalFees(storeSubtotals, checkoutProtectFeeMinor);
 
     const nowIso = new Date().toISOString();

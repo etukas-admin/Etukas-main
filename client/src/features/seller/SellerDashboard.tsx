@@ -99,7 +99,7 @@ type InventoryRow = {
   description: string;
 };
 
-const DELIVERY_RADIUS_PRESETS = [5, 10, 25, 50, 100] as const;
+const DELIVERY_RADIUS_PRESETS = [25, 40, 60, 100, 250, 500, 1000] as const;
 
 function defaultUnitForCategory(catId: string): string {
   switch (catId) {
@@ -488,7 +488,7 @@ function SellerDashboardContent() {
       discountMinor: newProdDiscount ? Math.round(Number(newProdDiscount) * 100) : 0,
       stockQuantity: Number(newProdStock),
       minOrderQuantity: newProdMinOrder ? Math.max(1, Number(newProdMinOrder)) : 1,
-      deliveryRadiusKm: Math.min(500, Math.max(1, Math.round(Number(newProdDeliveryRadius) || 25))),
+      deliveryRadiusKm: Math.min(5000, Math.max(1, Math.round(Number(newProdDeliveryRadius) || 25))),
       imageBase64: newProdImageBase64,
       description: newProdDescription.trim() || newProdName.trim()
     }),
@@ -1851,6 +1851,11 @@ function SellerDashboardContent() {
                               <span className="rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold text-orange-800">
                                 {activeBricksCount} sizes • {bricksMeta.unloading.mode === "included" ? "Unloading Incl." : "Unloading Extra"}
                               </span>
+                              {(bricksMeta.delivery_charge_per_brick_per_km_inr ?? 0) > 0 ? (
+                                <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
+                                  Delivery: ₹{bricksMeta.delivery_charge_per_brick_per_km_inr}/pc/km
+                                </span>
+                              ) : null}
                             </div>
                           ) : cementMeta ? (
                             <div className="mt-1 flex flex-wrap gap-1">
@@ -2006,6 +2011,11 @@ function SellerDashboardContent() {
                             <span className="rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold text-orange-800">
                               {fullListing.product.bricksMetadata.variants.filter((v) => v.is_active !== false).length} sizes • {fullListing.product.bricksMetadata.unloading.mode === "included" ? "Unloading Incl." : "Unloading Extra"}
                             </span>
+                            {(fullListing.product.bricksMetadata.delivery_charge_per_brick_per_km_inr ?? 0) > 0 ? (
+                              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
+                                Delivery: ₹{fullListing.product.bricksMetadata.delivery_charge_per_brick_per_km_inr}/pc/km
+                              </span>
+                            ) : null}
                           </div>
                         ) : fullListing?.product?.cementMetadata ? (
                           <div className="mt-1 flex flex-wrap gap-1">
@@ -2471,11 +2481,11 @@ function SellerDashboardContent() {
                           required
                           type="number"
                           min="1"
-                          max="500"
+                          max="5000"
                           step="1"
                           value={newProdDeliveryRadius}
                           onChange={(e) => setNewProdDeliveryRadius(e.target.value)}
-                          placeholder="Enter radius in km (1 - 500)"
+                          placeholder="Enter radius in km (1 - 5000)"
                           className="bg-white"
                         />
                         <span className="text-xs font-bold text-gray-600 shrink-0">km from store</span>
@@ -2808,7 +2818,7 @@ function SellerDashboardContent() {
                         discountMinor: editingProduct.discount ? Math.round(Number(editingProduct.discount) * 100) : 0,
                         stockQuantity: Number(editingProduct.stock),
                         minOrderQuantity: editingProduct.minOrder ? Math.max(1, Number(editingProduct.minOrder)) : 1,
-                        deliveryRadiusKm: Math.min(500, Math.max(1, Math.round(Number(editingProduct.deliveryRadiusKm) || 25))),
+                        deliveryRadiusKm: Math.min(5000, Math.max(1, Math.round(Number(editingProduct.deliveryRadiusKm) || 25))),
                         description: editingProduct.description.trim()
                       });
                     }}
@@ -2947,11 +2957,11 @@ function SellerDashboardContent() {
                           required
                           type="number"
                           min="1"
-                          max="500"
+                          max="5000"
                           step="1"
                           value={editingProduct.deliveryRadiusKm}
                           onChange={(e) => setEditingProduct({ ...editingProduct, deliveryRadiusKm: e.target.value })}
-                          placeholder="e.g. 25"
+                          placeholder="e.g. 25 or 500"
                           className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                         />
                         <span className="text-xs font-bold text-gray-600 shrink-0">km</span>

@@ -1,17 +1,25 @@
 import { Router } from "express";
 import { productQuerySchema } from "@etukas/shared";
 import { prisma } from "../../config/prisma.js";
-import { evaluateProductDeliveryRange, isMissingColumnError, parseCoordinate } from "../../utils/geo.js";
+import {
+  evaluateProductDeliveryRange,
+  isMissingColumnError,
+  parseCoordinate,
+  selectDynamicRadiusListings
+} from "../../utils/geo.js";
 import { HttpError, sendOk } from "../../utils/http.js";
 import { loadOrders } from "../orders/orders.routes.js";
+import { resolveBricksListingMetadata } from "../bricks/bricks.store.js";
 
 export const productsRouter = Router();
 
-function formatStoreProduct<T extends { product: { id: string; images: Array<{ id: string; productId: string; url: string; altText: string; sortOrder: number; metadata?: unknown }> } }>(item: T) {
+function formatStoreProduct<T extends { id: string; product: { id: string; category?: { slug?: string } | null; tmtMetadata?: unknown; images: Array<{ id: string; productId: string; url: string; altText: string; sortOrder: number; metadata?: unknown }> } }>(item: T) {
+  const bricksMetadata = resolveBricksListingMetadata(item);
   return {
     ...item,
     product: {
       ...item.product,
+      ...(bricksMetadata ? { bricksMetadata } : {}),
       images: item.product.images.map((img) => ({
         id: img.id,
         productId: img.productId,
@@ -197,8 +205,19 @@ productsRouter.get("/", async (req, res, next) => {
         })
         .filter((item) => item.isDeliverable);
 
+      const isBricksQuery = query.category === "bricks-blocks";
+      const finalDeliverable = isBricksQuery
+        ? selectDynamicRadiusListings(deliverableItems, true)
+        : {
+            items: deliverableItems,
+            appliedRadiusKm: null,
+            radiusExpanded: false,
+            includesLongRangeManufacturers: false
+          };
+
+      const finalItems = finalDeliverable.items;
       if (query.sort === "relevance") {
-        deliverableItems.sort((a, b) => {
+        finalItems.sort((a, b) => {
           const distA = a.distanceKm ?? Number.POSITIVE_INFINITY;
           const distB = b.distanceKm ?? Number.POSITIVE_INFINITY;
           if (distA !== distB) return distA - distB;
@@ -206,13 +225,20 @@ productsRouter.get("/", async (req, res, next) => {
         });
       }
 
-      const total = deliverableItems.length;
-      const paged = deliverableItems.slice(skip, skip + query.pageSize);
+      const total = finalItems.length;
+      const paged = finalItems.slice(skip, skip + query.pageSize);
       return sendOk(res, paged, 200, {
         page: query.page,
         pageSize: query.pageSize,
         total,
-        radiusFiltered: true
+        radiusFiltered: true,
+        ...(isBricksQuery
+          ? {
+              appliedRadiusKm: finalDeliverable.appliedRadiusKm,
+              radiusExpanded: finalDeliverable.radiusExpanded,
+              includesLongRangeManufacturers: finalDeliverable.includesLongRangeManufacturers
+            }
+          : {})
       });
     }
 

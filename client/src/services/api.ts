@@ -242,7 +242,7 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function requestApiPayload<T>(path: string, init: RequestInit = {}): Promise<ApiResponse<T> & { ok: true }> {
   if (init.signal?.aborted) {
     const abortError = new Error("Request was aborted");
     abortError.name = "AbortError";
@@ -343,7 +343,20 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       payload.error?.details
     );
   }
+  return payload;
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const payload = await requestApiPayload<T>(path, init);
   return payload.data;
+}
+
+export async function apiWithMeta<T, M = Record<string, unknown>>(
+  path: string,
+  init: RequestInit = {}
+): Promise<{ data: T; meta?: M }> {
+  const payload = await requestApiPayload<T>(path, init);
+  return { data: payload.data, meta: payload.meta as M | undefined };
 }
 
 export const marketplaceApi = {
@@ -555,6 +568,52 @@ export const marketplaceApi = {
     return api<BricksCatalogItem[]>(qs ? `/bricks/catalog?${qs}` : "/bricks/catalog", {
       signal: options?.signal
     });
+  },
+  bricksCatalogWithMeta: async (
+    params?: {
+      subCategory?: BricksSubCategory | "all";
+      q?: string;
+      city?: string;
+      latitude?: number;
+      longitude?: number;
+    },
+    options?: RequestOptions
+  ): Promise<{
+    items: BricksCatalogItem[];
+    meta: {
+      total: number;
+      appliedRadiusKm?: number | null;
+      radiusExpanded?: boolean;
+      includesLongRangeManufacturers?: boolean;
+    };
+  }> => {
+    const query = new URLSearchParams();
+    if (params?.subCategory) query.set("subCategory", params.subCategory);
+    if (params?.q) query.set("q", params.q);
+    if (params?.city) query.set("city", params.city);
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    const qs = query.toString();
+    const res = await apiWithMeta<
+      BricksCatalogItem[],
+      {
+        total?: number;
+        appliedRadiusKm?: number | null;
+        radiusExpanded?: boolean;
+        includesLongRangeManufacturers?: boolean;
+      }
+    >(qs ? `/bricks/catalog?${qs}` : "/bricks/catalog", {
+      signal: options?.signal
+    });
+    return {
+      items: res.data,
+      meta: {
+        total: res.meta?.total ?? res.data.length,
+        appliedRadiusKm: res.meta?.appliedRadiusKm ?? null,
+        radiusExpanded: Boolean(res.meta?.radiusExpanded),
+        includesLongRangeManufacturers: Boolean(res.meta?.includesLongRangeManufacturers)
+      }
+    };
   },
   bricksItemBySlug: (
     categorySlug: string,
@@ -925,9 +984,12 @@ export type StoreProduct = {
   product: {
     id: string;
     name: string;
+    slug?: string;
     description: string;
     unit: string;
     brand?: string | null;
+    bricksMetadata?: BricksMetadata | null;
+    tmtMetadata?: unknown;
     images: { id?: string; productId?: string; url: string; altText: string }[];
     category: Category;
   };

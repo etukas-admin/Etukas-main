@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { BricksSubCategory } from "@etukas/shared";
 import { HttpError, sendOk } from "../../utils/http.js";
 import { parseCoordinate } from "../../utils/geo.js";
-import { getBricksItemDetail, getMergedBricksCatalog } from "./bricks.store.js";
+import { getBricksItemDetail, getDynamicBricksCatalog } from "./bricks.store.js";
 
 export const bricksRouter = Router();
 
@@ -14,6 +14,7 @@ const catalogQuerySchema = z.object({
       "red-clay-bricks",
       "fly-ash-bricks",
       "aac-blocks",
+      "cement-bricks",
       "concrete-blocks"
     ])
     .optional()
@@ -27,14 +28,19 @@ const catalogQuerySchema = z.object({
 bricksRouter.get("/catalog", async (req, res, next) => {
   try {
     const query = catalogQuerySchema.parse(req.query);
-    const items = await getMergedBricksCatalog({
+    const result = await getDynamicBricksCatalog({
       subCategory: query.subCategory as BricksSubCategory | "all",
       q: query.q,
       city: query.city,
       latitude: query.latitude,
       longitude: query.longitude
     });
-    return sendOk(res, items, 200, { total: items.length });
+    return sendOk(res, result.items, 200, {
+      total: result.items.length,
+      appliedRadiusKm: result.appliedRadiusKm,
+      radiusExpanded: result.radiusExpanded,
+      includesLongRangeManufacturers: result.includesLongRangeManufacturers
+    });
   } catch (error) {
     next(error);
   }

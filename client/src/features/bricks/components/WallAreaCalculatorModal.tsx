@@ -175,7 +175,7 @@ export function WallAreaCalculatorModal({
               <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
                 Material Type
               </span>
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                 {BRICKS_SUBCATEGORIES.map((sc) => {
                   const active = sc.slug === subCategory;
                   return (

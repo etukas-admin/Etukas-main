@@ -15,12 +15,10 @@ import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import type { SellerProductListing } from "../../services/api";
 import {
-  BRICKS_MASTER_CATALOG,
   BRICKS_SUBCATEGORIES,
   buildDefaultVariantsForSubCategory,
   defaultBulkSlabsForSubCategory,
   getBricksSubCategoryInfo,
-  type BricksBulkSlab,
   type BricksPricingUnit,
   type BricksSubCategory,
   type SellerBricksListingInput,
@@ -61,7 +59,7 @@ interface BricksSellerConfiguratorProps {
   onSubmit: (payload: SellerBricksListingInput) => Promise<void> | void;
 }
 
-const DELIVERY_RADIUS_PRESETS = [5, 10, 25, 50, 100] as const;
+const DELIVERY_RADIUS_PRESETS = [25, 40, 60, 100, 250, 500, 1000] as const;
 
 function buildInitialVariantRows(
   subCategory: BricksSubCategory,
@@ -128,26 +126,17 @@ export function BricksSellerConfigurator({
   const initialSubCategory: BricksSubCategory =
     existingMeta?.sub_category ?? "red-clay-bricks";
   const initialSubInfo = getBricksSubCategoryInfo(initialSubCategory);
-  const initialMatchingPreset = existingMeta
-    ? BRICKS_MASTER_CATALOG.find(
-        (p) =>
-          p.sub_category === existingMeta.sub_category &&
-          p.slug === existingMeta.item_slug
-      )
-    : BRICKS_MASTER_CATALOG.find((p) => p.slug === "karimnagar-red-bricks");
 
   const [subCategory, setSubCategory] =
     useState<BricksSubCategory>(initialSubCategory);
-  const [presetSlug, setPresetSlug] = useState<string>(
-    existingMeta
-      ? initialMatchingPreset?.slug ?? "custom"
-      : "karimnagar-red-bricks"
-  );
   const [title, setTitle] = useState<string>(
-    editingListing?.product?.name ?? "Karimnagar 1st Class Chamber Red Bricks"
+    editingListing?.product?.name ?? ""
   );
   const [originOrBrand, setOriginOrBrand] = useState<string>(
-    existingMeta?.origin_or_brand ?? "Karimnagar"
+    existingMeta?.origin_or_brand ?? ""
+  );
+  const [areaName, setAreaName] = useState<string>(
+    existingMeta?.area_name ?? storeCity ?? ""
   );
   const [kilnMark, setKilnMark] = useState<string>(
     existingMeta?.kiln_mark ?? ""
@@ -156,7 +145,7 @@ export function BricksSellerConfigurator({
     existingMeta?.is_code ?? initialSubInfo.isCode
   );
   const [compressiveStrength, setCompressiveStrength] = useState<string>(
-    existingMeta?.compressive_strength_mpa ?? "7.5 – 10.0 MPa"
+    existingMeta?.compressive_strength_mpa ?? "7.5 MPa"
   );
   const [pricingUnit, setPricingUnit] = useState<BricksPricingUnit>(
     existingMeta?.pricing_unit ?? initialSubInfo.defaultPricingUnit
@@ -190,6 +179,10 @@ export function BricksSellerConfigurator({
   const [unloadingChargePer1000, setUnloadingChargePer1000] = useState<string>(
     String(existingMeta?.unloading?.charge_per_1000_bricks_inr ?? 500)
   );
+  const [deliveryChargePerBrickPerKm, setDeliveryChargePerBrickPerKm] =
+    useState<string>(
+      String(existingMeta?.delivery_charge_per_brick_per_km_inr ?? 0)
+    );
   const [includeBreakageNote, setIncludeBreakageNote] = useState<boolean>(
     existingMeta ? Boolean(existingMeta.breakage_allowance_note) : initialSubInfo.showBreakageNote
   );
@@ -230,11 +223,6 @@ export function BricksSellerConfigurator({
   const [imageError, setImageError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const subCategoryPresets = useMemo(
-    () => BRICKS_MASTER_CATALOG.filter((item) => item.sub_category === subCategory),
-    [subCategory]
-  );
-
   const handleSubCategoryChange = (nextSub: BricksSubCategory) => {
     setSubCategory(nextSub);
     const info = getBricksSubCategoryInfo(nextSub);
@@ -245,24 +233,26 @@ export function BricksSellerConfigurator({
     setIncludeBreakageNote(info.showBreakageNote);
     setGstPercent(nextSub === "red-clay-bricks" ? "12" : "18");
 
-    const firstPreset = BRICKS_MASTER_CATALOG.find(
-      (item) => item.sub_category === nextSub
-    );
-    if (firstPreset) {
-      setPresetSlug(firstPreset.slug);
-      setTitle(firstPreset.name);
-      setOriginOrBrand(firstPreset.origin_or_brand);
-      setCompressiveStrength(firstPreset.compressive_strength_mpa);
-      setBaseRateInr(
-        String(
-          info.defaultPricingUnit === "cbm"
-            ? firstPreset.starting_price_per_cbm_inr
-            : firstPreset.starting_price_per_piece_inr
-        )
+    if (!editingListing) {
+      const defaultRate =
+        nextSub === "aac-blocks"
+          ? 4500
+          : nextSub === "concrete-blocks"
+          ? 42
+          : nextSub === "fly-ash-bricks"
+          ? 8
+          : 10;
+      setBaseRateInr(String(defaultRate));
+      setCompressiveStrength(
+        nextSub === "aac-blocks" || nextSub === "concrete-blocks"
+          ? "4.0 – 5.0 MPa"
+          : "7.5 MPa"
       );
-      setUnloadingMode(firstPreset.unloading.mode);
+      setUnloadingMode(
+        nextSub === "aac-blocks" ? "included" : "extra"
+      );
       setUnloadingChargePer1000(
-        String(firstPreset.unloading.charge_per_1000_bricks_inr)
+        nextSub === "concrete-blocks" ? "1000" : nextSub === "aac-blocks" ? "0" : "500"
       );
     }
 
@@ -275,44 +265,6 @@ export function BricksSellerConfigurator({
       }))
     );
     setRows(buildInitialVariantRows(nextSub, null));
-  };
-
-  const handleSelectPreset = (slug: string) => {
-    setPresetSlug(slug);
-    if (slug === "custom") {
-      return;
-    }
-    const preset = BRICKS_MASTER_CATALOG.find((item) => item.slug === slug);
-    if (!preset) return;
-    setTitle(preset.name);
-    setOriginOrBrand(preset.origin_or_brand);
-    setIsCode(preset.is_code);
-    setCompressiveStrength(preset.compressive_strength_mpa);
-    setMoq(String(preset.moq));
-    setMoqUnit(preset.moq_unit);
-    setBaseRateInr(
-      String(
-        pricingUnit === "cbm"
-          ? preset.starting_price_per_cbm_inr
-          : preset.starting_price_per_piece_inr
-      )
-    );
-    setRows(
-      preset.variants.map((v) => ({
-        label: v.label,
-        shortLabel: v.short_label,
-        dimensionsLabel: v.dimensions_label,
-        thicknessMm: v.thickness_mm,
-        blocksPerCbm: v.blocks_per_cbm,
-        weightPerPieceKg: v.weight_per_piece_kg,
-        pricePerPieceInr: v.price_per_piece_inr,
-        pricePerCbmInr: v.price_per_cbm_inr,
-        commonUse: v.common_use,
-        stockQuantity: v.stock_quantity,
-        minOrderQuantity: v.min_order_quantity,
-        isActive: v.is_active !== false
-      }))
-    );
   };
 
   const handleAutoCalculatePrices = () => {
@@ -405,9 +357,9 @@ export function BricksSellerConfigurator({
 
     const payload: SellerBricksListingInput = {
       subCategory,
-      presetSlug: presetSlug && presetSlug !== "custom" ? presetSlug : undefined,
       title: title.trim(),
       originOrBrand: originOrBrand.trim(),
+      areaName: areaName.trim() || undefined,
       kilnMark: kilnMark.trim() || undefined,
       isCode: isCode.trim() || "IS 1077",
       compressiveStrengthMpa: compressiveStrength.trim() || "7.5 MPa",
@@ -422,9 +374,13 @@ export function BricksSellerConfigurator({
         unloadingMode === "extra"
           ? Math.max(0, Math.round(Number(unloadingChargePer1000) || 0))
           : 0,
+      deliveryChargePerBrickPerKmInr: Math.min(
+        1000,
+        Math.max(0, Number(deliveryChargePerBrickPerKm) || 0)
+      ),
       includeBreakageNote,
       deliveryRadiusKm: Math.min(
-        500,
+        5000,
         Math.max(1, Math.round(Number(deliveryRadiusKm) || 30))
       ),
       description: description.trim() || undefined,
@@ -459,21 +415,29 @@ export function BricksSellerConfigurator({
     await onSubmit(payload);
   };
 
+  const isBlockSubCat =
+    subCategory === "aac-blocks" || subCategory === "concrete-blocks";
+  const areaTrimmed = areaName.trim();
+  const canAppendAreaToTitle =
+    Boolean(areaTrimmed) &&
+    !title.toLowerCase().includes(areaTrimmed.toLowerCase());
+  const deliveryRateNum = Math.max(0, Number(deliveryChargePerBrickPerKm) || 0);
+
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      {/* 1. Sub-Category & Origin / Brand Selector */}
+      {/* 1. Bricks Category & Product Details */}
       <section className="space-y-4 rounded-2xl border border-gray-200 bg-gray-50/70 p-4">
         <div>
           <h4 className="text-sm font-black text-gray-900">
-            1. Sub-Category &amp; Kiln Origin / Brand
+            1. Bricks Category &amp; Product Details
           </h4>
           <p className="text-xs text-gray-500">
-            Select Brick/Block type and enter your Kiln origin / mark or AAC brand
+            Select a Brick/Block category and include your area name in the product title
           </p>
         </div>
 
-        {/* 4 Core Sub-Category Selector */}
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        {/* 5 Core Bricks & Blocks Category Selector */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
           {BRICKS_SUBCATEGORIES.map((sc) => {
             const active = subCategory === sc.slug;
             return (
@@ -497,7 +461,7 @@ export function BricksSellerConfigurator({
                   {sc.shortName}
                 </span>
                 <span className="block text-[10px] font-semibold text-gray-500">
-                  {sc.teluguTitle} • {sc.isCode}
+                  {sc.isCode}
                 </span>
               </button>
             );
@@ -506,63 +470,59 @@ export function BricksSellerConfigurator({
 
         <div className="grid gap-3 md:grid-cols-2">
           <div>
-            <label className="block text-xs font-bold uppercase text-gray-700">
-              Quick Regional / Brand Preset
-            </label>
-            <select
-              value={presetSlug}
-              onChange={(e) => handleSelectPreset(e.target.value)}
-              className="mt-1 block h-9 w-full rounded-lg border border-gray-300 bg-white px-3 text-xs font-bold text-gray-900 focus:border-orange-500 focus:outline-none"
-            >
-              {subCategoryPresets.map((p) => (
-                <option key={p.slug} value={p.slug}>
-                  {p.name} ({p.origin_or_brand})
-                </option>
-              ))}
-              <option value="custom">+ Custom / Own Kiln or Regional Brand</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold uppercase text-gray-700">
-              Origin / Brand Name *
-            </label>
-            <Input
-              required
-              value={originOrBrand}
-              onChange={(e) => {
-                const nextOrigin = e.target.value;
-                setOriginOrBrand(nextOrigin);
-                if (presetSlug && presetSlug !== "custom") {
-                  const matchedPreset = BRICKS_MASTER_CATALOG.find((p) => p.slug === presetSlug);
-                  if (
-                    matchedPreset &&
-                    nextOrigin.trim().toLowerCase() !==
-                      matchedPreset.origin_or_brand.toLowerCase()
-                  ) {
-                    setPresetSlug("custom");
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-bold uppercase text-gray-700">
+                Product Title (Include Area Name) *
+              </label>
+              {canAppendAreaToTitle ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTitle((prev) =>
+                      prev.trim()
+                        ? `${prev.trim()} - ${areaTrimmed}`
+                        : `${areaTrimmed} ${getBricksSubCategoryInfo(subCategory).shortName}`
+                    )
                   }
-                }
-              }}
-              placeholder="e.g. Karimnagar, Kadiyam, SVB or Birla Aerocon, UltraTech, NCL"
-              className="mt-1 h-9 bg-white text-xs font-bold"
-            />
-            {presetSlug === "custom" ? (
-              <p className="mt-1 text-[10px] font-semibold text-orange-700">
-                Custom Kiln / Brand mode — this listing creates its own card in {getBricksSubCategoryInfo(subCategory).shortName}.
-              </p>
-            ) : null}
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold uppercase text-gray-700">
-              Listing Title *
-            </label>
+                  className="text-[10px] font-extrabold text-orange-700 hover:underline"
+                >
+                  + Add &ldquo;{areaTrimmed}&rdquo; to Title
+                </button>
+              ) : null}
+            </div>
             <Input
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Karimnagar 1st Class Wire-Cut Red Bricks"
+              placeholder={`e.g. ${areaTrimmed || "Kakinada"} 1st Class ${getBricksSubCategoryInfo(subCategory).shortName}`}
+              className="mt-1 h-9 bg-white text-xs font-bold"
+            />
+            <p className="mt-1 text-[10px] text-gray-500">
+              Tip: Add your area/locality name in the title so nearby buyers recognize your kiln or yard.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold uppercase text-gray-700">
+              Area / Kiln Location
+            </label>
+            <Input
+              value={areaName}
+              onChange={(e) => setAreaName(e.target.value)}
+              placeholder="e.g. Kakinada, Vijayawada, Patancheru"
+              className="mt-1 h-9 bg-white text-xs font-bold"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold uppercase text-gray-700">
+              Brand / Kiln / Yard Name *
+            </label>
+            <Input
+              required
+              value={originOrBrand}
+              onChange={(e) => setOriginOrBrand(e.target.value)}
+              placeholder="e.g. Sri Lakshmi Kilns, UltraTech, or Own Yard"
               className="mt-1 h-9 bg-white text-xs font-bold"
             />
           </div>
@@ -575,7 +535,7 @@ export function BricksSellerConfigurator({
               <Input
                 value={kilnMark}
                 onChange={(e) => setKilnMark(e.target.value)}
-                placeholder="e.g. SVB"
+                placeholder="e.g. SLK"
                 className="mt-1 h-9 bg-white text-xs font-bold"
               />
             </div>
@@ -797,6 +757,56 @@ export function BricksSellerConfigurator({
               />
               <span>Display 2%–5% standard unloading breakage allowance note</span>
             </label>
+          </div>
+
+          {/* Delivery Charge by Distance per Brick / Block */}
+          <div className="md:col-span-2 rounded-xl border border-orange-200 bg-orange-50/40 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-gray-900">
+                <Truck size={14} className="text-orange-600" />
+                <span>
+                  Delivery Charge by Distance (₹ / {isBlockSubCat ? "Block" : "Brick"} / km)
+                </span>
+              </label>
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-black text-orange-700 ring-1 ring-orange-200">
+                {deliveryRateNum > 0
+                  ? `₹${deliveryRateNum} / ${isBlockSubCat ? "block" : "brick"} / km`
+                  : "Free / Included"}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-gray-700">₹</span>
+                <Input
+                  type="number"
+                  min="0"
+                  max="1000"
+                  step="0.01"
+                  value={deliveryChargePerBrickPerKm}
+                  onChange={(e) => setDeliveryChargePerBrickPerKm(e.target.value)}
+                  placeholder="e.g. 0.10"
+                  className="h-9 w-32 bg-white text-xs font-black"
+                />
+                <span className="text-xs font-semibold text-gray-600">
+                  per {isBlockSubCat ? "block" : "brick"} per km
+                </span>
+              </div>
+            </div>
+            <p className="text-[11px] text-gray-600">
+              {deliveryRateNum > 0 ? (
+                <>
+                  Displayed to customers in Product Details while ordering. Example: 1,000{" "}
+                  {isBlockSubCat ? "blocks" : "bricks"} × 20 km ={" "}
+                  <strong className="text-gray-900">
+                    ₹{Math.round(1000 * 20 * deliveryRateNum).toLocaleString("en-IN")}
+                  </strong>{" "}
+                  delivery charge (₹{(20 * deliveryRateNum).toFixed(2)}/
+                  {isBlockSubCat ? "block" : "brick"}).
+                </>
+              ) : (
+                "Enter 0 if delivery is included in the unit rate, or enter per-brick per-km transport charge."
+              )}
+            </p>
           </div>
         </div>
 
@@ -1140,6 +1150,22 @@ export function BricksSellerConfigurator({
                   {km} km
                 </button>
               ))}
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <Input
+                required
+                type="number"
+                min="1"
+                max="5000"
+                step="1"
+                value={deliveryRadiusKm}
+                onChange={(e) => setDeliveryRadiusKm(e.target.value)}
+                placeholder="Enter radius (1 - 5000 km)"
+                className="h-9 bg-white text-xs font-bold"
+              />
+              <span className="shrink-0 text-xs font-bold text-gray-700">
+                km (supports 500+ km)
+              </span>
             </div>
             {!hasStoreCoords && storeCity ? (
               <p className="text-[10px] text-amber-800">

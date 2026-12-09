@@ -10,7 +10,7 @@ import { useWishlist } from "../account";
 import { ADDRESS_CHANGE_EVENT, getDeliveryLabel, getSelectedAddress } from "../location/locationStore";
 import { LocationRefreshingOverlay } from "../location/LocationRefreshingOverlay";
 import { TMT_MASTER_BRANDS } from "../../types/tmt";
-import { BRICKS_MASTER_CATALOG } from "../../types/bricks";
+import { BRICKS_SUBCATEGORIES } from "../../types/bricks";
 import { CEMENT_MASTER_BRANDS, findMasterCementBrandBySlug } from "../../types/cement";
 
 const cementBrands = [
@@ -156,10 +156,10 @@ function BricksSpotlightBanner() {
             <Sparkles size={11} /> Dedicated Bricks &amp; Blocks Ordering Hub
           </span>
           <h2 className="mt-1.5 text-lg font-black sm:text-xl">
-            Order Red Clay, Fly Ash, AAC &amp; Concrete Blocks with Wall Calculator
+            Order Clay, Fly Ash, AAC, Cement &amp; Concrete Blocks with Wall Calculator
           </h2>
           <p className="mt-0.5 text-xs text-red-50/90">
-            Compare Karimnagar, Krishna Belt &amp; Kadiyam Red Bricks plus Birla Aerocon, UltraTech Xtralite &amp; NCL AAC Blocks with vehicle-fit &amp; mortar add-ons.
+            Browse verified partner kilns and manufacturers with dynamic radius coverage, vehicle-fit &amp; mortar add-ons.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 shrink-0">
@@ -174,18 +174,13 @@ function BricksSpotlightBanner() {
       </div>
 
       <div className="no-scrollbar mt-3.5 flex gap-2 overflow-x-auto pb-0.5">
-        {BRICKS_MASTER_CATALOG.slice(0, 8).map((item) => (
+        {BRICKS_SUBCATEGORIES.map((sub) => (
           <Link
-            key={item.id}
-            to={`/products/bricks-blocks/${encodeURIComponent(
-              item.category_slug
-            )}/${encodeURIComponent(item.slug)}`}
+            key={sub.slug}
+            to={`/products/bricks-blocks?type=${encodeURIComponent(sub.slug)}`}
             className="shrink-0 rounded-xl border border-white/20 bg-black/25 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-xs transition hover:bg-white hover:text-etukas-red"
           >
-            {item.name} •{" "}
-            {item.sub_category === "aac-blocks"
-              ? `₹${item.starting_price_per_cbm_inr.toLocaleString("en-IN")}/CBM`
-              : `₹${item.starting_price_per_piece_inr}/pc`}
+            {sub.shortName} • {sub.isCode}
           </Link>
         ))}
       </div>
