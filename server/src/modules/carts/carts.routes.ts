@@ -4,6 +4,7 @@ import { prisma } from "../../config/prisma.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
 import { lineTotals } from "../../utils/money.js";
+import { resolveBricksListingMetadata } from "../bricks/bricks.store.js";
 
 export const cartsRouter = Router();
 cartsRouter.use(requireAuth);
@@ -17,7 +18,7 @@ async function getCart(userId: string) {
       items: {
         include: {
           storeProduct: {
-            include: { product: { include: { images: true } }, store: true }
+            include: { product: { include: { images: true, category: true } }, store: true }
           }
         },
         orderBy: { createdAt: "asc" }
@@ -27,7 +28,20 @@ async function getCart(userId: string) {
 }
 
 function summarizeCart(cart: Awaited<ReturnType<typeof getCart>>) {
-  const totals = cart.items.reduce(
+  const itemsWithMeta = cart.items.map((item) => {
+    const bricksMetadata = resolveBricksListingMetadata(item.storeProduct);
+    return {
+      ...item,
+      storeProduct: {
+        ...item.storeProduct,
+        product: {
+          ...item.storeProduct.product,
+          ...(bricksMetadata ? { bricksMetadata } : {})
+        }
+      }
+    };
+  });
+  const totals = itemsWithMeta.reduce(
     (sum, item) => {
       const line = lineTotals(item.storeProduct.priceMinor, item.quantity, item.storeProduct.taxRateBps, item.storeProduct.discountMinor);
       return {
@@ -39,7 +53,7 @@ function summarizeCart(cart: Awaited<ReturnType<typeof getCart>>) {
     },
     { subtotalMinor: 0, taxMinor: 0, discountMinor: 0, totalMinor: 0 }
   );
-  return { ...cart, totals };
+  return { ...cart, items: itemsWithMeta, totals };
 }
 
 cartsRouter.get("/", async (req, res, next) => {

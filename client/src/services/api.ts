@@ -359,34 +359,45 @@ export async function apiWithMeta<T, M = Record<string, unknown>>(
   return { data: payload.data, meta: payload.meta as M | undefined };
 }
 
+export type ProductListParams = {
+  category?: string;
+  subCategory?: string;
+  brand?: string;
+  storeId?: string;
+  city?: string;
+  pageSize?: number;
+  q?: string;
+  sort?: "relevance" | "price_asc" | "price_desc" | "newest";
+  latitude?: number;
+  longitude?: number;
+};
+
+function buildProductsQueryString(params?: ProductListParams): string {
+  const query = new URLSearchParams();
+  query.set("pageSize", String(params?.pageSize ?? 24));
+  if (params?.category) query.set("category", params.category);
+  if (params?.subCategory) query.set("subCategory", params.subCategory);
+  if (params?.brand) query.set("brand", params.brand);
+  if (params?.storeId) query.set("storeId", params.storeId);
+  if (params?.city) query.set("city", params.city);
+  if (params?.q) query.set("q", params.q);
+  if (params?.sort) query.set("sort", params.sort);
+  if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+  if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+  return query.toString();
+}
+
 export const marketplaceApi = {
   categories: (options?: RequestOptions) => api<Category[]>("/categories", { signal: options?.signal }),
-  products: (
-    params?: {
-      category?: string;
-      brand?: string;
-      storeId?: string;
-      city?: string;
-      pageSize?: number;
-      q?: string;
-      sort?: "relevance" | "price_asc" | "price_desc" | "newest";
-      latitude?: number;
-      longitude?: number;
-    },
-    options?: RequestOptions
-  ) => {
-    const query = new URLSearchParams();
-    query.set("pageSize", String(params?.pageSize ?? 24));
-    if (params?.category) query.set("category", params.category);
-    if (params?.brand) query.set("brand", params.brand);
-    if (params?.storeId) query.set("storeId", params.storeId);
-    if (params?.city) query.set("city", params.city);
-    if (params?.q) query.set("q", params.q);
-    if (params?.sort) query.set("sort", params.sort);
-    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
-    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
-    return api<StoreProduct[]>(`/products?${query.toString()}`, { signal: options?.signal });
-  },
+  products: (params?: ProductListParams, options?: RequestOptions) =>
+    api<StoreProduct[]>(`/products?${buildProductsQueryString(params)}`, {
+      signal: options?.signal
+    }),
+  productsWithMeta: (params?: ProductListParams, options?: RequestOptions) =>
+    apiWithMeta<StoreProduct[], ProductsResponseMeta>(
+      `/products?${buildProductsQueryString(params)}`,
+      { signal: options?.signal }
+    ),
   productById: (
     id: string,
     params?: { latitude?: number; longitude?: number; city?: string },
@@ -963,9 +974,21 @@ export type Store = {
   storeImageUrl?: string | null;
   city: string;
   state: string;
+  latitude?: number | null;
+  longitude?: number | null;
   serviceRadiusKm: number;
   distanceKm?: number | null;
   sellerProfile?: { businessName: string; verificationStatus: string };
+};
+
+export type ProductsResponseMeta = {
+  page: number;
+  pageSize: number;
+  total: number;
+  radiusFiltered?: boolean;
+  appliedRadiusKm?: number | null;
+  radiusExpanded?: boolean;
+  includesLongRangeManufacturers?: boolean;
 };
 
 export type StoreProduct = {

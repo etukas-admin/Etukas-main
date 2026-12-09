@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Info, MapPin, Minus, Plus, Store, Tag, Trash2, Truck } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatMoney } from "../../lib/utils";
+import { getProductImageUrl } from "../../services/api";
 import { piecesToCbm } from "../../types/bricks";
 import {
   computeBricksBatchTotals,
@@ -33,18 +34,24 @@ export function BricksCartBatchCard({
       ? 25
       : 100;
 
+  const resolvedBatchImageUrl =
+    batch.imageUrl &&
+    batch.imageUrl !== "/images/pngimages/bricks-blocks.webp"
+      ? getProductImageUrl({ url: batch.imageUrl }, undefined, "")
+      : "";
+
   return (
     <section className="overflow-hidden rounded-2xl border border-red-200/80 bg-white shadow-sm">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-red-100 bg-gradient-to-r from-etukas-pink/75 to-white px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
-          {batch.imageUrl && !imgFailed ? (
+          {resolvedBatchImageUrl && !imgFailed ? (
             <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-white p-0.5 shadow-xs">
               <img
-                src={batch.imageUrl}
+                src={resolvedBatchImageUrl}
                 alt={batch.itemName}
                 onError={() => setImgFailed(true)}
-                className="h-full w-full object-contain"
+                className="h-full w-full object-cover"
               />
             </div>
           ) : (

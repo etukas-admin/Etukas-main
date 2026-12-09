@@ -13,6 +13,23 @@ import { resolveBricksListingMetadata } from "../bricks/bricks.store.js";
 
 export const productsRouter = Router();
 
+function inferBricksSubCategory(item: {
+  product: { name?: string; slug?: string; bricksMetadata?: { sub_category?: string } | null };
+}): string {
+  const metaSub = item.product.bricksMetadata?.sub_category;
+  if (metaSub) return metaSub.toLowerCase();
+  const text = `${item.product.name || ""} ${item.product.slug || ""}`.toLowerCase();
+  if (text.includes("aac")) return "aac-blocks";
+  if (text.includes("fly ash") || text.includes("fly-ash") || text.includes("flyash")) {
+    return "fly-ash-bricks";
+  }
+  if (text.includes("cement brick") || text.includes("cement-brick")) return "cement-bricks";
+  if (text.includes("concrete") || text.includes("solid block") || text.includes("hollow")) {
+    return "concrete-blocks";
+  }
+  return "red-clay-bricks";
+}
+
 function formatStoreProduct<T extends { id: string; product: { id: string; category?: { slug?: string } | null; tmtMetadata?: unknown; images: Array<{ id: string; productId: string; url: string; altText: string; sortOrder: number; metadata?: unknown }> } }>(item: T) {
   const bricksMetadata = resolveBricksListingMetadata(item);
   return {
@@ -206,10 +223,19 @@ productsRouter.get("/", async (req, res, next) => {
         .filter((item) => item.isDeliverable);
 
       const isBricksQuery = query.category === "bricks-blocks";
+      const subCategoryFilter =
+        isBricksQuery && query.subCategory && query.subCategory !== "all"
+          ? query.subCategory.toLowerCase()
+          : null;
+      const filteredDeliverable = subCategoryFilter
+        ? deliverableItems.filter(
+            (item) => inferBricksSubCategory(item) === subCategoryFilter
+          )
+        : deliverableItems;
       const finalDeliverable = isBricksQuery
-        ? selectDynamicRadiusListings(deliverableItems, true)
+        ? selectDynamicRadiusListings(filteredDeliverable, true)
         : {
-            items: deliverableItems,
+            items: filteredDeliverable,
             appliedRadiusKm: null,
             radiusExpanded: false,
             includesLongRangeManufacturers: false
@@ -240,6 +266,47 @@ productsRouter.get("/", async (req, res, next) => {
             }
           : {})
       });
+    }
+
+    const isBricksQuery = query.category === "bricks-blocks";
+    const subCategoryFilter =
+      isBricksQuery && query.subCategory && query.subCategory !== "all"
+        ? query.subCategory.toLowerCase()
+        : null;
+
+    if (subCategoryFilter) {
+      let allItems: any[];
+      try {
+        allItems = await prisma.storeProduct.findMany({
+          where,
+          include,
+          orderBy
+        });
+      } catch (err) {
+        if (!isMissingColumnError(err, "deliveryRadiusKm")) throw err;
+        allItems = await prisma.storeProduct.findMany({
+          where,
+          select: legacySelect,
+          orderBy
+        });
+      }
+      const filtered = allItems
+        .map((item) => {
+          const range = evaluateProductDeliveryRange({
+            productRadiusKm: item.deliveryRadiusKm,
+            storeRadiusKm: item.store.serviceRadiusKm
+          });
+          return {
+            ...formatStoreProduct(item),
+            deliveryRadiusKm: range.deliveryRadiusKm,
+            distanceKm: range.distanceKm,
+            isDeliverable: true
+          };
+        })
+        .filter((item) => inferBricksSubCategory(item) === subCategoryFilter);
+      const total = filtered.length;
+      const paged = filtered.slice(skip, skip + query.pageSize);
+      return sendOk(res, paged, 200, { page: query.page, pageSize: query.pageSize, total });
     }
 
     let items: any[];

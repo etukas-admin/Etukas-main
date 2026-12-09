@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import {
   Calculator,
+  Image as ImageIcon,
   MapPin,
   Plus,
   ShieldCheck,
@@ -13,7 +14,10 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
-import type { SellerProductListing } from "../../services/api";
+import {
+  getProductImageUrl,
+  type SellerProductListing
+} from "../../services/api";
 import {
   BRICKS_SUBCATEGORIES,
   buildDefaultVariantsForSubCategory,
@@ -215,9 +219,17 @@ export function BricksSellerConfigurator({
   );
 
   const [imageBase64, setImageBase64] = useState<string | undefined>(undefined);
-  const [imagePreview, setImagePreview] = useState<string | null>(
-    editingListing?.product?.images?.[0]?.url ?? null
-  );
+  const [imagePreview, setImagePreview] = useState<string | null>(() => {
+    const firstImg = editingListing?.product?.images?.[0];
+    if (!firstImg) return null;
+    if (firstImg.url?.trim() === "/images/pngimages/bricks-blocks.webp") return null;
+    const resolved = getProductImageUrl(
+      firstImg,
+      editingListing?.product?.id,
+      ""
+    );
+    return resolved || null;
+  });
   const [rawImage, setRawImage] = useState<string | null>(null);
   const [showCropModal, setShowCropModal] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
@@ -385,9 +397,7 @@ export function BricksSellerConfigurator({
       ),
       description: description.trim() || undefined,
       imageBase64,
-      suggestedImageUrl: imageBase64
-        ? undefined
-        : "/images/pngimages/bricks-blocks.webp",
+      suggestedImageUrl: undefined,
       bulkSlabs: bulkSlabs
         .filter((s) => s.minQty > 0 && s.discountPercent > 0 && s.label.trim())
         .map((s) => ({
@@ -1182,11 +1192,17 @@ export function BricksSellerConfigurator({
           </h4>
 
           <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 p-3">
-            <img
-              src={imagePreview || "/images/pngimages/bricks-blocks.webp"}
-              alt={title}
-              className="h-16 w-16 rounded-xl border border-gray-200 bg-white object-contain p-1"
-            />
+            {imagePreview ? (
+              <img
+                src={imagePreview}
+                alt={title || "Yard photo"}
+                className="h-16 w-16 rounded-xl border border-gray-200 bg-white object-cover"
+              />
+            ) : (
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-dashed border-gray-300 bg-white text-gray-400">
+                <ImageIcon size={20} />
+              </div>
+            )}
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-bold text-gray-900">
                 {originOrBrand || title}

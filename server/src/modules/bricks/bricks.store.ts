@@ -382,6 +382,13 @@ export async function fetchLiveBricksOffers(location?: {
         continue;
       }
 
+      const firstImg = row.product.images?.[0];
+      const resolvedImageUrl = firstImg
+        ? firstImg.url && firstImg.url.trim() !== ""
+          ? firstImg.url
+          : `/api/v1/products/${firstImg.productId}/images/${firstImg.id}`
+        : fallback?.imageUrl || null;
+
       seenListingIds.add(row.id);
       const rec: FallbackBricksListingRecord = {
         listingId: row.id,
@@ -399,7 +406,7 @@ export async function fetchLiveBricksOffers(location?: {
         title: row.product.name,
         productSlug: row.product.slug,
         presetSlug: fallback?.presetSlug,
-        imageUrl: row.product.images?.[0]?.url || fallback?.imageUrl || null,
+        imageUrl: resolvedImageUrl,
         metadata: meta,
         variants: meta.variants ?? fallback?.variants ?? [],
         updatedAt: row.updatedAt.toISOString()

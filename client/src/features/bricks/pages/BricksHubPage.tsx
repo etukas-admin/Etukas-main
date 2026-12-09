@@ -1,17 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   Calculator,
-  CheckCircle2,
   MapPin,
   Search,
   ShieldCheck,
-  Sparkles,
-  Truck,
   X
 } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Skeleton } from "../../../components/ui/Skeleton";
+import { MarketplaceProductCard } from "../../../components/products/MarketplaceProductCard";
+import { marketplaceApi } from "../../../services/api";
 import {
   ADDRESS_CHANGE_EVENT,
   getDeliveryLabel,
@@ -20,11 +20,9 @@ import {
 import {
   BRICKS_SUBCATEGORIES,
   getBricksSubCategoryInfo,
-  type BricksCatalogItem,
   type BricksSubCategory
 } from "../../../types/bricks";
-import { useBricksCatalog } from "../useBricksCatalog";
-import { BricksVisualBadge } from "../components/BricksVisualBadge";
+import { resolveBricksSubCategory } from "../bricksCheckoutHelper";
 import { WallAreaCalculatorModal } from "../components/WallAreaCalculatorModal";
 import { cn } from "../../../lib/utils";
 
@@ -37,142 +35,6 @@ function isValidSubCategory(val: string | null): val is BricksSubCategory {
     val === "aac-blocks" ||
     val === "cement-bricks" ||
     val === "concrete-blocks"
-  );
-}
-
-function BrickCatalogCard({ item }: { item: BricksCatalogItem }) {
-  const orderHref = `/products/bricks-blocks/${encodeURIComponent(
-    item.category_slug
-  )}/${encodeURIComponent(item.slug)}${
-    item.store_product_id
-      ? `?seller=${encodeURIComponent(item.store_product_id)}`
-      : ""
-  }`;
-  const isAac = item.sub_category === "aac-blocks";
-  const isBlock =
-    item.sub_category === "aac-blocks" ||
-    item.sub_category === "concrete-blocks";
-  const subInfo = getBricksSubCategoryInfo(item.sub_category);
-  const deliveryRatePerKm = item.delivery_charge_per_brick_per_km_inr ?? 0;
-  const isLongRangeManufacturer = (item.delivery_radius_km ?? 0) >= 500;
-
-  return (
-    <article className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-etukas-red/40 hover:shadow-md">
-      <Link to={orderHref} className="block">
-        <BricksVisualBadge item={item} mode="card" />
-      </Link>
-
-      <div className="flex flex-1 flex-col justify-between p-3 sm:p-4">
-        <div>
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-gray-700 sm:text-[10px]">
-              {subInfo.shortName}
-            </span>
-            {item.distance_km != null ? (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-700 sm:text-[10px]">
-                <MapPin size={9} /> {item.distance_km} km away
-              </span>
-            ) : null}
-          </div>
-
-          <Link to={orderHref} className="mt-1.5 block">
-            <h3 className="line-clamp-2 text-sm font-black leading-snug text-etukas-black transition-colors group-hover:text-etukas-red sm:text-base">
-              {item.name}
-            </h3>
-          </Link>
-
-          <p className="mt-0.5 truncate text-[10px] font-semibold text-gray-500 sm:text-[11px]">
-            {item.origin_region}
-          </p>
-
-          {/* Spec Pills: Compressive Strength, MOQ, Radius, Delivery Charge */}
-          <div className="mt-2 flex flex-wrap items-center gap-1">
-            <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[9px] font-extrabold text-gray-700 sm:text-[10px]">
-              {item.compressive_strength_mpa}
-            </span>
-            <span className="rounded-md bg-etukas-pink px-1.5 py-0.5 text-[9px] font-extrabold text-etukas-red ring-1 ring-etukas-red/20 sm:text-[10px]">
-              {item.moq_label}
-            </span>
-            {isLongRangeManufacturer ? (
-              <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[9px] font-extrabold text-indigo-700 sm:text-[10px]">
-                {item.delivery_radius_km}+ km Supply
-              </span>
-            ) : item.delivery_radius_km ? (
-              <span className="rounded-md bg-orange-50 px-1.5 py-0.5 text-[9px] font-bold text-orange-800 sm:text-[10px]">
-                Up to {item.delivery_radius_km} km
-              </span>
-            ) : null}
-            {deliveryRatePerKm > 0 ? (
-              <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-700 sm:text-[10px]">
-                Delivery: ₹{deliveryRatePerKm}/{isBlock ? "blk" : "pc"}/km
-              </span>
-            ) : null}
-          </div>
-
-          {/* Starting Price Box */}
-          <div className="mt-3 flex items-end justify-between gap-2 rounded-xl border border-gray-100 bg-gray-50/90 px-2.5 py-2 sm:px-3.5 sm:py-2.5">
-            <div>
-              <span className="block text-[9px] font-bold uppercase tracking-wider text-gray-500 sm:text-[10px]">
-                {isAac ? "Factory Rate" : "Yard Rate"}
-              </span>
-              {isAac ? (
-                <div className="mt-0.5">
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-base font-black tabular-nums text-etukas-black sm:text-xl">
-                      ₹{item.starting_price_per_cbm_inr.toLocaleString("en-IN")}
-                    </span>
-                    <span className="text-[10px] font-bold text-gray-500 sm:text-xs">
-                      / CBM
-                    </span>
-                  </div>
-                  <div className="text-[10px] font-bold text-gray-600 tabular-nums sm:text-[11px]">
-                    ₹{item.starting_price_per_piece_inr.toLocaleString("en-IN")} / pc
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-0.5 flex items-baseline gap-1">
-                  <span className="text-base font-black tabular-nums text-etukas-black sm:text-xl">
-                    ₹{item.starting_price_per_piece_inr.toLocaleString("en-IN")}
-                  </span>
-                  <span className="text-[10px] font-bold text-gray-500 sm:text-xs">
-                    / {isBlock ? "block" : "brick"}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="text-right">
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-700 sm:px-2 sm:text-[10px]">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                Verified
-              </span>
-              <p className="mt-1 hidden items-center justify-end gap-1 text-[10px] font-semibold text-gray-500 sm:flex">
-                <Truck size={10} className="text-etukas-red" />
-                <span className="max-w-[110px] truncate">
-                  {item.delivery_eta || "Same day"}
-                </span>
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-3">
-          <Link
-            to={orderHref}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-etukas-red px-3 py-2 text-[11px] font-extrabold text-white shadow-xs transition hover:bg-red-700 active:scale-[0.99] sm:px-4 sm:py-2.5 sm:text-sm"
-          >
-            <span>Select Sizes &amp; Order</span>
-            <ArrowRight size={14} />
-          </Link>
-          {item.store_name ? (
-            <p className="mt-1.5 flex items-center justify-center gap-1 truncate text-[10px] font-semibold text-gray-500">
-              <CheckCircle2 size={10} className="shrink-0 text-emerald-600" />
-              <span className="truncate">{item.store_name}</span>
-            </p>
-          ) : null}
-        </div>
-      </div>
-    </article>
   );
 }
 
@@ -216,27 +78,67 @@ export function BricksHubPage() {
 
   const locationCity =
     activeAddress?.city || activeAddress?.district || "your site";
+  const cityParam = activeAddress?.city || activeAddress?.district;
+  const trimmedSearch = searchQuery.trim() || undefined;
 
-  const {
-    items,
-    isLoading,
-    appliedRadiusKm,
-    radiusExpanded,
-    includesLongRangeManufacturers
-  } = useBricksCatalog({
-    subCategory: selectedSubCategory,
-    q: searchQuery,
-    city: activeAddress?.city || activeAddress?.district,
-    latitude: activeAddress?.latitude,
-    longitude: activeAddress?.longitude
+  const bricksQuery = useQuery({
+    queryKey: [
+      "bricks-marketplace-products",
+      selectedSubCategory,
+      trimmedSearch ?? "",
+      cityParam ?? "",
+      activeAddress?.latitude ?? null,
+      activeAddress?.longitude ?? null
+    ],
+    queryFn: ({ signal }) =>
+      marketplaceApi.productsWithMeta(
+        {
+          category: "bricks-blocks",
+          subCategory:
+            selectedSubCategory === "all" ? undefined : selectedSubCategory,
+          q: trimmedSearch,
+          city: cityParam,
+          latitude: activeAddress?.latitude,
+          longitude: activeAddress?.longitude,
+          pageSize: 50
+        },
+        { signal }
+      )
   });
 
-  const { items: allCatalogItems } = useBricksCatalog({
-    subCategory: "all",
-    city: activeAddress?.city || activeAddress?.district,
-    latitude: activeAddress?.latitude,
-    longitude: activeAddress?.longitude
+  const isUnfiltered = selectedSubCategory === "all" && !trimmedSearch;
+  const allBricksQuery = useQuery({
+    queryKey: [
+      "bricks-marketplace-products",
+      "all",
+      "",
+      cityParam ?? "",
+      activeAddress?.latitude ?? null,
+      activeAddress?.longitude ?? null
+    ],
+    enabled: !isUnfiltered && isCalcOpen,
+    queryFn: ({ signal }) =>
+      marketplaceApi.productsWithMeta(
+        {
+          category: "bricks-blocks",
+          city: cityParam,
+          latitude: activeAddress?.latitude,
+          longitude: activeAddress?.longitude,
+          pageSize: 50
+        },
+        { signal }
+      )
   });
+
+  const items = bricksQuery.data?.data ?? [];
+  const allBricksItems = isUnfiltered
+    ? items
+    : (allBricksQuery.data?.data ?? items);
+  const appliedRadiusKm = bricksQuery.data?.meta?.appliedRadiusKm ?? null;
+  const radiusExpanded = Boolean(bricksQuery.data?.meta?.radiusExpanded);
+  const includesLongRangeManufacturers = Boolean(
+    bricksQuery.data?.meta?.includesLongRangeManufacturers
+  );
 
   const handleTabChange = (tab: SubCategoryTab) => {
     setSelectedSubCategory(tab);
@@ -250,59 +152,25 @@ export function BricksHubPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const groupedSections = useMemo(() => {
-    return BRICKS_SUBCATEGORIES.map((sub) => ({
-      sub,
-      items: items.filter((item) => item.sub_category === sub.slug)
-    })).filter((g) => g.items.length > 0);
-  }, [items]);
-
   return (
     <main className="min-h-screen bg-gray-50/60 pb-20 md:pb-12">
-      {/* Compact Crimson Hero Banner */}
-      <section className="bg-gradient-to-r from-[#9e141a] via-[#C52228] to-[#dc3545] text-white shadow-sm">
-        <div className="mx-auto max-w-7xl px-4 py-5 sm:py-7 lg:px-6">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white backdrop-blur-xs">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300" />
-                  Verified Partner Listings
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-black/20 px-2.5 py-0.5 text-[10px] font-bold text-red-50">
-                  <MapPin size={10} /> {deliveryLabel}
-                </span>
-              </div>
-
-              <h1 className="mt-2 text-xl font-black tracking-tight sm:text-3xl">
-                BRICKS &amp; BLOCKS — Partner Kilns &amp; Manufacturers
-              </h1>
-              <p className="mt-1 max-w-2xl text-xs text-red-50/95 sm:text-sm">
-                Browse live partner listings across Clay Bricks, Fly Ash Bricks, AAC Blocks, Cement Bricks, and Concrete Blocks delivering to{" "}
-                <strong>{locationCity}</strong>.
-              </p>
-            </div>
-
-            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setIsCalcOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-black text-etukas-red shadow-md transition hover:bg-red-50 active:scale-[0.98]"
-              >
-                <Calculator size={15} />
-                <span>Wall Area Calculator</span>
-              </button>
-            </div>
-          </div>
+      <div className="mx-auto max-w-7xl space-y-4 px-4 pt-4 pb-5 lg:px-6">
+        {/* Verified Partner Listings & Location Radius Strip */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-emerald-800">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+            Verified Partner Listings
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-3 py-1 text-[11px] font-bold text-gray-700 shadow-2xs">
+            <MapPin size={12} className="text-etukas-red" /> {deliveryLabel}
+          </span>
         </div>
-      </section>
 
-      <div className="mx-auto max-w-7xl space-y-5 px-4 py-5 lg:px-6">
         {/* Wall Area Calculator Highlight Strip */}
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-red-200/80 bg-gradient-to-r from-etukas-pink via-white to-slate-50 p-3.5 shadow-xs sm:flex-row sm:items-center sm:px-5">
           <div className="flex items-start gap-3 sm:items-center">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-etukas-red text-white shadow-xs">
-              <Sparkles size={18} />
+              <Calculator size={18} />
             </div>
             <div>
               <p className="text-xs font-extrabold text-etukas-black sm:text-sm">
@@ -450,11 +318,22 @@ export function BricksHubPage() {
           </span>
         </div>
 
-        {/* Partner-Only Product Grid (2 columns on mobile, 3 on tablet, 4 on desktop) */}
-        {isLoading && items.length === 0 ? (
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
+        {/* Partner-Only Product Grid (Exact Home Page 2-col mobile -> 3-col tablet -> 4-col desktop cards) */}
+        {bricksQuery.isLoading && items.length === 0 ? (
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-5">
             {Array.from({ length: 4 }).map((_, idx) => (
-              <Skeleton key={idx} className="h-72 rounded-2xl" />
+              <div
+                key={idx}
+                className="overflow-hidden rounded-xl border border-gray-100 bg-white p-3 shadow-sm"
+              >
+                <Skeleton className="aspect-square w-full rounded-lg" />
+                <Skeleton className="mt-3 h-4 w-3/4" />
+                <Skeleton className="mt-2 h-3 w-1/2" />
+                <div className="mt-4 flex items-center justify-between">
+                  <Skeleton className="h-6 w-20" />
+                  <Skeleton className="h-8 w-14 rounded-lg" />
+                </div>
+              </div>
             ))}
           </div>
         ) : items.length === 0 ? (
@@ -490,43 +369,13 @@ export function BricksHubPage() {
             </div>
           </div>
         ) : (
-          <div className="space-y-8">
-            {groupedSections.map(({ sub, items: sectionItems }) => (
-              <section
-                key={sub.slug}
-                aria-labelledby={`section-${sub.slug}`}
-                className="space-y-3"
-              >
-                <div className="flex flex-wrap items-end justify-between gap-2 border-b border-gray-200 pb-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2
-                        id={`section-${sub.slug}`}
-                        className="text-lg font-black text-etukas-black sm:text-xl"
-                      >
-                        {sub.name}
-                      </h2>
-                      <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-[10px] font-bold text-gray-700">
-                        {sub.isCode}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-gray-500">{sub.description}</p>
-                  </div>
-                  <span className="text-xs font-bold text-gray-500">
-                    {sectionItems.length}{" "}
-                    {sectionItems.length === 1 ? "listing" : "listings"}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
-                  {sectionItems.map((item) => (
-                    <BrickCatalogCard
-                      key={item.store_product_id || `${item.category_slug}-${item.slug}`}
-                      item={item}
-                    />
-                  ))}
-                </div>
-              </section>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-5">
+            {items.map((item) => (
+              <MarketplaceProductCard
+                key={item.id}
+                item={item}
+                onSelect={(selected) => navigate(`/product/${selected.id}`)}
+              />
             ))}
           </div>
         )}
@@ -540,8 +389,8 @@ export function BricksHubPage() {
         }
         allowSubCategorySwitch={true}
         onApply={({ subCategory, variantLabel, pieces }) => {
-          const liveMatch = allCatalogItems.find(
-            (i) => i.sub_category === subCategory && Boolean(i.store_product_id)
+          const liveMatch = allBricksItems.find(
+            (i) => resolveBricksSubCategory(i) === subCategory
           );
           if (!liveMatch) {
             handleTabChange(subCategory);
@@ -556,15 +405,7 @@ export function BricksHubPage() {
             );
             return;
           }
-          navigate(
-            `/products/bricks-blocks/${encodeURIComponent(
-              liveMatch.category_slug
-            )}/${encodeURIComponent(
-              liveMatch.slug
-            )}?seller=${encodeURIComponent(
-              liveMatch.store_product_id || ""
-            )}&calcQty=${pieces}&calcVariant=${encodeURIComponent(variantLabel)}`
-          );
+          navigate(`/product/${liveMatch.id}?qty=${pieces}`);
         }}
       />
     </main>

@@ -20,7 +20,7 @@ import {
   Plus,
   PackageCheck
 } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { StoreProduct, getProductImageUrl } from "../../services/api";
 import { formatMoney } from "../../lib/utils";
 import { getSelectedAddress } from "../location/locationStore";
@@ -34,6 +34,10 @@ import {
   calculateBricksDeliveryChargeInr,
   type BricksMetadata
 } from "../../types/bricks";
+import {
+  buildBricksCheckoutFields,
+  resolveBricksMetaFromStoreProduct
+} from "../bricks/bricksCheckoutHelper";
 
 interface ProductDetailsViewProps {
   product: StoreProduct;
@@ -69,6 +73,7 @@ export function ProductDetailsView({
   onSelectProduct
 }: ProductDetailsViewProps) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { addToCart, isLoading: isAdding, notice } = useAddToCart();
   const [isBuying, setIsBuying] = useState(false);
@@ -115,27 +120,40 @@ export function ProductDetailsView({
     productNameLower.includes("iron") ||
     productNameLower.includes("steel");
 
-  const bricksMeta: BricksMetadata | null = useMemo(() => {
-    const direct = product.product.bricksMetadata;
-    if (direct && direct.sub_category) return direct;
-    const raw = product.product.tmtMetadata as (BricksMetadata & { _kind?: string }) | undefined;
-    if (raw && (raw._kind === "bricks" || raw.sub_category)) return raw;
-    return null;
-  }, [product.product.bricksMetadata, product.product.tmtMetadata]);
+  const bricksMeta: BricksMetadata | null = useMemo(
+    () => resolveBricksMetaFromStoreProduct(product),
+    [product]
+  );
 
   const bricksDeliveryRatePerKm = Number(
     bricksMeta?.delivery_charge_per_brick_per_km_inr ?? 0
   );
 
+  const initialQty = useMemo(() => {
+    const minQty = product.minOrderQuantity || 1;
+    const maxQty = product.stockQuantity || 99999;
+    const rawQtyParam = searchParams.get("qty");
+    const parsed = rawQtyParam ? parseInt(rawQtyParam, 10) : NaN;
+    if (!isNaN(parsed) && parsed > 0) {
+      return Math.max(minQty, Math.min(parsed, maxQty));
+    }
+    return minQty;
+  }, [product.minOrderQuantity, product.stockQuantity, searchParams]);
+
   // Selection states
   const [selectedGrade, setSelectedGrade] = useState<string>("opc-53");
   const [selectedIronSize, setSelectedIronSize] = useState<string>("12mm");
-  const [quantity, setQuantity] = useState<number>(product.minOrderQuantity || 1);
-  const [quantityInput, setQuantityInput] = useState<string>(String(product.minOrderQuantity || 1));
+  const [quantity, setQuantity] = useState<number>(initialQty);
+  const [quantityInput, setQuantityInput] = useState<string>(String(initialQty));
   const [isDeliveryDetailsOpen, setIsDeliveryDetailsOpen] = useState<boolean>(true);
   const [isReviewsOpen, setIsReviewsOpen] = useState<boolean>(true);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
   const [isSharing, setIsSharing] = useState<boolean>(false);
+
+  useEffect(() => {
+    setQuantity(initialQty);
+    setQuantityInput(String(initialQty));
+  }, [product.id, initialQty]);
 
   // Address
   const activeAddress = getSelectedAddress();
@@ -358,26 +376,15 @@ export function ProductDetailsView({
       quantity: effectiveQuantity,
       priceMinor: adjustedUnitBasePrice,
       originalPriceMinor: originalUnitPrice,
-      imageUrl: product.product.images?.[0]?.url || FALLBACK_PRODUCT_IMAGE,
+      imageUrl: getProductImageUrl(
+        product.product.images[0],
+        product.product.id,
+        FALLBACK_PRODUCT_IMAGE
+      ),
       category: product.product.category?.name || "Building Material",
       storeId: product.store.id,
       storeName: product.store.name || "Etukas Verified Partner Store",
-      ...(bricksMeta && bricksDeliveryRatePerKm > 0
-        ? {
-            _batchPricing: {
-              kind: "bricks" as const,
-              subCategory: bricksMeta.sub_category,
-              basePiecePriceInr: adjustedUnitBasePrice / 100,
-              blocksPerCbm: bricksMeta.variants?.[0]?.blocks_per_cbm || 450,
-              moq: bricksMeta.moq,
-              moqUnit: bricksMeta.moq_unit,
-              bulkSlabs: bricksMeta.bulk_slabs ?? [],
-              unloading: bricksMeta.unloading ?? { mode: "included", charge_per_1000_bricks_inr: 0 },
-              deliveryChargePerBrickPerKmInr: bricksDeliveryRatePerKm,
-              distanceKm: product.distanceKm ?? null
-            }
-          }
-        : {})
+      ...buildBricksCheckoutFields(product, activeAddress)
     };
 
     try {
@@ -741,22 +748,6 @@ export function ProductDetailsView({
                   </div>
                 )}
               </div>
-
-              {categorySlug === "bricks-blocks" && bricksMeta && (
-                <div className="mt-3">
-                  <Link
-                    to={`/products/bricks-blocks/${encodeURIComponent(
-                      bricksMeta.sub_category
-                    )}/${encodeURIComponent(
-                      product.product.slug || bricksMeta.item_slug
-                    )}?seller=${encodeURIComponent(product.id)}`}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-etukas-red/30 bg-etukas-pink/60 px-3.5 py-2 text-xs font-extrabold text-etukas-red hover:bg-etukas-pink"
-                  >
-                    <span>Open Size Matrix &amp; Wall Calculator</span>
-                    <ArrowRight size={13} />
-                  </Link>
-                </div>
-              )}
             </div>
 
             {/* Delivery Details Dropdown Section with Down Arrow Symbol */}

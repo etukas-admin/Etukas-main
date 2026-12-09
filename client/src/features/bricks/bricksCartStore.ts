@@ -253,7 +253,10 @@ export function upsertBricksCartBatch(params: {
     storeId,
     storeName: item.store_name || `${item.origin_or_brand} Authorized Depot`,
     storeCity: item.store_city || "Hyderabad",
-    imageUrl: item.image_url || "/images/pngimages/bricks-blocks.webp",
+    imageUrl:
+      item.image_url && item.image_url !== "/images/pngimages/bricks-blocks.webp"
+        ? item.image_url
+        : "",
     lines: selectedLines,
     addons: normalizedAddons,
     updatedAt: new Date().toISOString()

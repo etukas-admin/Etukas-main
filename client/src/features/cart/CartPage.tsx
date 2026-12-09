@@ -42,6 +42,10 @@ import { TMT_WEIGHBRIDGE_NOTE } from "../../types/tmt";
 import { BRICKS_BREAKAGE_NOTE } from "../../types/bricks";
 import { CEMENT_MONSOON_STORAGE_NOTE } from "../../types/cement";
 import { formatMoney } from "../../lib/utils";
+import { getProductImageUrl } from "../../services/api";
+import { FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
+import { getSelectedAddress } from "../location/locationStore";
+import { buildBricksCheckoutFields } from "../bricks/bricksCheckoutHelper";
 
 // ─── Empty State ──────────────────────────────────────────────────────────────
 
@@ -398,6 +402,7 @@ export function CartPage() {
       });
     });
 
+    const activeAddress = getSelectedAddress();
     const dbCheckoutItems = enrichedItems.map((item) => ({
       id: item.id,
       storeProductId: item.storeProduct.id,
@@ -406,10 +411,15 @@ export function CartPage() {
       quantity: item.quantity,
       priceMinor: item.storeProduct.priceMinor,
       originalPriceMinor: Math.round(item.storeProduct.priceMinor * 1.3),
-      imageUrl: item.storeProduct.product.images?.[0]?.url,
+      imageUrl: getProductImageUrl(
+        item.storeProduct.product.images?.[0],
+        item.storeProduct.product.id,
+        FALLBACK_PRODUCT_IMAGE
+      ),
       category: item.storeProduct.product.category?.name || "Building Material",
       storeId: item.storeProduct.store.id,
-      storeName: item.storeProduct.store.name
+      storeName: item.storeProduct.store.name,
+      ...buildBricksCheckoutFields(item.storeProduct, activeAddress)
     }));
 
     const noteParts: string[] = [];

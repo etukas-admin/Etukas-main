@@ -439,4 +439,191 @@ describe("Bricks & Blocks Catalog & Validation", () => {
     expect(ord.protectFeeMinor).toBe(4900);
     expect(ord.totalMinor).toBe(900000 + 50000 + 109000 + 4900);
   });
+
+  it("allows ordering a multi-variant Bricks listing without explicit variantId/variantLabel (standard /product/:id flow)", async () => {
+    const buyer = {
+      id: "buyer-bricks-2",
+      name: "Suresh Contractor",
+      mobile: "9848000099",
+      email: "suresh.bricks@test.local",
+      roles: [Role.CUSTOMER],
+      isActive: true
+    };
+    const token = signAccessToken({ id: buyer.id, email: buyer.email, roles: buyer.roles });
+    vi.spyOn(prisma.user, "findUnique").mockResolvedValue(buyer as any);
+
+    const multiVariantSp = {
+      id: "sp-aac-multi",
+      storeId: "store-aac-1",
+      productId: "prod-aac-1",
+      sku: "AAC-MULTI-1",
+      priceMinor: 9500, // ₹95 per block matches 9-inch variant
+      isActive: true,
+      stockQuantity: 10000,
+      minOrderQuantity: 100,
+      product: {
+        id: "prod-aac-1",
+        name: "AAC Blocks",
+        unit: "Block",
+        category: { slug: "bricks-blocks", name: "Bricks and blocks" },
+        images: [],
+        variants: [],
+        tmtMetadata: {
+          _kind: "bricks",
+          sub_category: "aac-blocks",
+          item_slug: "aac-blocks-plant",
+          origin_or_brand: "Ragava Blocks",
+          area_name: "Gachibowli",
+          is_code: "IS 2185 (Part 3)",
+          compressive_strength_mpa: "4.0 MPa",
+          pricing_unit: "cbm",
+          gst_percent: 18,
+          gst_included: true,
+          moq: 100,
+          moq_unit: "Blocks",
+          unloading: { mode: "extra", charge_per_1000_bricks_inr: 600 },
+          delivery_charge_per_brick_per_km_inr: 0.25,
+          bulk_slabs: [],
+          variants: [
+            {
+              id: "var-aac-4",
+              label: "4 inch (100 mm)",
+              short_label: "4 inch",
+              dimensions_label: "600 × 200 × 100 mm",
+              blocks_per_cbm: 83,
+              weight_per_piece_kg: 7.5,
+              price_per_piece_inr: 65,
+              price_per_cbm_inr: 5395,
+              common_use: "Partitions",
+              stock_quantity: 5000,
+              min_order_quantity: 1,
+              is_active: true
+            },
+            {
+              id: "var-aac-9",
+              label: "9 inch (225 mm)",
+              short_label: "9 inch",
+              dimensions_label: "600 × 200 × 225 mm",
+              blocks_per_cbm: 37,
+              weight_per_piece_kg: 17.5,
+              price_per_piece_inr: 95,
+              price_per_cbm_inr: 3515,
+              common_use: "External Walls",
+              stock_quantity: 5000,
+              min_order_quantity: 1,
+              is_active: true
+            }
+          ]
+        }
+      },
+      store: {
+        id: "store-aac-1",
+        name: "Ragava Clay Bricks",
+        phone: "9848000012",
+        latitude: 16.9891,
+        longitude: 82.2475,
+        isActive: true,
+        sellerProfile: { sellerId: "SEA00022", verificationStatus: "APPROVED", user: { mobile: "9848000012" } }
+      }
+    };
+
+    vi.spyOn(prisma.storeProduct, "findMany").mockResolvedValue([multiVariantSp] as any);
+    vi.spyOn(prisma, "$transaction").mockImplementationOnce((async (fn: any) =>
+      fn({
+        address: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: "addr-b2" }) },
+        storeProduct: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        inventoryMovement: { create: vi.fn().mockResolvedValue({ id: "inv-b2" }) },
+        productVariant: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        order: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({}) },
+        cart: { findUnique: vi.fn().mockResolvedValue(null) },
+        cartItem: { deleteMany: vi.fn() }
+      })) as any);
+    vi.spyOn(prisma.adminNotification, "create").mockResolvedValue({ id: "an-b2" } as any);
+
+    const address = {
+      contactName: "Suresh Contractor",
+      mobile: "9848000099",
+      line1: "Plot 12, Samalkot",
+      city: "Samalkot",
+      state: "Andhra Pradesh",
+      postalCode: "533440",
+      latitude: 17.0531,
+      longitude: 82.1695
+    };
+
+    // Ordered from /product/:id without variantId or variantLabel -> picks matching ₹95 variant
+    const res = await invokeApp(app, {
+      method: "POST",
+      url: "/api/v1/orders",
+      headers: { Authorization: `Bearer ${token}` },
+      body: {
+        paymentMethod: "COD",
+        deliveryAddress: address,
+        items: [
+          {
+            storeProductId: "sp-aac-multi",
+            productName: "AAC Blocks",
+            quantity: 200
+          }
+        ]
+      }
+    });
+
+    expect(res.status).toBe(201);
+    const ord = res.body.data.order;
+    // 200 blocks * ₹95 = ₹19,000 (1900000 paise)
+    // Unloading = round(200/1000 * 600) = ₹120 (12000 paise)
+    // Distance delivery = 200 * 10.9 km * ₹0.25 = ₹545 (54500 paise)
+    // Protect fee = ₹49 (4900 paise)
+    expect(ord.subtotalMinor).toBe(1900000);
+    expect(ord.unloadingChargeMinor).toBe(12000);
+    expect(ord.deliveryChargeMinor).toBe(54500);
+    expect(ord.protectFeeMinor).toBe(4900);
+    expect(ord.totalMinor).toBe(1900000 + 12000 + 54500 + 4900);
+  });
+
+  it("filters GET /api/v1/products by bricks subCategory before dynamic radius expansion", async () => {
+    // Customer at Kakinada (16.9891, 82.2475)
+    const localRedClay = makeFakeDbBrickRow({
+      id: "brk-kkd-red",
+      title: "Kakinada Clay Bricks",
+      slug: "kkd-clay-bricks",
+      subCategory: "red-clay-bricks",
+      brand: "KKD Kilns",
+      storeName: "KKD Kiln",
+      storeCity: "Kakinada",
+      storeLat: 16.99,
+      storeLng: 82.25,
+      deliveryRadiusKm: 25
+    });
+    // AAC seller ~47 km away in Rajahmundry (radius 60 km)
+    const rajahmundryAac = makeFakeDbBrickRow({
+      id: "brk-rjy-aac",
+      title: "Godavari AAC Blocks",
+      slug: "godavari-aac-blocks",
+      subCategory: "aac-blocks",
+      brand: "Godavari AAC",
+      storeName: "Godavari Plant",
+      storeCity: "Rajahmundry",
+      storeLat: 17.0005,
+      storeLng: 81.804,
+      deliveryRadiusKm: 60
+    });
+
+    vi.spyOn(prisma.storeProduct, "findMany").mockResolvedValue([
+      localRedClay,
+      rajahmundryAac
+    ] as any);
+
+    const res = await invokeApp(app, {
+      method: "GET",
+      url: "/api/v1/products?category=bricks-blocks&subCategory=aac-blocks&latitude=16.9891&longitude=82.2475"
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0].id).toBe("brk-rjy-aac");
+    expect(res.body.meta.appliedRadiusKm).toBe(60);
+    expect(res.body.meta.radiusExpanded).toBe(true);
+  });
 });

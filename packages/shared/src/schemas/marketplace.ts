@@ -8,6 +8,7 @@ export const paginationSchema = z.object({
 export const productQuerySchema = paginationSchema.extend({
   q: z.string().trim().optional(),
   category: z.string().trim().optional(),
+  subCategory: z.string().trim().optional(),
   brand: z.string().trim().optional(),
   storeId: z.string().trim().optional(),
   city: z.string().trim().optional(),

@@ -28,12 +28,15 @@ import {
 import {
   marketplaceApi,
   getStoredUser,
+  getProductImageUrl,
+  type Cart,
   type OrderRecord,
   type CheckoutInput
 } from "../../services/api";
 import { useCartQuery } from "../cart/useCart";
 import { clearTmtCartBatches } from "../tmt/tmtCartStore";
 import { clearBricksCartBatches } from "../bricks/bricksCartStore";
+import { buildBricksCheckoutFields } from "../bricks/bricksCheckoutHelper";
 import { clearCementCartBatches } from "../cement/cementCartStore";
 import {
   calculateBricksDeliveryChargeInr,
@@ -55,6 +58,34 @@ import { getSelectedAddress, DEFAULT_CONSTRUCTION_SITE, type DeliveryAddress } f
 import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 import { formatMoney } from "../../lib/utils";
 import { OrderConfirmedView } from "./OrderConfirmedView";
+
+function mapDbCartItemToCheckoutItem(
+  item: Cart["items"][number],
+  selectedAddress: DeliveryAddress | null
+) {
+  return {
+    id: item.id,
+    storeProductId: item.storeProduct.id,
+    variantId: undefined as string | undefined,
+    variantLabel: undefined as string | undefined,
+    brandSlug: undefined as string | undefined,
+    grade: undefined as string | undefined,
+    productName: item.storeProduct.product.name,
+    unit: item.storeProduct.product.unit || "piece",
+    quantity: item.quantity,
+    priceMinor: item.storeProduct.priceMinor,
+    originalPriceMinor: Math.round(item.storeProduct.priceMinor * 1.3),
+    imageUrl: getProductImageUrl(
+      item.storeProduct.product.images?.[0],
+      item.storeProduct.product.id,
+      FALLBACK_PRODUCT_IMAGE
+    ),
+    category: item.storeProduct.product.category?.name || "Building Material",
+    storeId: item.storeProduct.store.id,
+    storeName: item.storeProduct.store.name || "Etukas Verified Partner Store",
+    ...buildBricksCheckoutFields(item.storeProduct, selectedAddress)
+  };
+}
 
 export function CheckoutPage() {
   const navigate = useNavigate();
@@ -131,23 +162,10 @@ export function CheckoutPage() {
       }));
     }
     if (cartQuery.data && cartQuery.data.items.length > 0) {
-      return cartQuery.data.items.map((item) => ({
-        id: item.id,
-        storeProductId: item.storeProduct.id,
-        variantId: undefined,
-        variantLabel: undefined,
-        brandSlug: undefined,
-        grade: undefined,
-        productName: item.storeProduct.product.name,
-        unit: item.storeProduct.product.unit || "piece",
-        quantity: item.quantity,
-        priceMinor: item.storeProduct.priceMinor,
-        originalPriceMinor: Math.round(item.storeProduct.priceMinor * 1.3),
-        imageUrl: item.storeProduct.product.images?.[0]?.url || FALLBACK_PRODUCT_IMAGE,
-        category: item.storeProduct.product.category?.name || "Building Material",
-        storeId: item.storeProduct.store.id,
-        storeName: item.storeProduct.store.name || "Etukas Verified Partner Store"
-      }));
+      const selectedAddress = getSelectedAddress();
+      return cartQuery.data.items.map((item) =>
+        mapDbCartItemToCheckoutItem(item, selectedAddress)
+      );
     }
     return [];
   }, [cartQuery.data, directItem, stateCartItems]);
@@ -164,24 +182,11 @@ export function CheckoutPage() {
       return;
     }
     if (cartQuery.data && cartQuery.data.items.length > 0) {
+      const selectedAddress = getSelectedAddress();
       setItems(
-        cartQuery.data.items.map((item) => ({
-          id: item.id,
-          storeProductId: item.storeProduct.id,
-          variantId: undefined,
-          variantLabel: undefined,
-          brandSlug: undefined,
-          grade: undefined,
-          productName: item.storeProduct.product.name,
-          unit: item.storeProduct.product.unit || "piece",
-          quantity: item.quantity,
-          priceMinor: item.storeProduct.priceMinor,
-          originalPriceMinor: Math.round(item.storeProduct.priceMinor * 1.3),
-          imageUrl: item.storeProduct.product.images?.[0]?.url || FALLBACK_PRODUCT_IMAGE,
-          category: item.storeProduct.product.category?.name || "Building Material",
-          storeId: item.storeProduct.store.id,
-          storeName: item.storeProduct.store.name || "Etukas Verified Partner Store"
-        }))
+        cartQuery.data.items.map((item) =>
+          mapDbCartItemToCheckoutItem(item, selectedAddress)
+        )
       );
     }
   }, [cartQuery.data, directItem, stateCartItems]);
