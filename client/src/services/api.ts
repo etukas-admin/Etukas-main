@@ -855,6 +855,7 @@ export const marketplaceApi = {
       sellerId: string;
       businessName: string;
       registrationStep: number;
+      welcomeEmailSent?: boolean;
       message: string;
     }>("/technicians/register", {
       method: "POST",
@@ -1050,6 +1051,7 @@ export type SellerRegistrationResult = {
   userId?: string;
   registrationToken?: string;
   sellerId: string;
+  partnerId?: string;
   email?: string;
   tempPassword?: string;
   username?: string;
@@ -1057,6 +1059,7 @@ export type SellerRegistrationResult = {
   storeName?: string;
   storeCity?: string;
   registrationStep: number;
+  welcomeEmailSent?: boolean;
   message: string;
 };
 

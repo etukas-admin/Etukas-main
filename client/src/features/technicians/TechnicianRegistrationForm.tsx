@@ -169,12 +169,14 @@ export function TechnicianRegistrationForm({ initialContact, registrationToken, 
     onSuccess: (data) => {
       onSuccess({
         sellerId: data.partnerId,
+        partnerId: data.partnerId,
         businessName: data.businessName,
         storeName: data.businessName,
         storeCity: data.technician.city,
         email: data.technician.email,
         username: data.technician.email,
         registrationStep: 2,
+        welcomeEmailSent: data.welcomeEmailSent,
         tempPassword: initialContact.tempPassword,
         message: data.message
       });

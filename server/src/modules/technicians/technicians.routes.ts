@@ -16,6 +16,7 @@ import {
 import { AdminNotificationType } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
 import { optionalAuth, requireAuth, requireRole, verifyOnboardingToken } from "../../middleware/auth.js";
+import { emailService } from "../../services/email.service.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1330,12 +1331,31 @@ techniciansRouter.post("/register", optionalAuth, async (req, res, next) => {
       // Non-blocking notification if database offline
     }
 
+    let welcomeEmailSent = false;
+    if (newTechnician.email && newTechnician.partnerId) {
+      try {
+        await emailService.sendPartnerWelcomeEmail({
+          to: newTechnician.email,
+          partnerName: newTechnician.name || "Partner",
+          partnerId: newTechnician.partnerId,
+          businessName: newTechnician.businessName,
+          storeName: newTechnician.businessName,
+          city: newTechnician.city,
+          partnerType: "technician"
+        });
+        welcomeEmailSent = true;
+      } catch (mailErr) {
+        console.warn("[PartnerWelcomeEmail] Failed to send technician welcome email:", mailErr);
+      }
+    }
+
     return sendCreated(res, {
       technician: sanitizeTechnician(newTechnician),
       partnerId: newTechnician.partnerId,
       sellerId: newTechnician.partnerId,
       businessName: newTechnician.businessName,
       registrationStep: 2,
+      welcomeEmailSent,
       message: "Congratulations! You are now registered as an Etukas Technician Partner."
     });
   } catch (error) {

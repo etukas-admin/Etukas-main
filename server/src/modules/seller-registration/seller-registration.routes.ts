@@ -7,6 +7,7 @@ import { prisma } from "../../config/prisma.js";
 import { optionalAuth, signOnboardingToken, verifyOnboardingToken } from "../../middleware/auth.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
 import { AdminNotificationType } from "@prisma/client";
+import { emailService } from "../../services/email.service.js";
 import { assertVerifiedEmailOtp, normalizeOtpEmail } from "../auth/otp.service.js";
 
 export const sellerRegistrationRouter = Router();
@@ -270,6 +271,24 @@ sellerRegistrationRouter.post("/step2", optionalAuth, async (req, res, next) => 
       // Non-blocking notification
     }
 
+    let welcomeEmailSent = false;
+    if (result.user?.email && result.profile.sellerId) {
+      try {
+        await emailService.sendPartnerWelcomeEmail({
+          to: result.user.email,
+          partnerName: result.profile.contactPerson || result.user.name || "Partner",
+          partnerId: result.profile.sellerId,
+          businessName: result.profile.businessName,
+          storeName: result.store.name,
+          city: result.store.city,
+          partnerType: "seller"
+        });
+        welcomeEmailSent = true;
+      } catch (mailErr) {
+        console.warn("[PartnerWelcomeEmail] Failed to send seller welcome email:", mailErr);
+      }
+    }
+
     return sendOk(res, {
       sellerId: result.profile.sellerId,
       businessName: result.profile.businessName,
@@ -278,6 +297,7 @@ sellerRegistrationRouter.post("/step2", optionalAuth, async (req, res, next) => 
       email: result.user?.email,
       username: result.user?.email,
       registrationStep: 2,
+      welcomeEmailSent,
       message: "Thank you for registration! Our team will connect with you shortly for verification."
     });
   } catch (error) {

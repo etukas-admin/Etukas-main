@@ -6,13 +6,12 @@ import {
   Building2,
   Camera,
   CheckCircle2,
-  Copy,
-  ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
   Loader2,
   LocateFixed,
+  Mail,
   MailCheck,
   MapPin,
   Phone,
@@ -23,8 +22,9 @@ import {
   User,
   X
 } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import { Link } from "react-router-dom";
 import {
   sellerRegStep1Schema,
   sellerRegStep2Schema,
@@ -36,6 +36,7 @@ import { Input } from "../../components/ui/Input";
 import { useCountdown } from "../../hooks/useCountdown";
 import { ApiError, marketplaceApi } from "../../services/api";
 import type { SellerRegistrationResult } from "../../services/api";
+import { PartnerRegistrationSuccessCard } from "./PartnerRegistrationSuccessCard";
 
 // ---------- step labels ----------
 
@@ -83,8 +84,13 @@ export function SellerHubPage() {
   const [registrationToken, setRegistrationToken] = useState<string | null>(null);
   const [registrationResult, setRegistrationResult] =
     useState<SellerRegistrationResult | null>(null);
-  const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [showSuccessPass, setShowSuccessPass] = useState(false);
+  const registrationTopRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (currentStep > 0) {
+      registrationTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [currentStep]);
 
   // Step 1 Email OTP + Password state
   const [sellerOtp, setSellerOtp] = useState("");
@@ -311,15 +317,8 @@ export function SellerHubPage() {
     if (fileRef.current) fileRef.current.value = "";
   };
 
-  // Copy helper
-  const copyToClipboard = async (text: string, field: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopiedField(field);
-    setTimeout(() => setCopiedField(null), 2000);
-  };
-
   return (
-    <main className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-orange-50/30">
+    <main className="min-h-screen overflow-x-hidden bg-gradient-to-br from-gray-50 via-white to-orange-50/30">
       {/* Hero banner */}
       <section className="relative overflow-hidden bg-gradient-to-r from-[#1a1a2e] via-[#16213e] to-[#0f3460] px-4 py-12 text-white md:py-16">
         <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 25% 50%, #e94560 0%, transparent 50%), radial-gradient(circle at 75% 50%, #f97316 0%, transparent 50%)" }} />
@@ -377,16 +376,19 @@ export function SellerHubPage() {
       </section>
 
       {/* Main content */}
-      <div className="mx-auto max-w-7xl px-4 py-10 lg:px-6">
-        <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
+      <div
+        ref={registrationTopRef}
+        className="mx-auto max-w-7xl scroll-mt-20 px-3 py-6 sm:px-4 sm:py-10 lg:px-6"
+      >
+        <div className="grid gap-6 sm:gap-8 lg:grid-cols-[1fr_360px]">
           {/* Left: registration form */}
-          <div>
+          <div className="min-w-0">
             {/* Stepper */}
-            <div className="mb-8 flex items-center gap-4">
+            <div className="mb-6 flex flex-wrap items-center gap-2 sm:mb-8 sm:gap-4">
               {steps.map((step, i) => (
-                <div key={step.label} className="flex items-center gap-3">
+                <div key={step.label} className="flex items-center gap-2 sm:gap-3">
                   <div
-                    className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold transition-all duration-300 ${
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold transition-all duration-300 sm:h-10 sm:w-10 ${
                       i < currentStep
                         ? "bg-green-500 text-white shadow-lg shadow-green-500/30"
                         : i === currentStep
@@ -395,26 +397,26 @@ export function SellerHubPage() {
                     }`}
                   >
                     {i < currentStep ? (
-                      <CheckCircle2 size={20} />
+                      <CheckCircle2 size={18} />
                     ) : (
-                      <step.icon size={18} />
+                      <step.icon size={16} />
                     )}
                   </div>
-                  <div className="hidden sm:block">
+                  <div>
                     <p
-                      className={`text-sm font-semibold ${
+                      className={`text-xs font-semibold sm:text-sm ${
                         i <= currentStep ? "text-gray-900" : "text-gray-400"
                       }`}
                     >
                       {step.label}
                     </p>
-                    <p className="text-xs text-gray-400">
+                    <p className="text-[11px] text-gray-400 sm:text-xs">
                       Step {i + 1} of {steps.length}
                     </p>
                   </div>
                   {i < steps.length - 1 && (
                     <div
-                      className={`mx-2 hidden h-0.5 w-16 rounded-full sm:block ${
+                      className={`mx-1 h-0.5 w-6 rounded-full sm:mx-2 sm:w-16 ${
                         i < currentStep
                           ? "bg-gradient-to-r from-green-400 to-green-500"
                           : "bg-gray-200"
@@ -673,9 +675,9 @@ export function SellerHubPage() {
 
                 <p className="mt-4 text-center text-xs text-gray-400">
                   By continuing, you agree to Etukas{" "}
-                  <a href="#" className="text-blue-500 underline">Terms of Use</a>{" "}
+                  <Link to="/customer" className="text-blue-500 underline">Terms of Use</Link>{" "}
                   &amp;{" "}
-                  <a href="#" className="text-blue-500 underline">Privacy Policy</a>
+                  <Link to="/customer" className="text-blue-500 underline">Privacy Policy</Link>
                 </p>
               </form>
             )}
@@ -888,112 +890,10 @@ export function SellerHubPage() {
 
             {/* Step 3: Success */}
             {currentStep === 2 && registrationResult && (
-              <div className="animate-fadeIn rounded-2xl border border-green-100 bg-white p-6 shadow-xl shadow-green-100/50 md:p-8">
-                <div className="text-center">
-                  <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-green-400 to-emerald-500 shadow-lg shadow-green-500/30">
-                    <CheckCircle2 size={40} className="text-white" />
-                  </div>
-                  <h2 className="mt-5 text-2xl font-extrabold text-gray-900">
-                    Thanks for Registration! 🎉
-                  </h2>
-                  <p className="mt-2 text-gray-600">
-                    Our team will connect with you shortly for verification.
-                  </p>
-                </div>
-
-                <div className="mt-8 rounded-xl border border-gray-100 bg-gradient-to-br from-gray-50 to-blue-50/30 p-6">
-                  <h3 className="text-lg font-bold text-gray-900">Your Seller Credentials</h3>
-                  <div className="mt-4 space-y-4">
-                    <div className="flex items-center justify-between rounded-lg bg-white p-4 shadow-sm">
-                      <div>
-                        <p className="text-xs font-medium uppercase text-gray-400">Seller ID</p>
-                        <p className="mt-1 text-xl font-extrabold tracking-wider text-blue-600">
-                          {registrationResult.sellerId}
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => copyToClipboard(registrationResult.sellerId, "sellerId")}
-                        className="flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 transition hover:bg-gray-50"
-                      >
-                        <Copy size={14} />
-                        {copiedField === "sellerId" ? "Copied!" : "Copy"}
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between rounded-lg bg-white p-4 shadow-sm">
-                      <div>
-                        <p className="text-xs font-medium uppercase text-gray-400">Username (Email)</p>
-                        <p className="mt-1 font-semibold text-gray-900">
-                          {registrationResult.email || registrationResult.username}
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => copyToClipboard(registrationResult.email || registrationResult.username || "", "email")}
-                        className="flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 transition hover:bg-gray-50"
-                      >
-                        <Copy size={14} />
-                        {copiedField === "email" ? "Copied!" : "Copy"}
-                      </button>
-                    </div>
-
-                    {registrationResult.tempPassword ? (
-                      <div className="flex items-center justify-between rounded-lg bg-amber-50 p-4 shadow-sm">
-                        <div>
-                          <p className="text-xs font-medium uppercase text-amber-600">
-                            Temporary Password
-                          </p>
-                          <div className="mt-1 flex items-center gap-2">
-                            <p className="font-mono text-lg font-bold text-gray-900">
-                              {showSuccessPass ? registrationResult.tempPassword : "••••••••••"}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => setShowSuccessPass(!showSuccessPass)}
-                              className="p-1 text-amber-800 hover:text-black"
-                              aria-label="Toggle password view"
-                            >
-                              {showSuccessPass ? <EyeOff size={16} /> : <Eye size={16} />}
-                            </button>
-                          </div>
-                          <p className="mt-1 text-xs text-amber-600">
-                            Save this! You'll need it to login.
-                          </p>
-                        </div>
-                        <button
-                          onClick={() => copyToClipboard(registrationResult.tempPassword!, "password")}
-                          className="flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-medium text-amber-700 transition hover:bg-amber-50"
-                        >
-                          <Copy size={14} />
-                          {copiedField === "password" ? "Copied!" : "Copy"}
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs font-medium text-emerald-800">
-                        Your email is verified and your Seller password is set. Sign in anytime using your Seller ID or Email.
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <a
-                  href="/login"
-                  className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#e94560] to-[#f97316] px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-orange-500/25 transition hover:opacity-90"
-                >
-                  Login & Explore Your Seller Dashboard{" "}
-                  <ExternalLink size={18} />
-                </a>
-
-                <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-4">
-                  <p className="text-sm text-blue-800">
-                    <strong>What happens next?</strong>
-                  </p>
-                  <ul className="mt-2 space-y-1 text-sm text-blue-700">
-                    <li>✅ Our team will verify your details within 24-48 hours</li>
-                    <li>✅ You'll get a call/WhatsApp for document verification</li>
-                    <li>✅ Once approved, you can list products and start selling</li>
-                  </ul>
-                </div>
-              </div>
+              <PartnerRegistrationSuccessCard
+                result={registrationResult}
+                variant="seller"
+              />
             )}
           </div>
 
@@ -1043,13 +943,13 @@ export function SellerHubPage() {
             <div className="mt-6 rounded-2xl border border-gray-100 bg-gradient-to-br from-[#1a1a2e] to-[#16213e] p-6 text-white shadow-lg">
               <h3 className="font-bold">Need Help?</h3>
               <p className="mt-2 text-sm text-gray-300">
-                Call our seller support team
+                Reach our seller support desk
               </p>
               <a
-                href="tel:+911234567890"
-                className="mt-3 flex items-center gap-2 text-lg font-bold text-orange-400"
+                href="mailto:partners@etukas.com"
+                className="mt-3 flex items-center gap-2 break-all text-base font-bold text-orange-400 hover:underline"
               >
-                <Phone size={18} /> 1800-XXX-XXXX
+                <Mail size={18} className="shrink-0" /> partners@etukas.com
               </a>
               <p className="mt-1 text-xs text-gray-400">
                 Mon-Sat, 9 AM - 9 PM
