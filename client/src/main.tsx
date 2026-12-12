@@ -5,9 +5,11 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { BrandLoader } from "./components/common/BrandLoader";
 import { queryClient } from "./lib/queryClient";
+import { initDeviceCompatibility } from "./lib/device";
 import { initPartnerPwaListeners } from "./lib/partnerPwa";
 import "./styles.css";
 
+initDeviceCompatibility();
 initPartnerPwaListeners();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

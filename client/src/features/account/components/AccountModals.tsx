@@ -7,8 +7,10 @@ import {
   Laptop,
   ShieldCheck,
   Smartphone,
+  Tablet,
   X
 } from "lucide-react";
+import { useDevice } from "../../../lib/device";
 import { marketplaceApi, setSession, type User } from "../../../services/api";
 import { ETUKAS_FAQS, ETUKAS_POLICIES } from "../data/accountSupportData";
 import type { AccountPreferences, NotificationPreferences, SupportedLanguage } from "../types";
@@ -120,8 +122,12 @@ export function AccountModals({
     }
   };
 
-  const isMobileUa =
-    typeof navigator !== "undefined" && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  const device = useDevice();
+  const isTabletDevice =
+    device.deviceKind === "ipad" ||
+    device.deviceKind === "android-tablet" ||
+    device.deviceKind === "tablet";
+  const isMobileDevice = device.deviceKind !== "desktop";
 
   const modalTitleMap: Record<AccountModalType, string> = {
     "edit-profile": "Edit Profile",
@@ -324,11 +330,17 @@ export function AccountModals({
             <div className="flex items-center justify-between rounded-2xl border border-etukas-red/20 bg-etukas-pink/40 p-4">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-etukas-red shadow-xs">
-                  {isMobileUa ? <Smartphone size={20} /> : <Laptop size={20} />}
+                  {isTabletDevice ? (
+                    <Tablet size={20} />
+                  ) : isMobileDevice ? (
+                    <Smartphone size={20} />
+                  ) : (
+                    <Laptop size={20} />
+                  )}
                 </div>
                 <div>
                   <p className="text-sm font-extrabold text-etukas-black">
-                    {isMobileUa ? "Current Mobile Device" : "Current Web Session"}
+                    {device.label}
                   </p>
                   <p className="text-xs text-gray-500">Active now • Signed in as {user.email}</p>
                 </div>

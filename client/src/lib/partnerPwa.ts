@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { isIosDevice } from "./device";
+
+export { isIosDevice };
 
 export const PARTNER_PWA_SESSION_KEY = "etukas_partner_pwa_session";
 export const PARTNER_PWA_INSTALLED_KEY = "etukas_partner_pwa_installed";
@@ -51,17 +54,6 @@ export function isStandaloneDisplayMode(): boolean {
     (window.navigator as { standalone?: boolean }).standalone
   );
   return Boolean(mediaMatch || navStandalone);
-}
-
-export function isIosDevice(): boolean {
-  if (typeof window === "undefined") return false;
-  const ua = window.navigator.userAgent || "";
-  return (
-    /iPhone|iPad|iPod/i.test(ua) ||
-    (ua.includes("Macintosh") &&
-      typeof document !== "undefined" &&
-      "ontouchend" in document)
-  );
 }
 
 /**

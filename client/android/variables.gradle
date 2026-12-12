@@ -1,4 +1,7 @@
 ext {
+    appId = project.hasProperty('APP_ID') ? project.property('APP_ID') : 'com.etukas.app'
+    appVersionCode = project.hasProperty('APP_VERSION_CODE') ? project.property('APP_VERSION_CODE').toInteger() : 1
+    appVersionName = project.hasProperty('APP_VERSION_NAME') ? project.property('APP_VERSION_NAME') : '1.0'
     minSdkVersion = 24
     compileSdkVersion = 36
     targetSdkVersion = 36

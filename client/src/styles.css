@@ -10,6 +10,7 @@
   --sar: env(safe-area-inset-right, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
+  --app-dvh: 100dvh;
   --etukas-header-height: 64px;
 }
 
@@ -20,14 +21,45 @@
 
 html {
   scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
   min-width: 320px;
-  padding-top: env(safe-area-inset-top, 0px);
+  min-height: var(--app-dvh, 100dvh);
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Native / standalone PWA safe-area top spacing on sticky headers without body top gap */
+[data-native="true"] header.sticky,
+[data-standalone="true"] header.sticky {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+[data-native="true"] body,
+[data-native="true"] main {
+  overscroll-behavior-y: none;
+}
+
+/* Prevent iOS Safari / WebKit auto-zoom on form focus while preserving user pinch-zoom */
+[data-os="ios"][data-touch="true"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+[data-os="ios"][data-touch="true"] select,
+[data-os="ios"][data-touch="true"] textarea {
+  font-size: 16px;
+}
+
+/* Smooth momentum scrolling across iOS/iPadOS WKWebView containers */
+[data-os="ios"] .overflow-y-auto,
+[data-os="ios"] .overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Comfortable touch & tablet layout spacing on iPad & Android tablets */
+[data-layout="tablet"] main {
+  padding-left: max(0px, env(safe-area-inset-left, 0px));
+  padding-right: max(0px, env(safe-area-inset-right, 0px));
 }
 
 .pt-safe {
