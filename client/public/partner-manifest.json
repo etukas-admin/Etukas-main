@@ -1,0 +1,26 @@
+{
+  "id": "/partner-dashboard",
+  "name": "Etukas Partner",
+  "short_name": "Etukas Partner",
+  "description": "Etukas Partner Dashboard — Manage products, live yard prices, orders, and site deliveries.",
+  "start_url": "/partner-dashboard?pwa=partner",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/partner-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/partner-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

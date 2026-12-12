@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   BadgeAlert,
   BadgeCheck,
-  Bell,
   Boxes, Wrench,
   Building2, Phone, ExternalLink,
   Calendar,
@@ -40,7 +39,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
-import { marketplaceApi, API_BASE, getStoredUser, type SellerProductListing } from "../../services/api";
+import { marketplaceApi, API_BASE, getProductImageUrl as resolveApiImageUrl, getStoredUser, type SellerProductListing } from "../../services/api";
 import type { SellerTmtListingInput, SellerTmtQuickRateInput } from "../../types/tmt";
 import type { SellerBricksListingInput } from "../../types/bricks";
 import type { SellerCementListingInput } from "../../types/cement";
@@ -58,6 +57,9 @@ import { TmtQuickRateModal } from "./TmtQuickRateModal";
 import { BricksSellerConfigurator } from "./BricksSellerConfigurator";
 import { CementSellerConfigurator } from "./CementSellerConfigurator";
 import { PartnerPromotionsSection } from "./PartnerPromotionsSection";
+import { PartnerPwaInstallPrompt } from "./PartnerPwaInstallPrompt";
+import { PartnerStandaloneLoginView } from "../../components/auth/PartnerStandaloneLoginView";
+import { isPartnerStandalonePwa } from "../../lib/partnerPwa";
 import { SellerTrackingShareButton } from "../tracking/SellerTrackingShareButton";
 
 // Available construction categories as specified: Cement, Iron, Electricals, Bricks, Sand, Stones, Tiles, etc.
@@ -192,6 +194,9 @@ type SellerTab = "overview" | "products" | "promotions" | "store" | "orders";
 export function SellerDashboard() {
   const currentUser = getStoredUser();
   if (!currentUser) {
+    if (isPartnerStandalonePwa()) {
+      return <PartnerStandaloneLoginView />;
+    }
     return <Navigate to="/partner-hub" replace />;
   }
   if (!isPartnerUser(currentUser) && !isAdminUser(currentUser)) {
@@ -323,27 +328,7 @@ function SellerDashboardContent() {
 
   const partnerOrders = partnerOrdersQuery.data || [];
 
-  // Partner notifications (including customer order cancellations with reason)
-  const [showNotifDropdown, setShowNotifDropdown] = useState(false);
-  const notifDropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!showNotifDropdown) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      if (notifDropdownRef.current && !notifDropdownRef.current.contains(event.target as Node)) {
-        setShowNotifDropdown(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setShowNotifDropdown(false);
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [showNotifDropdown]);
+  // Partner notifications (header bell handles the dropdown; Orders tab still shows unread cancellations)
   const sellerNotificationsQuery = useQuery({
     queryKey: ["seller-notifications"],
     queryFn: ({ signal }) => marketplaceApi.sellerNotifications({ signal }).catch(() => []),
@@ -1349,6 +1334,8 @@ function SellerDashboardContent() {
             </div>
           )}
         </div>
+
+        <PartnerPwaInstallPrompt partnerAccountReady={Boolean(profileData || dashboardData)} />
       </main>
     );
   }
@@ -1376,104 +1363,8 @@ function SellerDashboardContent() {
               </div>
             </div>
 
-            {/* Verification status pill, Notifications Bell & Desktop Logout (mobile Logout stays in menu) */}
+            {/* Verification status pill & Desktop Logout (notifications bell & mobile Logout live in PartnerHeader) */}
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-              {/* Partner Notifications Bell (Customer Order Cancellations & Updates) */}
-              <div className="relative" ref={notifDropdownRef}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowNotifDropdown((prev) => !prev);
-                    void sellerNotificationsQuery.refetch();
-                  }}
-                  className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-gray-700 bg-gray-800/90 text-gray-200 transition hover:border-orange-400 hover:text-orange-400"
-                  title="Partner Notifications"
-                  aria-label="Partner Notifications"
-                  aria-expanded={showNotifDropdown}
-                >
-                  <Bell size={18} />
-                  {unreadSellerNotifications.length > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-etukas-red px-1 text-[10px] font-black text-white shadow">
-                      {unreadSellerNotifications.length > 9 ? "9+" : unreadSellerNotifications.length}
-                    </span>
-                  )}
-                </button>
-
-                {showNotifDropdown && (
-                  <div className="absolute left-0 z-50 mt-2 w-[min(320px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-gray-200 bg-white text-gray-900 shadow-2xl sm:w-96 md:left-auto md:right-0">
-                    <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50 px-4 py-3">
-                      <div>
-                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-gray-900">
-                          Partner Notifications
-                        </h4>
-                        <p className="text-[11px] text-gray-500">
-                          {unreadSellerNotifications.length} unread
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {unreadSellerNotifications.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => markSellerNotifsReadMutation.mutate(undefined)}
-                            className="text-[11px] font-bold text-orange-600 hover:underline"
-                          >
-                            Mark all read
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setShowNotifDropdown(false)}
-                          className="rounded-lg p-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700"
-                          aria-label="Close notifications"
-                        >
-                          <X size={14} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="max-h-80 divide-y divide-gray-100 overflow-y-auto">
-                      {sellerNotifications.length === 0 ? (
-                        <div className="p-6 text-center text-xs text-gray-500">
-                          No notifications yet. Customer order cancellations and alerts will appear here.
-                        </div>
-                      ) : (
-                        sellerNotifications.map((n) => (
-                          <button
-                            key={n.id}
-                            type="button"
-                            onClick={() => {
-                              if (!n.readAt) markSellerNotifsReadMutation.mutate([n.id]);
-                              setActiveTab("orders");
-                              setShowNotifDropdown(false);
-                              void partnerOrdersQuery.refetch();
-                            }}
-                            className={`w-full px-4 py-3 text-left transition hover:bg-orange-50/60 ${
-                              !n.readAt ? "bg-red-50/50" : "bg-white"
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="text-xs font-extrabold text-gray-900">{n.title}</span>
-                              {!n.readAt && (
-                                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-etukas-red" />
-                              )}
-                            </div>
-                            <p className="mt-1 text-xs leading-relaxed text-gray-600">{n.body}</p>
-                            <p className="mt-1 text-[10px] text-gray-400">
-                              {new Date(n.createdAt).toLocaleString("en-IN", {
-                                day: "numeric",
-                                month: "short",
-                                hour: "2-digit",
-                                minute: "2-digit"
-                              })}
-                            </p>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
               {verificationStatus === "APPROVED" ? (
                 <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/20 px-3 py-2 text-emerald-400 sm:px-3.5">
                   <BadgeCheck size={19} className="shrink-0" />
@@ -3226,7 +3117,7 @@ function SellerDashboardContent() {
                 <div className="mt-4 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-200 bg-gray-50 p-6">
                   {primaryStore?.storeImageUrl ? (
                     <img
-                      src={primaryStore.storeImageUrl}
+                      src={resolveApiImageUrl({ url: primaryStore.storeImageUrl }, undefined, primaryStore.storeImageUrl)}
                       alt="Storefront"
                       className="max-h-64 rounded-lg object-cover shadow"
                     />
@@ -3787,6 +3678,8 @@ function SellerDashboardContent() {
           }
         }}
       />
+
+      <PartnerPwaInstallPrompt partnerAccountReady={Boolean(profileData || dashboardData)} />
     </main>
   );
 }

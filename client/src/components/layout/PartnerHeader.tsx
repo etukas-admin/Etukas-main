@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
+  Download,
   ExternalLink,
   Handshake,
   Home,
+  KeyRound,
   LogOut,
   Mail,
   Menu,
@@ -12,12 +14,16 @@ import {
   UserRound
 } from "lucide-react";
 import { PartnerMobileNav } from "./PartnerMobileNav";
+import { PartnerNotificationsBell } from "./PartnerNotificationsBell";
+import { PartnerLearningsModal } from "./PartnerLearningsModal";
 import { PartnerLoginModal } from "../auth/PartnerLoginModal";
+import { PartnerAccountModal } from "../auth/PartnerAccountModal";
 import { CustomerSupportPillButton } from "./CustomerSupportPillButton";
 import { OPEN_SUPPORT_CHAT_EVENT } from "../chat/UserChatWidget";
 import { getStoredUser, marketplaceApi, type User } from "../../services/api";
 import { isPartnerUser } from "../../lib/authRoles";
 import { useHeaderHeightCssVar, useHeaderScroll } from "../../hooks/useMobileScrollState";
+import { OPEN_PARTNER_PWA_INSTALL_EVENT, usePartnerPwa } from "../../lib/partnerPwa";
 import { cn } from "../../lib/utils";
 
 const PARTNER_NAV_ITEMS = [
@@ -36,10 +42,17 @@ export function PartnerHeader() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => getStoredUser());
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [isLearningsModalOpen, setIsLearningsModalOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
+  const { isStandalone, isInstalled, isPartnerPwa, installApp } = usePartnerPwa();
 
   const { isScrolled, isCompact } = useHeaderScroll({
-    paused: isMobileNavOpen || isLoginModalOpen
+    paused:
+      isMobileNavOpen ||
+      isLoginModalOpen ||
+      isAccountModalOpen ||
+      isLearningsModalOpen
   });
   useHeaderHeightCssVar(headerRef);
 
@@ -65,12 +78,21 @@ export function PartnerHeader() {
 
   const handleLogout = async () => {
     await marketplaceApi.logout();
-    navigate("/partner-hub");
+    navigate(isPartnerPwa ? "/partner-dashboard" : "/partner-hub", {
+      replace: true
+    });
   };
 
   const handleSwitchToCustomerMarketplace = async () => {
     await marketplaceApi.logout();
-    navigate("/login");
+    navigate(isPartnerPwa ? "/partner-dashboard" : "/login");
+  };
+
+  const handleInstallClick = async () => {
+    const outcome = await installApp();
+    if (outcome === "ios" || outcome === "manual") {
+      window.dispatchEvent(new Event(OPEN_PARTNER_PWA_INSTALL_EVENT));
+    }
   };
 
   const openMobileNav = useCallback(() => setIsMobileNavOpen(true), []);
@@ -106,49 +128,53 @@ export function PartnerHeader() {
           <div className="header-collapse-inner">
             <div className="border-b border-slate-800">
               <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-1.5 lg:px-6">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="inline-flex shrink-0 items-center gap-1.5 font-bold tracking-wide text-orange-400">
-                  <Handshake size={14} /> ETUKAS PARTNER NETWORK
-                </span>
-                <span className="hidden text-slate-600 md:inline">|</span>
-                <span className="hidden truncate text-slate-400 md:inline">
-                  Grow Your Business with India&apos;s Construction Network
-                </span>
-              </div>
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="inline-flex shrink-0 items-center gap-1.5 font-bold tracking-wide text-orange-400">
+                    <Handshake size={14} /> ETUKAS PARTNER NETWORK
+                  </span>
+                  <span className="hidden text-slate-600 md:inline">|</span>
+                  <span className="hidden truncate text-slate-400 md:inline">
+                    Grow Your Business with India&apos;s Construction Network
+                  </span>
+                </div>
 
-              <div className="flex shrink-0 items-center gap-3 text-[11px] lg:gap-4">
-                <a
-                  href="mailto:partners@etukas.com"
-                  tabIndex={isCompact ? -1 : 0}
-                  className="hidden items-center gap-1 text-slate-400 transition-colors hover:text-orange-400 md:flex"
-                >
-                  <Mail size={12} className="text-orange-400" />
-                  <span>partners@etukas.com</span>
-                </a>
-                <span className="hidden text-slate-700 md:inline">|</span>
-                {signedInPartner ? (
-                  <button
-                    type="button"
+                <div className="flex shrink-0 items-center gap-3 text-[11px] lg:gap-4">
+                  <a
+                    href="mailto:partners@etukas.com"
                     tabIndex={isCompact ? -1 : 0}
-                    onClick={() => void handleSwitchToCustomerMarketplace()}
-                    className="flex items-center gap-1 whitespace-nowrap font-semibold text-slate-300 transition-colors hover:text-orange-300"
-                    title="Sign out of your Partner account to sign in as a Customer"
+                    className="hidden items-center gap-1 text-slate-400 transition-colors hover:text-orange-400 md:flex"
                   >
-                    <LogOut size={12} className="text-orange-400" />
-                    <span>Switch to Customer Login</span>
-                  </button>
-                ) : (
-                  <Link
-                    to="/"
-                    tabIndex={isCompact ? -1 : 0}
-                    className="flex items-center gap-1 whitespace-nowrap font-semibold text-slate-300 transition-colors hover:text-white"
-                  >
-                    <Home size={12} className="text-red-400" />
-                    <span>Customer Marketplace</span>
-                    <ExternalLink size={10} className="text-slate-400" />
-                  </Link>
-                )}
-              </div>
+                    <Mail size={12} className="text-orange-400" />
+                    <span>partners@etukas.com</span>
+                  </a>
+                  {!isPartnerPwa ? (
+                    <>
+                      <span className="hidden text-slate-700 md:inline">|</span>
+                      {signedInPartner ? (
+                        <button
+                          type="button"
+                          tabIndex={isCompact ? -1 : 0}
+                          onClick={() => void handleSwitchToCustomerMarketplace()}
+                          className="flex items-center gap-1 whitespace-nowrap font-semibold text-slate-300 transition-colors hover:text-orange-300"
+                          title="Sign out of your Partner account to sign in as a Customer"
+                        >
+                          <LogOut size={12} className="text-orange-400" />
+                          <span>Switch to Customer Login</span>
+                        </button>
+                      ) : (
+                        <Link
+                          to="/"
+                          tabIndex={isCompact ? -1 : 0}
+                          className="flex items-center gap-1 whitespace-nowrap font-semibold text-slate-300 transition-colors hover:text-white"
+                        >
+                          <Home size={12} className="text-red-400" />
+                          <span>Customer Marketplace</span>
+                          <ExternalLink size={10} className="text-slate-400" />
+                        </Link>
+                      )}
+                    </>
+                  ) : null}
+                </div>
               </div>
             </div>
           </div>
@@ -174,7 +200,7 @@ export function PartnerHeader() {
             </button>
 
             <Link
-              to={signedInPartner ? "/partner-dashboard" : "/partner-hub"}
+              to={signedInPartner || isPartnerPwa ? "/partner-dashboard" : "/partner-hub"}
               className="group flex min-w-0 items-center gap-2"
             >
               {logoError ? (
@@ -196,7 +222,7 @@ export function PartnerHeader() {
           </div>
 
           {/* Center: Partner Hub Navigation links (only on landing page, not inside Dashboard) */}
-          {!isDashboardView && !signedInPartner ? (
+          {!isDashboardView && !signedInPartner && !isPartnerPwa ? (
             <nav aria-label="Partner hub sections" className="hidden items-center gap-0.5 lg:flex xl:gap-1">
               {PARTNER_NAV_ITEMS.map(({ label, targetId }) => (
                 <button
@@ -212,8 +238,8 @@ export function PartnerHeader() {
           ) : null}
 
           {/* Right: Partner Actions */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-            {!signedInPartner ? (
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {!signedInPartner && !isPartnerPwa ? (
               <Link
                 to="/"
                 className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-slate-700 hover:text-white md:flex"
@@ -225,7 +251,7 @@ export function PartnerHeader() {
             ) : null}
 
             {currentUser ? (
-              <div className="flex items-center gap-2 sm:gap-2.5">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <Link
                   to="/partner-dashboard"
                   className={cn(
@@ -242,6 +268,33 @@ export function PartnerHeader() {
                     </span>
                   ) : null}
                 </Link>
+
+                {signedInPartner && !isStandalone && !isInstalled && isDashboardView ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallClick()}
+                    className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-orange-500/40 bg-orange-500/15 px-2.5 py-2 text-xs font-bold text-orange-300 transition-colors hover:bg-orange-500 hover:text-white lg:flex"
+                    title="Install Etukas Partner App"
+                  >
+                    <Download size={14} />
+                    <span>Install App</span>
+                  </button>
+                ) : null}
+
+                {signedInPartner ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsAccountModalOpen(true)}
+                    className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-orange-400 hover:text-orange-300 lg:flex"
+                    title="Profile & Change Password"
+                  >
+                    <KeyRound size={14} />
+                    <span>Account</span>
+                  </button>
+                ) : null}
+
+                {/* Notification Bell placed directly to the left of Partner Support */}
+                <PartnerNotificationsBell enabled={signedInPartner} />
 
                 {/* Partner Support Live Chat icon (opens shared UserChatWidget wired to Admin Enquiries) */}
                 <CustomerSupportPillButton
@@ -272,15 +325,17 @@ export function PartnerHeader() {
                   Sign In
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => scrollToSection("partner-registration")}
-                  className="flex items-center gap-1 whitespace-nowrap rounded-lg bg-gradient-to-r from-red-600 via-orange-600 to-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:opacity-95 sm:gap-1.5 sm:px-3.5 sm:py-2 sm:text-xs"
-                >
-                  <span className="sm:hidden">Register</span>
-                  <span className="hidden sm:inline">Register as Partner</span>
-                  <ArrowRight size={13} className="shrink-0 sm:h-3.5 sm:w-3.5" />
-                </button>
+                {!isPartnerPwa ? (
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection("partner-registration")}
+                    className="flex items-center gap-1 whitespace-nowrap rounded-lg bg-gradient-to-r from-red-600 via-orange-600 to-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:opacity-95 sm:gap-1.5 sm:px-3.5 sm:py-2 sm:text-xs"
+                  >
+                    <span className="sm:hidden">Register</span>
+                    <span className="hidden sm:inline">Register as Partner</span>
+                    <ArrowRight size={13} className="shrink-0 sm:h-3.5 sm:w-3.5" />
+                  </button>
+                ) : null}
 
                 <CustomerSupportPillButton
                   onClick={openSupportChat}
@@ -303,6 +358,8 @@ export function PartnerHeader() {
         onLogout={handleLogout}
         onSwitchToCustomer={handleSwitchToCustomerMarketplace}
         onOpenLoginModal={() => setIsLoginModalOpen(true)}
+        onOpenAccount={() => setIsAccountModalOpen(true)}
+        onOpenLearnings={() => setIsLearningsModalOpen(true)}
       />
 
       {/* Dedicated Partner Sign In Popup Window Modal */}
@@ -310,6 +367,19 @@ export function PartnerHeader() {
         isOpen={isLoginModalOpen}
         onClose={() => setIsLoginModalOpen(false)}
         onRegisterClick={() => scrollToSection("partner-registration")}
+      />
+
+      {/* Profile & Account Modal (Change Password) */}
+      <PartnerAccountModal
+        isOpen={isAccountModalOpen}
+        onClose={() => setIsAccountModalOpen(false)}
+        currentUser={currentUser}
+      />
+
+      {/* Partner Learnings Placeholder Modal */}
+      <PartnerLearningsModal
+        isOpen={isLearningsModalOpen}
+        onClose={() => setIsLearningsModalOpen(false)}
       />
     </>
   );

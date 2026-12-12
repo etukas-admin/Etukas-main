@@ -9,6 +9,7 @@ import { PartnerTransitionLoader } from "../common/PartnerTransitionLoader";
 import { Facebook, Instagram, Linkedin, Youtube } from "lucide-react";
 import { getStoredUser, marketplaceApi, type User } from "../../services/api";
 import { isPartnerUser } from "../../lib/authRoles";
+import { isPartnerStandalonePwa, syncPartnerPwaHead } from "../../lib/partnerPwa";
 
 function isPartnerRoutePath(pathname: string): boolean {
   return (
@@ -48,10 +49,15 @@ export function Layout() {
   }, []);
 
   const signedInPartner = isPartnerUser(currentUser);
+  const partnerPwaMode = isPartnerStandalonePwa();
 
-  // Keep authenticated Sellers / Partners strictly inside the Partner Dashboard.
-  // To browse or buy on the Customer Marketplace, partners must sign out and use customer credentials.
-  if (signedInPartner && location.pathname !== "/partner-dashboard") {
+  // Only expose the Partner PWA manifest inside `/partner-dashboard` or installed Partner PWA sessions
+  useEffect(() => {
+    syncPartnerPwaHead(location.pathname === "/partner-dashboard" || partnerPwaMode);
+  }, [location.pathname, partnerPwaMode]);
+
+  // Keep authenticated Sellers / Partners and installed Partner PWA sessions strictly inside the Partner Dashboard.
+  if ((signedInPartner || partnerPwaMode) && location.pathname !== "/partner-dashboard") {
     return <Navigate to="/partner-dashboard" replace />;
   }
 
@@ -125,15 +131,22 @@ export function Layout() {
                   <>
                     <li><Link to="/partner-dashboard" className="hover:text-orange-400 transition-colors">Partner Dashboard</Link></li>
                     <li><a href="mailto:partners@etukas.com" className="hover:text-orange-400 transition-colors">Partner Support Desk</a></li>
-                    <li>
-                      <button
-                        type="button"
-                        onClick={() => void handleSwitchToCustomerMarketplace()}
-                        className="hover:text-orange-400 transition-colors text-left cursor-pointer"
-                      >
-                        Sign Out to Visit Customer Marketplace
-                      </button>
-                    </li>
+                    {!partnerPwaMode ? (
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => void handleSwitchToCustomerMarketplace()}
+                          className="hover:text-orange-400 transition-colors text-left cursor-pointer"
+                        >
+                          Sign Out to Visit Customer Marketplace
+                        </button>
+                      </li>
+                    ) : null}
+                  </>
+                ) : partnerPwaMode ? (
+                  <>
+                    <li><Link to="/partner-dashboard" className="hover:text-orange-400 transition-colors">Partner Dashboard</Link></li>
+                    <li><a href="mailto:partners@etukas.com" className="hover:text-orange-400 transition-colors">Partner Support Desk</a></li>
                   </>
                 ) : (
                   <>

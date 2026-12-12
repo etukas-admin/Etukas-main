@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { Router } from "express";
 import jwt from "jsonwebtoken";
 import {
+  changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
@@ -695,6 +696,66 @@ authRouter.post("/reset-password", loginLimiter, async (req, res, next) => {
     return sendOk(res, {
       message: "Password reset successful! You can now log in with your new password."
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+authRouter.post("/change-password", requireAuth, async (req, res, next) => {
+  try {
+    const input = changePasswordSchema.parse(req.body);
+    const userId = req.user!.id;
+    const emailLower = (req.user?.email || "").trim().toLowerCase();
+
+    let user = null;
+    try {
+      user = await prisma.user.findUnique({ where: { id: userId } });
+    } catch {
+      user = null;
+    }
+
+    if (user?.roles.includes(Role.ADMIN)) {
+      throw new HttpError(
+        403,
+        "ADMIN_PASSWORD_RESET_DISABLED",
+        "Administrator passwords must be changed by an authorized operator."
+      );
+    }
+
+    const technicians = loadTechnicians();
+    const techIndex = technicians.findIndex(
+      (t) =>
+        t.id === userId ||
+        (emailLower && t.email.toLowerCase() === emailLower)
+    );
+    const tech = techIndex >= 0 ? technicians[techIndex] : undefined;
+
+    if (!user && !tech) {
+      throw new HttpError(404, "ACCOUNT_NOT_FOUND", "Account not found");
+    }
+
+    const existingHash = user ? user.passwordHash : tech?.passwordHash;
+    if (!existingHash || !(await bcrypt.compare(input.currentPassword, existingHash))) {
+      throw new HttpError(401, "INVALID_CREDENTIALS", "Current password is incorrect.");
+    }
+
+    const newHash = await bcrypt.hash(input.newPassword, 12);
+
+    if (user) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash: newHash }
+      });
+    }
+
+    if (tech && (!user || tech.email.toLowerCase() === user.email.toLowerCase())) {
+      const updatedTech = { ...tech, passwordHash: newHash };
+      delete updatedTech.tempPassword;
+      technicians[techIndex] = updatedTech;
+      saveTechnicians(technicians);
+    }
+
+    return sendOk(res, { message: "Password updated successfully." });
   } catch (error) {
     next(error);
   }

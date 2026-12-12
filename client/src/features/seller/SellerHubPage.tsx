@@ -37,6 +37,7 @@ import { useCountdown } from "../../hooks/useCountdown";
 import { ApiError, marketplaceApi } from "../../services/api";
 import type { SellerRegistrationResult } from "../../services/api";
 import { PartnerRegistrationSuccessCard } from "./PartnerRegistrationSuccessCard";
+import { markPartnerAccountCreated } from "../../lib/partnerPwa";
 
 // ---------- step labels ----------
 
@@ -240,6 +241,7 @@ export function SellerHubPage() {
     mutationFn: (values: SellerRegStep2Input) =>
       marketplaceApi.sellerRegStep2({ ...values, registrationToken }),
     onSuccess: (data) => {
+      markPartnerAccountCreated();
       setRegistrationResult((prev) => ({
         ...prev,
         ...data,

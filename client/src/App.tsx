@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Layout } from "./components/layout/Layout";
 import { LoginPage } from "./features/auth/LoginPage";
 import { RegisterPage } from "./features/auth/RegisterPage";
@@ -37,6 +37,7 @@ import { PartnerHubPage } from "./features/seller/PartnerHubPage";
 import { StoresPage } from "./features/stores/StoresPage";
 import { TechniciansPage } from "./features/technicians/TechniciansPage";
 import { initMobileApp } from "./lib/mobile";
+import { isPartnerStandalonePwa } from "./lib/partnerPwa";
 
 const CustomerLiveTrackingPage = lazy(() =>
   import("./features/tracking/CustomerLiveTrackingPage").then((m) => ({
@@ -51,10 +52,23 @@ const DriverLiveTrackingPage = lazy(() =>
 
 export default function App() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isPartnerPwa = isPartnerStandalonePwa();
 
   useEffect(() => {
     initMobileApp(() => navigate(-1));
   }, [navigate]);
+
+  useEffect(() => {
+    if (
+      isPartnerPwa &&
+      location.pathname !== "/partner-dashboard" &&
+      !location.pathname.startsWith("/driver/live") &&
+      !location.pathname.startsWith("/track/")
+    ) {
+      navigate("/partner-dashboard", { replace: true });
+    }
+  }, [isPartnerPwa, location.pathname, navigate]);
 
   return (
     <Routes>

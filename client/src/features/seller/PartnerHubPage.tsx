@@ -48,6 +48,7 @@ import { ApiError, marketplaceApi } from "../../services/api";
 import type { SellerRegistrationResult } from "../../services/api";
 import { TechnicianRegistrationForm } from "../technicians/TechnicianRegistrationForm";
 import { PartnerRegistrationSuccessCard } from "./PartnerRegistrationSuccessCard";
+import { markPartnerAccountCreated } from "../../lib/partnerPwa";
 
 // ---------- step labels ----------
 
@@ -330,6 +331,7 @@ export function PartnerHubPage() {
     mutationFn: (values: SellerRegStep2Input) =>
       marketplaceApi.sellerRegStep2({ ...values, registrationToken }),
     onSuccess: (data) => {
+      markPartnerAccountCreated();
       setRegistrationResult((prev) => ({
         ...prev,
         ...data,
@@ -828,6 +830,7 @@ export function PartnerHubPage() {
                 }}
                 registrationToken={registrationToken}
                 onSuccess={(data) => {
+                  markPartnerAccountCreated();
                   setRegistrationResult((prev) => ({
                     ...prev,
                     ...data,

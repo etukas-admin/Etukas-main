@@ -466,6 +466,8 @@ export const marketplaceApi = {
           currentPassword?: string;
         }
   ) => api<{ message: string }>("/auth/reset-password", { method: "POST", body: JSON.stringify(body) }),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    api<{ message: string }>("/auth/change-password", { method: "POST", body: JSON.stringify(body) }),
   logout: async () => {
     try {
       await api("/auth/logout", { method: "POST" });
