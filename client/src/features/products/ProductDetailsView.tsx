@@ -36,6 +36,11 @@ import {
 } from "../../types/bricks";
 import type { CementMetadata, CementVariant } from "../../types/cement";
 import {
+  SAND_VEHICLE_LOADS,
+  type SandMetadata,
+  type SandVehicleLoadKey
+} from "../../types/sand";
+import {
   buildBricksCheckoutFields,
   resolveBricksMetaFromStoreProduct
 } from "../bricks/bricksCheckoutHelper";
@@ -134,6 +139,28 @@ export function ProductDetailsView({
     return null;
   }, [product.product.cementMetadata, product.product.tmtMetadata]);
 
+  const sandMeta: SandMetadata | null = useMemo(() => {
+    const direct = product.product.sandMetadata;
+    if (direct && direct.sand_category) return direct;
+    const raw = product.product.tmtMetadata as (SandMetadata & { _kind?: string }) | undefined;
+    if (raw && (raw._kind === "sand" || raw.sand_category)) return raw;
+    return null;
+  }, [product.product.sandMetadata, product.product.tmtMetadata]);
+
+  const enabledSandVehicleLoads = useMemo(() => {
+    if (!sandMeta?.vehicle_load_pricing) return [];
+    return SAND_VEHICLE_LOADS.filter((v) => {
+      const entry = sandMeta.vehicle_load_pricing[v.key];
+      return Boolean(entry?.enabled && entry.price_inr > 0);
+    }).map((v) => ({
+      key: v.key,
+      label: v.label,
+      priceInr: sandMeta.vehicle_load_pricing[v.key]!.price_inr
+    }));
+  }, [sandMeta]);
+
+  const [selectedSandLoad, setSelectedSandLoad] = useState<SandVehicleLoadKey | "unit">("unit");
+
   const activeCementVariants: CementVariant[] = useMemo(() => {
     if (!cementMeta?.variants) return [];
     return cementMeta.variants.filter((v) => v.is_active !== false);
@@ -209,6 +236,12 @@ export function ProductDetailsView({
   const unitBasePriceMinor = product.priceMinor;
 
   const adjustedUnitBasePrice = useMemo(() => {
+    if (sandMeta && selectedSandLoad !== "unit") {
+      const matchedLoad = enabledSandVehicleLoads.find((l) => l.key === selectedSandLoad);
+      if (matchedLoad) {
+        return Math.max(100, Math.round(matchedLoad.priceInr * 100));
+      }
+    }
     if (isCement && selectedCementVariant) {
       return Math.max(100, Math.round(selectedCementVariant.base_price_per_bag_inr * 100));
     }
@@ -223,7 +256,17 @@ export function ProductDetailsView({
       return Math.round(unitBasePriceMinor * multiplier);
     }
     return unitBasePriceMinor;
-  }, [isCement, isIronBar, selectedGrade, selectedIronSize, unitBasePriceMinor]);
+  }, [
+    enabledSandVehicleLoads,
+    isCement,
+    isIronBar,
+    sandMeta,
+    selectedCementVariant,
+    selectedGrade,
+    selectedIronSize,
+    selectedSandLoad,
+    unitBasePriceMinor
+  ]);
 
   const effectiveQuantity = Math.max(1, quantity);
   const totalPriceMinor = adjustedUnitBasePrice * effectiveQuantity;
@@ -435,6 +478,20 @@ export function ProductDetailsView({
       storeId: product.store.id,
       storeName: product.store.name || "Etukas Verified Partner Store",
       ...buildBricksCheckoutFields(product, activeAddress),
+      ...(sandMeta && selectedSandLoad !== "unit"
+        ? (() => {
+            const matchedLoad = enabledSandVehicleLoads.find(
+              (l) => l.key === selectedSandLoad
+            );
+            return matchedLoad
+              ? {
+                  variantId: matchedLoad.key,
+                  variantLabel: matchedLoad.label,
+                  unit: "Load"
+                }
+              : {};
+          })()
+        : {}),
       ...(cementMeta && selectedCementVariant
         ? {
             variantId: selectedCementVariant.id,
@@ -751,6 +808,57 @@ export function ProductDetailsView({
                           </label>
                         );
                       })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* M-Sand / P-Sand Vehicle Load & Washing Grade Section */}
+              {sandMeta && (
+                <div className="mt-5 rounded-xl border border-amber-200/80 bg-amber-50/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
+                      Sand Grade &amp; Vehicle Load Options
+                    </span>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 border border-emerald-200">
+                      {sandMeta.quality_badge}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs font-semibold text-gray-700">
+                    Transport Charges:{" "}
+                    {sandMeta.transport_charge_mode === "extra_per_km" &&
+                    sandMeta.transport_rate_per_km_inr > 0
+                      ? `Extra ₹${sandMeta.transport_rate_per_km_inr}/km from yard`
+                      : "Included in price"}{" "}
+                    • Delivery radius: {sandMeta.delivery_radius_km} km
+                  </p>
+                  {enabledSandVehicleLoads.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSandLoad("unit")}
+                        className={`rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                          selectedSandLoad === "unit"
+                            ? "border-etukas-red bg-white text-etukas-red ring-2 ring-etukas-red"
+                            : "border-gray-200 bg-white text-gray-700"
+                        }`}
+                      >
+                        Base Rate ({formatMoney(unitBasePriceMinor)}/{product.product.unit})
+                      </button>
+                      {enabledSandVehicleLoads.map((load) => (
+                        <button
+                          key={load.key}
+                          type="button"
+                          onClick={() => setSelectedSandLoad(load.key)}
+                          className={`rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                            selectedSandLoad === load.key
+                              ? "border-etukas-red bg-white text-etukas-red ring-2 ring-etukas-red"
+                              : "border-gray-200 bg-white text-gray-700"
+                          }`}
+                        >
+                          {load.label} • ₹{load.priceInr.toLocaleString("en-IN")}
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>

@@ -86,6 +86,8 @@ model User {
   auditLogs            AuditLog[]     @relation("ActorAuditLogs")
   chatSessions         ChatSession[]  @relation("UserChatSessions")
   sentMessages         ChatMessage[]  @relation("SentChatMessages")
+  riverSandBookings    RiverSandBooking[]
+  sandCallbackRequests SandCallbackRequest[]
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
 }
@@ -112,6 +114,7 @@ model SellerProfile {
   registrationStep    Int                            @default(1)
   stores              Store[]
   documents           SellerVerificationDocument[]
+  riverSandServices   RiverSandTransportPartner[]
   createdAt           DateTime                       @default(now())
   updatedAt           DateTime                       @updatedAt
 
@@ -170,6 +173,7 @@ model Store {
   isActive          Boolean        @default(true)
   storeProducts     StoreProduct[]
   orders            Order[]
+  riverSandServices RiverSandTransportPartner[]
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 
@@ -221,9 +225,10 @@ model Product {
   slug        String           @unique
   description String
   unit        String
-  brand       String?
-  tmtMetadata Json?
-  images      ProductImage[]
+  brand          String?
+  tmtMetadata    Json?
+  sandAttributes Json?            @map("sand_attributes")
+  images         ProductImage[]
   variants    ProductVariant[]
   listings    StoreProduct[]
   createdAt   DateTime         @default(now())
@@ -561,4 +566,111 @@ model EmailOtp {
   @@unique([email, role, purpose])
   @@index([expiresAt])
   @@map("email_otps")
+}
+
+enum RiverSandBookingStatus {
+  PENDING_ASSISTANCE
+  CONFIRMED
+  VEHICLE_ASSIGNED
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+enum SandCallbackStatus {
+  NEW
+  CONTACTED
+  CONVERTED
+  CLOSED
+}
+
+model RiverSandTransportPartner {
+  id                      String             @id @default(cuid())
+  sellerProfileId         String             @map("seller_profile_id")
+  sellerProfile           SellerProfile      @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
+  storeId                 String             @map("store_id")
+  store                   Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  operatingStockyards     String[]           @map("operating_stockyards")
+  stockyardState          String             @default("AP") @map("stockyard_state")
+  vehicleType             String             @map("vehicle_type")
+  vehicleCapacityTonnes   Float              @map("vehicle_capacity_tonnes")
+  vehicleRcNumber         String             @map("vehicle_rc_number")
+  minesRegistrationId     String             @map("mines_registration_id")
+  hasActiveGps            Boolean            @default(false) @map("has_active_gps")
+  baseLoadingChargeInr    Int                @map("base_loading_charge_inr")
+  perKmTransportRateInr   Int                @map("per_km_transport_rate_inr")
+  serviceableState        String             @default("Andhra Pradesh") @map("serviceable_state")
+  serviceableDistricts    String[]           @map("serviceable_districts")
+  serviceableMandals      String[]           @map("serviceable_mandals")
+  supportsAssistedBooking Boolean            @default(false) @map("supports_assisted_booking")
+  isActive                Boolean            @default(true) @map("is_active")
+  bookings                RiverSandBooking[]
+  createdAt               DateTime           @default(now()) @map("created_at")
+  updatedAt               DateTime           @updatedAt @map("updated_at")
+
+  @@index([sellerProfileId])
+  @@index([storeId, isActive])
+  @@index([stockyardState, isActive])
+  @@map("river_sand_transport_partners")
+}
+
+model RiverSandBooking {
+  id                    String                     @id @default(cuid())
+  bookingNumber         String                     @unique @map("booking_number")
+  customerId            String?                    @map("customer_id")
+  customer              User?                      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  partnerId             String?                    @map("partner_id")
+  partner               RiverSandTransportPartner? @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  customerName          String                     @map("customer_name")
+  customerPhone         String                     @map("customer_phone")
+  sandType              String                     @map("sand_type")
+  vehicleType           String                     @map("vehicle_type")
+  pickupStockyard       String                     @map("pickup_stockyard")
+  pickupState           String                     @default("AP") @map("pickup_state")
+  deliveryAddress       String                     @map("delivery_address")
+  deliveryCity          String?                    @map("delivery_city")
+  deliveryDistrict      String?                    @map("delivery_district")
+  deliveryState         String                     @default("Andhra Pradesh") @map("delivery_state")
+  deliveryPin           String                     @map("delivery_pin")
+  estimatedDistanceKm   Float?                     @map("estimated_distance_km")
+  govtOrderId           String?                    @map("govt_order_id")
+  isAssistedBooking     Boolean                    @default(false) @map("is_assisted_booking")
+  sandCostInr           Int                        @default(0) @map("sand_cost")
+  loadingChargeInr      Int                        @default(0) @map("loading_charge_inr")
+  transportCostInr      Int                        @default(0) @map("transport_cost")
+  totalServiceChargeInr Int                        @default(0) @map("total_service_charge_inr")
+  invoiceSummary        Json?                      @map("invoice_summary")
+  status                RiverSandBookingStatus     @default(CONFIRMED)
+  notes                 String?
+  createdAt             DateTime                   @default(now()) @map("created_at")
+  updatedAt             DateTime                   @updatedAt @map("updated_at")
+
+  @@index([customerId, createdAt])
+  @@index([partnerId, status])
+  @@index([deliveryPin])
+  @@map("river_sand_bookings")
+}
+
+model SandCallbackRequest {
+  id               String             @id @default(cuid())
+  customerId       String?            @map("customer_id")
+  customer         User?              @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName     String?            @map("customer_name")
+  phone            String
+  locationLabel    String             @map("location_label")
+  city             String?
+  district         String?
+  state            String?
+  postalCode       String?            @map("postal_code")
+  sandTab          String             @default("m_sand") @map("sand_tab")
+  sandType         String             @map("sand_type")
+  preferredVehicle String?            @map("preferred_vehicle")
+  notes            String?
+  status           SandCallbackStatus @default(NEW)
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@index([postalCode])
+  @@map("sand_callback_requests")
 }

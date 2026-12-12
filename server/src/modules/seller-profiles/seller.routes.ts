@@ -15,11 +15,17 @@ import {
   BRICKS_CATEGORY_SLUG,
   calcWeightPerMeterKg,
   CEMENT_CATEGORY_SLUG,
+  getSandCategoryLabel,
+  getSandQualityBadge,
   isBatchDateFresh,
   normalizeCementBulkSlabs,
   orderTrackingUpdateSchema,
+  riverSandTransportPartnerSchema,
+  SAND_CATEGORY_SLUG,
+  SAND_VEHICLE_LOADS,
   sellerBricksListingSchema,
   sellerCementListingSchema,
+  sellerSandProductSchema,
   sellerTmtListingSchema,
   sellerTmtQuickRateSchema,
   TMT_CATEGORY_SLUG,
@@ -27,6 +33,8 @@ import {
   type BricksVariant,
   type CementMetadata,
   type CementVariant,
+  type SandMetadata,
+  type SandVehicleLoadKey,
   type TmtMetadata,
   type TmtVariant
 } from "@etukas/shared";
@@ -52,6 +60,17 @@ import {
   getFallbackCementListingById,
   saveFallbackCementListing
 } from "../cement/cement.store.js";
+import {
+  createSellerRiverSandPartner,
+  deleteSellerRiverSandPartner,
+  getFallbackSandListingById,
+  isMissingSandSchemaError,
+  listSellerRiverSandBookings,
+  listSellerRiverSandPartners,
+  saveFallbackSandListing,
+  updateRiverSandBookingStatus,
+  updateSellerRiverSandPartner
+} from "../sand/sand.store.js";
 
 export const sellerRouter = Router();
 sellerRouter.use(requireAuth, requireRole(Role.SELLER, Role.MANUFACTURER, Role.ADMIN));
@@ -352,17 +371,23 @@ function formatSellerListing(listing: any) {
   const fallbackTmt = getFallbackTmtListingById(listing.id);
   const fallbackBricks = getFallbackBricksListingById(listing.id);
   const fallbackCement = getFallbackCementListingById(listing.id);
+  const fallbackSand = getFallbackSandListingById(listing.id);
   const rawMeta = listing.product?.tmtMetadata as Record<string, any> | null | undefined;
+  const rawSandAttr = listing.product?.sandAttributes as Record<string, any> | null | undefined;
   const catSlug = listing.product?.category?.slug;
   const isBricks = rawMeta?._kind === "bricks" || catSlug === BRICKS_CATEGORY_SLUG;
   const isCement = rawMeta?._kind === "cement" || catSlug === CEMENT_CATEGORY_SLUG;
+  const isSand =
+    rawSandAttr?._kind === "sand" ||
+    rawMeta?._kind === "sand" ||
+    catSlug === SAND_CATEGORY_SLUG;
 
-  const mappedVariants = !isBricks && !isCement
+  const mappedVariants = !isBricks && !isCement && !isSand
     ? mapDbVariantsToTmt(listing.product?.variants) ?? fallbackTmt?.variants
     : undefined;
 
   const resolvedTmtMetadata =
-    isBricks || isCement
+    isBricks || isCement || isSand
       ? null
       : (rawMeta as TmtMetadata | null | undefined) ?? fallbackTmt?.metadata ?? null;
   const resolvedBricksMetadata = isBricks
@@ -375,6 +400,12 @@ function formatSellerListing(listing: any) {
         fallbackCement?.metadata ??
         null)
     : null;
+  const resolvedSandMetadata = isSand
+    ? ((rawSandAttr as SandMetadata | null | undefined) ??
+        (rawMeta?._kind === "sand" ? (rawMeta as SandMetadata) : null) ??
+        fallbackSand?.metadata ??
+        null)
+    : null;
 
   return {
     ...listing,
@@ -384,6 +415,7 @@ function formatSellerListing(listing: any) {
       tmtMetadata: resolvedTmtMetadata,
       bricksMetadata: resolvedBricksMetadata,
       cementMetadata: resolvedCementMetadata,
+      sandMetadata: resolvedSandMetadata,
       ...(mappedVariants ? { variants: mappedVariants } : {}),
       images: (listing.product?.images ?? []).map((img: any) => ({
         id: img.id,
@@ -1978,6 +2010,429 @@ sellerRouter.patch("/cement-products/:listingId", async (req, res, next) => {
     });
 
     return sendOk(res, formatSellerListing(updated));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ─── Sand & Aggregates Seller Configurator Endpoints ──────────────────────────
+
+function buildSandMetadataFromInput(
+  input: ReturnType<typeof sellerSandProductSchema.parse>
+): SandMetadata {
+  const vehicleLoadPricing: SandMetadata["vehicle_load_pricing"] = {};
+  for (const loadDef of SAND_VEHICLE_LOADS) {
+    const incoming = input.vehicleLoads?.[loadDef.key];
+    if (incoming && incoming.enabled && incoming.priceInr > 0) {
+      vehicleLoadPricing[loadDef.key] = {
+        enabled: true,
+        price_inr: Math.round(incoming.priceInr),
+        capacity_tonnes: loadDef.capacityTonnes,
+        label: loadDef.label
+      };
+    }
+  }
+
+  return {
+    _kind: "sand",
+    sand_category: input.sandCategory,
+    washing_grade: input.washingGrade,
+    quality_badge: getSandQualityBadge(input.sandCategory, input.washingGrade),
+    pricing_unit: input.pricingUnit,
+    base_price_inr: Math.round(input.basePriceInr),
+    vehicle_load_pricing: vehicleLoadPricing,
+    transport_charge_mode: input.transportChargeMode,
+    transport_rate_per_km_inr:
+      input.transportChargeMode === "extra_per_km"
+        ? Math.max(0, Math.round(input.transportRatePerKmInr))
+        : 0,
+    delivery_radius_km: input.deliveryRadiusKm,
+    moq_value: Math.max(1, Math.round(input.moqValue)),
+    moq_unit: input.moqUnit,
+    in_stock: input.inStock,
+    updated_at: new Date().toISOString()
+  };
+}
+
+function resolveSandStorePriceMinor(meta: SandMetadata): number {
+  if (meta.base_price_inr > 0) {
+    return Math.round(meta.base_price_inr * 100);
+  }
+  const enabledPrices = Object.values(meta.vehicle_load_pricing ?? {})
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry?.enabled && entry.price_inr > 0))
+    .map((entry) => entry.price_inr);
+  if (enabledPrices.length > 0) {
+    return Math.round(Math.min(...enabledPrices) * 100);
+  }
+  return 100;
+}
+
+sellerRouter.post("/sand-products", async (req, res, next) => {
+  try {
+    const input = sellerSandProductSchema.parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const profileStores = Array.isArray((profile as any).stores) ? (profile as any).stores : [];
+    const store =
+      profileStores[0] ??
+      (await prisma.store.findFirst({
+        where: { sellerProfileId: profile.id },
+        orderBy: { createdAt: "asc" }
+      }));
+    if (!store) throw new HttpError(404, "STORE_NOT_FOUND", "Store not found");
+
+    const approved = profile.verificationStatus === VerificationStatus.APPROVED;
+    if (approved && !store.isActive) {
+      throw new HttpError(
+        409,
+        "STORE_INACTIVE",
+        "Your partner account is approved, but the store is inactive. Contact Etukas support."
+      );
+    }
+
+    const parsedImage = parseSellerBase64Image(input.imageBase64);
+    const dbCategory = await prisma.category.upsert({
+      where: { slug: SAND_CATEGORY_SLUG },
+      update: { isActive: true },
+      create: {
+        name: "Sand & Aggregates",
+        slug: SAND_CATEGORY_SLUG,
+        icon: "Mountain",
+        isActive: true
+      }
+    });
+
+    const sandMetadata = buildSandMetadataFromInput(input);
+    const categoryLabel = getSandCategoryLabel(input.sandCategory);
+    const productName = input.title?.trim() || categoryLabel;
+    const productId = randomUUID();
+    const imageId = parsedImage ? randomUUID() : undefined;
+    const sku = `SND-${input.sandCategory.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6)}-${randomUUID().slice(0, 5).toUpperCase()}`;
+    const productSlug = `${input.sandCategory.replace(/_/g, "-")}-${randomUUID().slice(0, 8)}`;
+    const priceMinor = resolveSandStorePriceMinor(sandMetadata);
+    const unitText =
+      input.pricingUnit === "per_cft"
+        ? "CFT"
+        : input.pricingUnit === "per_vehicle_load"
+        ? "Load"
+        : "Tonne";
+    const descriptionText =
+      input.description?.trim() ||
+      `${sandMetadata.quality_badge} • MOQ ${sandMetadata.moq_value} ${sandMetadata.moq_unit} • ${
+        sandMetadata.transport_charge_mode === "included"
+          ? "Transport included"
+          : `Transport ₹${sandMetadata.transport_rate_per_km_inr}/km extra`
+      }`;
+
+    const imageCreateBlock =
+      parsedImage && imageId
+        ? {
+            images: {
+              create: {
+                id: imageId,
+                url: `/api/v1/products/${productId}/images/${imageId}`,
+                altText: productName,
+                sortOrder: 0,
+                metadata: {
+                  imageData: parsedImage.buffer.toString("base64"),
+                  mimeType: parsedImage.mimeType,
+                  sizeBytes: parsedImage.sizeBytes
+                }
+              }
+            }
+          }
+        : {};
+
+    const stockQty = input.inStock ? Math.max(500, sandMetadata.moq_value * 25) : 0;
+    const resolvedRadiusKm = input.deliveryRadiusKm ?? store.serviceRadiusKm ?? 35;
+
+    let listing: any;
+    try {
+      listing = await prisma.storeProduct.create({
+        data: {
+          sku,
+          priceMinor,
+          discountMinor: 0,
+          stockQuantity: stockQty,
+          minOrderQuantity: sandMetadata.moq_value,
+          deliveryEta: input.deliveryEta,
+          deliveryRadiusKm: resolvedRadiusKm,
+          isActive: approved && input.inStock,
+          store: { connect: { id: store.id } },
+          product: {
+            create: {
+              id: productId,
+              categoryId: dbCategory.id,
+              name: productName,
+              slug: productSlug,
+              brand: store.name,
+              description: descriptionText,
+              unit: unitText,
+              tmtMetadata: sandMetadata as any,
+              sandAttributes: sandMetadata as any,
+              ...imageCreateBlock
+            }
+          }
+        },
+        include: SELLER_LISTING_INCLUDE
+      });
+    } catch (err) {
+      if (
+        !isMissingSandSchemaError(err) &&
+        !isMissingTmtSchemaError(err) &&
+        !isMissingColumnError(err, "deliveryRadiusKm")
+      ) {
+        throw err;
+      }
+      listing = await prisma.storeProduct.create({
+        data: {
+          sku,
+          priceMinor,
+          discountMinor: 0,
+          stockQuantity: stockQty,
+          minOrderQuantity: sandMetadata.moq_value,
+          deliveryEta: input.deliveryEta,
+          isActive: approved && input.inStock,
+          store: { connect: { id: store.id } },
+          product: {
+            create: {
+              id: productId,
+              categoryId: dbCategory.id,
+              name: productName,
+              slug: productSlug,
+              brand: store.name,
+              description: descriptionText,
+              unit: unitText,
+              tmtMetadata: sandMetadata as any,
+              ...imageCreateBlock
+            }
+          }
+        },
+        select: SELLER_LISTING_LEGACY_SELECT
+      });
+    }
+
+    saveFallbackSandListing({
+      listingId: listing.id,
+      productId: listing.productId,
+      sellerProfileId: profile.id,
+      storeId: store.id,
+      title: productName,
+      description: descriptionText,
+      priceMinor,
+      deliveryRadiusKm: resolvedRadiusKm,
+      isActive: listing.isActive,
+      metadata: sandMetadata,
+      updatedAt: new Date().toISOString()
+    });
+
+    return sendCreated(res, formatSellerListing(listing));
+  } catch (error) {
+    next(error);
+  }
+});
+
+sellerRouter.patch("/sand-products/:listingId", async (req, res, next) => {
+  try {
+    const input = sellerSandProductSchema.parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const listing = await prisma.storeProduct.findFirst({
+      where: { id: req.params.listingId, store: { sellerProfileId: profile.id } },
+      include: { store: true, product: { include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } } } }
+    });
+    if (!listing) throw new HttpError(404, "LISTING_NOT_FOUND", "Sand listing not found");
+
+    const sandMetadata = buildSandMetadataFromInput(input);
+    const categoryLabel = getSandCategoryLabel(input.sandCategory);
+    const productName = input.title?.trim() || categoryLabel;
+    const priceMinor = resolveSandStorePriceMinor(sandMetadata);
+    const unitText =
+      input.pricingUnit === "per_cft"
+        ? "CFT"
+        : input.pricingUnit === "per_vehicle_load"
+        ? "Load"
+        : "Tonne";
+    const descriptionText =
+      input.description?.trim() ||
+      `${sandMetadata.quality_badge} • MOQ ${sandMetadata.moq_value} ${sandMetadata.moq_unit}`;
+    const parsedImage = parseSellerBase64Image(input.imageBase64);
+    const approved = profile.verificationStatus === VerificationStatus.APPROVED;
+    const stockQty = input.inStock ? Math.max(500, sandMetadata.moq_value * 25) : 0;
+    const resolvedRadiusKm = input.deliveryRadiusKm ?? listing.deliveryRadiusKm ?? 35;
+
+    if (parsedImage) {
+      const imageId = randomUUID();
+      await prisma.productImage.deleteMany({ where: { productId: listing.productId } });
+      await prisma.productImage.create({
+        data: {
+          id: imageId,
+          productId: listing.productId,
+          url: `/api/v1/products/${listing.productId}/images/${imageId}`,
+          altText: productName,
+          sortOrder: 0,
+          metadata: {
+            imageData: parsedImage.buffer.toString("base64"),
+            mimeType: parsedImage.mimeType,
+            sizeBytes: parsedImage.sizeBytes
+          }
+        }
+      });
+    }
+
+    try {
+      await prisma.product.update({
+        where: { id: listing.productId },
+        data: {
+          name: productName,
+          description: descriptionText,
+          unit: unitText,
+          tmtMetadata: sandMetadata as any,
+          sandAttributes: sandMetadata as any
+        }
+      });
+    } catch (err) {
+      if (!isMissingSandSchemaError(err) && !isMissingTmtSchemaError(err)) throw err;
+      await prisma.product.update({
+        where: { id: listing.productId },
+        data: {
+          name: productName,
+          description: descriptionText,
+          unit: unitText,
+          tmtMetadata: sandMetadata as any
+        }
+      });
+    }
+
+    let updated: any;
+    try {
+      updated = await prisma.storeProduct.update({
+        where: { id: listing.id },
+        data: {
+          priceMinor,
+          stockQuantity: stockQty,
+          minOrderQuantity: sandMetadata.moq_value,
+          deliveryEta: input.deliveryEta,
+          deliveryRadiusKm: resolvedRadiusKm,
+          isActive: approved && input.inStock
+        },
+        include: SELLER_LISTING_INCLUDE
+      });
+    } catch (err) {
+      if (!isMissingSandSchemaError(err) && !isMissingColumnError(err, "deliveryRadiusKm")) {
+        throw err;
+      }
+      updated = await prisma.storeProduct.update({
+        where: { id: listing.id },
+        data: {
+          priceMinor,
+          stockQuantity: stockQty,
+          minOrderQuantity: sandMetadata.moq_value,
+          deliveryEta: input.deliveryEta,
+          isActive: approved && input.inStock
+        },
+        select: SELLER_LISTING_LEGACY_SELECT
+      });
+    }
+
+    saveFallbackSandListing({
+      listingId: listing.id,
+      productId: listing.productId,
+      sellerProfileId: profile.id,
+      storeId: listing.storeId,
+      title: productName,
+      description: descriptionText,
+      priceMinor,
+      deliveryRadiusKm: resolvedRadiusKm,
+      isActive: updated.isActive,
+      metadata: sandMetadata,
+      updatedAt: new Date().toISOString()
+    });
+
+    return sendOk(res, formatSellerListing(updated));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ─── River Sand Transport Partner & Booking Management ────────────────────────
+
+sellerRouter.get("/river-sand-services", async (req, res, next) => {
+  try {
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const services = await listSellerRiverSandPartners(profile.id);
+    return sendOk(res, services);
+  } catch (error) {
+    next(error);
+  }
+});
+
+sellerRouter.post("/river-sand-services", async (req, res, next) => {
+  try {
+    const input = riverSandTransportPartnerSchema.parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const profileStores = Array.isArray((profile as any).stores) ? (profile as any).stores : [];
+    const store =
+      profileStores[0] ??
+      (await prisma.store.findFirst({
+        where: { sellerProfileId: profile.id },
+        orderBy: { createdAt: "asc" }
+      }));
+    if (!store) throw new HttpError(404, "STORE_NOT_FOUND", "Store not found");
+
+    const created = await createSellerRiverSandPartner(profile.id, store, input);
+    return sendCreated(res, created);
+  } catch (error) {
+    next(error);
+  }
+});
+
+sellerRouter.patch("/river-sand-services/:id", async (req, res, next) => {
+  try {
+    const input = riverSandTransportPartnerSchema.partial().parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const updated = await updateSellerRiverSandPartner(req.params.id, profile.id, input);
+    return sendOk(res, updated);
+  } catch (error) {
+    next(error);
+  }
+});
+
+sellerRouter.delete("/river-sand-services/:id", async (req, res, next) => {
+  try {
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    await deleteSellerRiverSandPartner(req.params.id, profile.id);
+    return sendOk(res, { deleted: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+sellerRouter.get("/river-sand-bookings", async (req, res, next) => {
+  try {
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const bookings = await listSellerRiverSandBookings(profile.id);
+    return sendOk(res, bookings);
+  } catch (error) {
+    next(error);
+  }
+});
+
+const updateRiverSandBookingStatusSchema = z.object({
+  status: z.enum([
+    "PENDING_ASSISTANCE",
+    "CONFIRMED",
+    "VEHICLE_ASSIGNED",
+    "DISPATCHED",
+    "DELIVERED",
+    "CANCELLED"
+  ])
+});
+
+sellerRouter.patch("/river-sand-bookings/:id/status", async (req, res, next) => {
+  try {
+    const { status } = updateRiverSandBookingStatusSchema.parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const updated = await updateRiverSandBookingStatus(req.params.id, profile.id, status);
+    return sendOk(res, updated);
   } catch (error) {
     next(error);
   }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Heart, MapPin, SlidersHorizontal, Sparkles, Truck } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { useProducts } from "../../hooks/useMarketplace";
@@ -222,6 +222,10 @@ export function ProductsPage() {
     activeAddress.pricingScope === "district"
       ? `${activeAddress.district || "District"} Wholesale Pricing`
       : `Sellers Delivering to ${activeAddress.city || "Your Location"}`;
+
+  if (category === "sand-aggregates" && !q && !storeId) {
+    return <Navigate to="/products/sand-aggregates" replace />;
+  }
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 lg:px-6">
