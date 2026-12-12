@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  APP_LOCKED_VIEWPORT_CONTENT,
+  BROWSER_VIEWPORT_CONTENT,
   applyDeviceAttributes,
   detectDevice,
   resetDeviceCompatibilityForTests
@@ -163,5 +165,45 @@ describe("device detection and responsive adaptation helpers", () => {
     expect(dataset.native).toBe("true");
     expect(dataset.standalone).toBe("true");
     expect(properties["--app-dvh"]).toBe("768px");
+  });
+
+  it("locks viewport zoom only in standalone PWA or native mode and keeps browser zoomable", () => {
+    const viewportAttrs: Record<string, string> = {};
+    const viewportMeta = {
+      setAttribute(k: string, v: string) {
+        viewportAttrs[k] = v;
+      }
+    };
+    vi.stubGlobal("document", {
+      documentElement: {
+        dataset: {},
+        style: { setProperty: vi.fn() }
+      },
+      querySelector(selector: string) {
+        return selector === 'meta[name="viewport"]' ? viewportMeta : null;
+      }
+    });
+
+    const pwaProfile = detectDevice({
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)",
+      viewportWidth: 390,
+      viewportHeight: 844,
+      platform: "web",
+      isNative: false,
+      isStandalone: true
+    });
+    applyDeviceAttributes(pwaProfile);
+    expect(viewportAttrs.content).toBe(APP_LOCKED_VIEWPORT_CONTENT);
+
+    const browserProfile = detectDevice({
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)",
+      viewportWidth: 390,
+      viewportHeight: 844,
+      platform: "web",
+      isNative: false,
+      isStandalone: false
+    });
+    applyDeviceAttributes(browserProfile);
+    expect(viewportAttrs.content).toBe(BROWSER_VIEWPORT_CONTENT);
   });
 });

@@ -39,6 +39,10 @@ export type DetectDeviceInput = {
 };
 
 export const NATIVE_VIEWPORT_EVENT = "etukas-native-viewport-change";
+export const BROWSER_VIEWPORT_CONTENT =
+  "width=device-width, initial-scale=1.0, viewport-fit=cover";
+export const APP_LOCKED_VIEWPORT_CONTENT =
+  "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover";
 const TABLET_MIN_WIDTH = 768;
 const DESKTOP_MIN_WIDTH = 1024;
 const DEFAULT_FALLBACK_PROFILE: DeviceProfile = {
@@ -240,6 +244,19 @@ export function applyDeviceAttributes(profile: DeviceProfile): void {
   root.dataset.native = String(profile.isNative);
   root.dataset.standalone = String(profile.isStandalone);
   root.style.setProperty("--app-dvh", `${profile.viewportHeight}px`);
+
+  const viewportMeta =
+    typeof document.querySelector === "function"
+      ? (document.querySelector('meta[name="viewport"]') as HTMLMetaElement | null)
+      : null;
+  if (viewportMeta) {
+    viewportMeta.setAttribute(
+      "content",
+      profile.isStandalone || profile.isNative
+        ? APP_LOCKED_VIEWPORT_CONTENT
+        : BROWSER_VIEWPORT_CONTENT
+    );
+  }
 }
 
 let activeProfile: DeviceProfile | null = null;
@@ -291,12 +308,41 @@ export function initDeviceCompatibility(): () => void {
   window.addEventListener(NATIVE_VIEWPORT_EVENT, scheduleRefresh);
   window.visualViewport?.addEventListener("resize", scheduleRefresh, { passive: true });
 
+  const shouldLockAppZoom = (target: EventTarget | null): boolean => {
+    if (!activeProfile?.isStandalone && !activeProfile?.isNative) return false;
+    if (
+      target &&
+      typeof (target as Element).closest === "function" &&
+      (target as Element).closest(".maplibregl-map")
+    ) {
+      return false;
+    }
+    return true;
+  };
+
+  const handleGestureStart = (event: Event) => {
+    if (shouldLockAppZoom(event.target)) {
+      event.preventDefault();
+    }
+  };
+
+  const handleMultiTouchMove = (event: TouchEvent) => {
+    if (event.touches.length > 1 && shouldLockAppZoom(event.target)) {
+      event.preventDefault();
+    }
+  };
+
+  document.addEventListener("gesturestart", handleGestureStart, { passive: false });
+  document.addEventListener("touchmove", handleMultiTouchMove, { passive: false });
+
   globalInitCleanup = () => {
     if (rafId !== null) window.cancelAnimationFrame(rafId);
     window.removeEventListener("resize", scheduleRefresh);
     window.removeEventListener("orientationchange", handleDelayedOrientationRefresh);
     window.removeEventListener(NATIVE_VIEWPORT_EVENT, scheduleRefresh);
     window.visualViewport?.removeEventListener("resize", scheduleRefresh);
+    document.removeEventListener("gesturestart", handleGestureStart);
+    document.removeEventListener("touchmove", handleMultiTouchMove);
     globalInitCleanup = null;
   };
 

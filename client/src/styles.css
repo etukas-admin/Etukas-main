@@ -38,6 +38,18 @@ body {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
+/* Lock accidental pinch/double-tap zoom ONLY in installed PWA or native apps */
+[data-standalone="true"],
+[data-standalone="true"] body,
+[data-native="true"],
+[data-native="true"] body {
+  touch-action: pan-x pan-y;
+}
+
+.maplibregl-map {
+  touch-action: none;
+}
+
 [data-native="true"] body,
 [data-native="true"] main {
   overscroll-behavior-y: none;
