@@ -5,7 +5,6 @@ import {
   brandMatchesStageFilter,
   CEMENT_BAGS_PER_TON,
   CEMENT_CATEGORY_SLUG,
-  CEMENT_MASTER_BRANDS,
   findMasterCementBrandBySlug,
   getBatchAgeDays,
   isBatchDateFresh,
@@ -324,39 +323,29 @@ export async function getMergedCementBrands(filters?: {
     liveBySlug.set(offer.slug, existing);
   }
 
-  const merged: CementBrandCatalogItem[] = [];
-  const usedSlugs = new Set<string>();
-
-  for (const master of CEMENT_MASTER_BRANDS) {
-    usedSlugs.add(master.slug);
-    const matchingLive = liveBySlug.get(master.slug) ?? [];
-    if (matchingLive.length > 0) {
-      const preferred = [...matchingLive].sort((a, b) => {
-        const distA = a.distance_km ?? Number.POSITIVE_INFINITY;
-        const distB = b.distance_km ?? Number.POSITIVE_INFINITY;
-        if (distA !== distB) return distA - distB;
-        return a.starting_price_per_bag_inr - b.starting_price_per_bag_inr;
-      })[0];
-      merged.push(preferred);
-    } else {
-      merged.push({
-        ...master,
-        variants: master.variants.map((v) => ({ ...v })),
-        bulk_slabs: master.bulk_slabs.map((s) => ({ ...s })),
-        unloading: { ...master.unloading }
-      });
-    }
+  const partnerListings: CementBrandCatalogItem[] = [];
+  for (const offers of liveBySlug.values()) {
+    if (offers.length === 0) continue;
+    const preferred = [...offers].sort((a, b) => {
+      const distA = a.distance_km ?? Number.POSITIVE_INFINITY;
+      const distB = b.distance_km ?? Number.POSITIVE_INFINITY;
+      if (distA !== distB) return distA - distB;
+      return a.starting_price_per_bag_inr - b.starting_price_per_bag_inr;
+    })[0];
+    partnerListings.push(preferred);
   }
 
-  for (const [slug, offers] of liveBySlug.entries()) {
-    if (usedSlugs.has(slug) || offers.length === 0) continue;
-    merged.push(offers[0]);
-  }
+  partnerListings.sort((a, b) => {
+    const distA = a.distance_km ?? Number.POSITIVE_INFINITY;
+    const distB = b.distance_km ?? Number.POSITIVE_INFINITY;
+    if (distA !== distB) return distA - distB;
+    return a.starting_price_per_bag_inr - b.starting_price_per_bag_inr;
+  });
 
   const qLower = filters?.q?.trim().toLowerCase() ?? "";
   const stage: CementStageFilter = filters?.stage ?? "all";
 
-  return merged.filter((brand) => {
+  return partnerListings.filter((brand) => {
     if (filters?.tier && filters.tier !== "all" && brand.tier !== filters.tier) {
       return false;
     }
@@ -382,33 +371,20 @@ export async function getCementBrandDetail(
   const normalizedSlug = brandSlug.trim().toLowerCase();
   const liveOffers = await fetchLiveCementOffers(location);
   const matchingOffers = liveOffers.filter((o) => o.slug === normalizedSlug);
-  const master = findMasterCementBrandBySlug(normalizedSlug);
 
-  if (!master && matchingOffers.length === 0) {
+  if (matchingOffers.length === 0) {
     return null;
   }
 
-  if (matchingOffers.length > 0) {
-    const preferred = [...matchingOffers].sort((a, b) => {
-      const distA = a.distance_km ?? Number.POSITIVE_INFINITY;
-      const distB = b.distance_km ?? Number.POSITIVE_INFINITY;
-      if (distA !== distB) return distA - distB;
-      return a.starting_price_per_bag_inr - b.starting_price_per_bag_inr;
-    })[0];
-
-    return {
-      brand: preferred,
-      offers: matchingOffers
-    };
-  }
+  const sortedOffers = [...matchingOffers].sort((a, b) => {
+    const distA = a.distance_km ?? Number.POSITIVE_INFINITY;
+    const distB = b.distance_km ?? Number.POSITIVE_INFINITY;
+    if (distA !== distB) return distA - distB;
+    return a.starting_price_per_bag_inr - b.starting_price_per_bag_inr;
+  });
 
   return {
-    brand: {
-      ...master!,
-      variants: master!.variants.map((v) => ({ ...v })),
-      bulk_slabs: master!.bulk_slabs.map((s) => ({ ...s })),
-      unloading: { ...master!.unloading }
-    },
-    offers: []
+    brand: sortedOffers[0],
+    offers: sortedOffers
   };
 }

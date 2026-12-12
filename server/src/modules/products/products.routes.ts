@@ -10,6 +10,7 @@ import {
 import { HttpError, sendOk } from "../../utils/http.js";
 import { loadOrders } from "../orders/orders.routes.js";
 import { resolveBricksListingMetadata } from "../bricks/bricks.store.js";
+import { resolveCementListingMetadata } from "../cement/cement.store.js";
 
 export const productsRouter = Router();
 
@@ -32,11 +33,13 @@ function inferBricksSubCategory(item: {
 
 function formatStoreProduct<T extends { id: string; product: { id: string; category?: { slug?: string } | null; tmtMetadata?: unknown; images: Array<{ id: string; productId: string; url: string; altText: string; sortOrder: number; metadata?: unknown }> } }>(item: T) {
   const bricksMetadata = resolveBricksListingMetadata(item);
+  const cementMetadata = !bricksMetadata ? resolveCementListingMetadata(item) : null;
   return {
     ...item,
     product: {
       ...item.product,
       ...(bricksMetadata ? { bricksMetadata } : {}),
+      ...(cementMetadata ? { cementMetadata } : {}),
       images: item.product.images.map((img) => ({
         id: img.id,
         productId: img.productId,

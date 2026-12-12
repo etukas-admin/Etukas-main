@@ -1,14 +1,9 @@
-import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { marketplaceApi } from "../../services/api";
 import { queryKeys } from "../../lib/queryKeys";
-import {
-  brandMatchesStageFilter,
-  CEMENT_MASTER_BRANDS,
-  findMasterCementBrandBySlug,
-  type CementBrandCatalogItem,
-  type CementBrandTier,
-  type CementStageFilter
+import type {
+  CementBrandTier,
+  CementStageFilter
 } from "../../types/cement";
 
 export function useCementBrands(params?: {
@@ -26,30 +21,7 @@ export function useCementBrands(params?: {
     retry: 1
   });
 
-  const fallbackBrands = useMemo<CementBrandCatalogItem[]>(() => {
-    const qLower = params?.q?.trim().toLowerCase() ?? "";
-    const stage: CementStageFilter = params?.stage ?? "all";
-    return CEMENT_MASTER_BRANDS.filter((brand) => {
-      if (params?.tier && params.tier !== "all" && brand.tier !== params.tier) {
-        return false;
-      }
-      if (!brandMatchesStageFilter(brand, stage)) {
-        return false;
-      }
-      if (qLower) {
-        const hay = `${brand.name} ${brand.manufacturer} ${brand.origin_region} ${brand.available_grades.join(" ")} ${brand.variants.map((v) => v.name).join(" ")}`.toLowerCase();
-        if (!hay.includes(qLower)) return false;
-      }
-      return true;
-    }).map((b) => ({
-      ...b,
-      variants: b.variants.map((v) => ({ ...v })),
-      bulk_slabs: b.bulk_slabs.map((s) => ({ ...s })),
-      unloading: { ...b.unloading }
-    }));
-  }, [params?.tier, params?.stage, params?.q]);
-
-  const brands = query.data !== undefined ? query.data : fallbackBrands;
+  const brands = query.data ?? [];
 
   return {
     ...query,
@@ -74,26 +46,9 @@ export function useCementBrandDetail(
     retry: 1
   });
 
-  const fallbackDetail = useMemo(() => {
-    if (!brandSlug) return null;
-    const master = findMasterCementBrandBySlug(brandSlug);
-    if (!master) return null;
-    return {
-      brand: {
-        ...master,
-        variants: master.variants.map((v) => ({ ...v })),
-        bulk_slabs: master.bulk_slabs.map((s) => ({ ...s })),
-        unloading: { ...master.unloading }
-      },
-      offers: [] as CementBrandCatalogItem[]
-    };
-  }, [brandSlug]);
-
-  const detail = query.data ?? fallbackDetail;
-
   return {
     ...query,
-    brand: detail?.brand ?? null,
-    offers: detail?.offers ?? []
+    brand: query.data?.brand ?? null,
+    offers: query.data?.offers ?? []
   };
 }

@@ -1014,6 +1014,7 @@ export type StoreProduct = {
     unit: string;
     brand?: string | null;
     bricksMetadata?: BricksMetadata | null;
+    cementMetadata?: CementMetadata | null;
     tmtMetadata?: unknown;
     images: { id?: string; productId?: string; url: string; altText: string }[];
     category: Category;

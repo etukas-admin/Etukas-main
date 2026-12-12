@@ -1301,8 +1301,15 @@ ordersRouter.post("/", async (req, res, next) => {
                 nameLower.includes(v.name.toLowerCase())
             );
           }
-          if (!matched && allVariants.length === 1) {
-            matched = allVariants[0];
+          if (!matched && !line.variantId && !line.variantLabel) {
+            const activeVariants = allVariants.filter((v) => v.is_active !== false);
+            matched =
+              activeVariants.find(
+                (v) => Math.round(v.base_price_per_bag_inr * 100) === sp.priceMinor
+              ) ??
+              [...activeVariants].sort(
+                (a, b) => a.base_price_per_bag_inr - b.base_price_per_bag_inr
+              )[0];
           }
           if (!matched || matched.is_active === false) {
             throw new HttpError(

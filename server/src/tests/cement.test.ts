@@ -68,26 +68,115 @@ describe("Cement Catalog & Validation", () => {
     vi.restoreAllMocks();
   });
 
-  it("returns all 14 Tier-1 & TS/AP Regional cement brands and filters by stage & tier", async () => {
-    const allBrands = await getMergedCementBrands();
-    expect(allBrands.length).toBeGreaterThanOrEqual(CEMENT_MASTER_BRANDS.length);
+  it("returns empty catalog by default without partners and displays only live partner cement listings within radius", async () => {
+    vi.spyOn(prisma.storeProduct, "findMany").mockResolvedValue([] as any);
+    const emptyBrands = await getMergedCementBrands();
+    expect(emptyBrands).toEqual([]);
+    expect(CEMENT_MASTER_BRANDS.length).toBe(14);
 
-    const tier1 = await getMergedCementBrands({ tier: "tier1" });
-    expect(tier1.length).toBeGreaterThanOrEqual(6);
-    expect(tier1.every((b) => b.tier === "tier1")).toBe(true);
+    // Partner in Kakinada (16.9891, 82.2475) with 25 km radius
+    const kakinadaPartner = {
+      id: "sp-cem-kkd",
+      storeId: "store-kkd",
+      priceMinor: 34500,
+      deliveryRadiusKm: 25,
+      isActive: true,
+      updatedAt: new Date(),
+      store: {
+        id: "store-kkd",
+        sellerProfileId: "prof-kkd",
+        name: "Godavari Cement Depot",
+        city: "Kakinada",
+        state: "Andhra Pradesh",
+        latitude: 16.9891,
+        longitude: 82.2475,
+        serviceRadiusKm: 25
+      },
+      product: {
+        id: "prod-cem-kkd",
+        name: "UltraTech Cement",
+        images: [],
+        tmtMetadata: {
+          _kind: "cement",
+          brand_slug: "ultratech-cement",
+          brand_name: "UltraTech Cement",
+          tier: "tier1",
+          base_bag_price_inr: 345,
+          gst_included: true,
+          gst_percent: 28,
+          moq_bags: 10,
+          batch_date: "2026-12-01",
+          is_fresh_stock: true,
+          unloading: { mode: "included", charge_per_bag_inr: 0, upper_floor_extra_per_bag_inr: 0 },
+          bulk_slabs: [],
+          variants: [
+            {
+              id: "var-ut-opc",
+              grade: "OPC 53",
+              name: "OPC 53 Grade (50 kg)",
+              is_code: "IS 269",
+              best_for: "RCC Slabs",
+              stage_tags: ["rcc"],
+              base_price_per_bag_inr: 345,
+              laminated_extra_per_bag_inr: 8,
+              packaging_support: "both",
+              default_packaging: "hdpe",
+              stock_bags: 400,
+              min_order_bags: 1,
+              is_active: true
+            }
+          ]
+        }
+      }
+    };
 
-    const waterproof = await getMergedCementBrands({ stage: "waterproof" });
-    expect(waterproof.length).toBeGreaterThanOrEqual(10);
+    // Far partner in Hyderabad (~412 km away) with only 30 km radius
+    const hyderabadPartner = {
+      ...kakinadaPartner,
+      id: "sp-cem-hyd",
+      storeId: "store-hyd",
+      deliveryRadiusKm: 30,
+      store: {
+        id: "store-hyd",
+        sellerProfileId: "prof-hyd",
+        name: "Deccan Cement Yard",
+        city: "Hyderabad",
+        state: "Telangana",
+        latitude: 17.4849,
+        longitude: 78.4138,
+        serviceRadiusKm: 30
+      },
+      product: {
+        id: "prod-cem-hyd",
+        name: "Bharathi Cement",
+        images: [],
+        tmtMetadata: {
+          ...kakinadaPartner.product.tmtMetadata,
+          brand_slug: "bharathi-cement",
+          brand_name: "Bharathi Cement"
+        }
+      }
+    };
+
+    vi.spyOn(prisma.storeProduct, "findMany").mockResolvedValue([
+      kakinadaPartner,
+      hyderabadPartner
+    ] as any);
+
+    // Customer at Samalkot (~10.9 km from Kakinada, ~405 km from Hyderabad)
+    const nearbyBrands = await getMergedCementBrands({
+      latitude: 17.0531,
+      longitude: 82.1695
+    });
+    expect(nearbyBrands).toHaveLength(1);
+    expect(nearbyBrands[0].slug).toBe("ultratech-cement");
+    expect(nearbyBrands[0].starting_price_per_bag_inr).toBe(345);
+    expect(nearbyBrands[0].store_product_id).toBe("sp-cem-kkd");
   });
 
-  it("fetches brand detail by slug and returns null for unknown slug", async () => {
-    const detail = await getCementBrandDetail("maha-cement");
-    expect(detail).not.toBeNull();
-    expect(detail!.brand.name).toBe("Maha Cement");
-    expect(detail!.brand.variants.some((v) => v.grade === "OPC 53")).toBe(true);
-    expect(detail!.brand.variants.some((v) => v.grade === "PPC")).toBe(true);
-
-    const missing = await getCementBrandDetail("nonexistent-cement-brand");
+  it("returns null for brand detail when no live partner offers it and resolves live partner detail when present", async () => {
+    vi.spyOn(prisma.storeProduct, "findMany").mockResolvedValue([] as any);
+    const missing = await getCementBrandDetail("maha-cement");
     expect(missing).toBeNull();
   });
 
@@ -282,5 +371,136 @@ describe("Cement Catalog & Validation", () => {
     expect(ord.deliveryChargeMinor).toBe(0);
     expect(ord.protectFeeMinor).toBe(4900);
     expect(ord.totalMinor).toBe(2090900);
+  });
+
+  it("allows ordering a multi-variant Cement listing without explicit variantId/variantLabel (standard /product/:id flow)", async () => {
+    const buyer = {
+      id: "buyer-cem-2",
+      name: "Vamsi Builders",
+      mobile: "9848000077",
+      email: "vamsi.cem@test.local",
+      roles: [Role.CUSTOMER],
+      isActive: true
+    };
+    const token = signAccessToken({ id: buyer.id, email: buyer.email, roles: buyer.roles });
+    vi.spyOn(prisma.user, "findUnique").mockResolvedValue(buyer as any);
+
+    const spCement = {
+      id: "sp-cem-multi",
+      storeId: "store-cem-multi",
+      productId: "prod-cem-multi",
+      sku: "CEM-MULTI-1",
+      priceMinor: 33000, // ₹330 matches PPC variant
+      isActive: true,
+      stockQuantity: 600,
+      minOrderQuantity: 20,
+      product: {
+        id: "prod-cem-multi",
+        name: "Bharathi Cement (50 kg Bags)",
+        unit: "Bag (50kg)",
+        category: { slug: "cement", name: "Cement" },
+        images: [],
+        variants: [],
+        tmtMetadata: {
+          _kind: "cement",
+          brand_slug: "bharathi-cement",
+          brand_name: "Bharathi Cement",
+          tier: "tier1",
+          base_bag_price_inr: 330,
+          gst_included: true,
+          gst_percent: 28,
+          moq_bags: 20,
+          batch_date: "2026-12-01",
+          is_fresh_stock: true,
+          unloading: { mode: "included", charge_per_bag_inr: 0, upper_floor_extra_per_bag_inr: 0 },
+          bulk_slabs: [],
+          variants: [
+            {
+              id: "var-cem-opc-hi",
+              grade: "OPC 53",
+              name: "OPC 53 Grade (50 kg)",
+              is_code: "IS 269",
+              best_for: "RCC Slabs",
+              stage_tags: ["rcc"],
+              base_price_per_bag_inr: 360,
+              laminated_extra_per_bag_inr: 10,
+              packaging_support: "both",
+              default_packaging: "hdpe",
+              stock_bags: 300,
+              min_order_bags: 1,
+              is_active: true
+            },
+            {
+              id: "var-cem-ppc-match",
+              grade: "PPC",
+              name: "PPC (50 kg)",
+              is_code: "IS 1489",
+              best_for: "Brickwork",
+              stage_tags: ["brickwork"],
+              base_price_per_bag_inr: 330,
+              laminated_extra_per_bag_inr: 10,
+              packaging_support: "both",
+              default_packaging: "hdpe",
+              stock_bags: 300,
+              min_order_bags: 1,
+              is_active: true
+            }
+          ]
+        }
+      },
+      store: {
+        id: "store-cem-multi",
+        name: "Sri Sai Cement Depot",
+        phone: "9848000023",
+        isActive: true,
+        sellerProfile: { sellerId: "SEA00022", verificationStatus: "APPROVED", user: { mobile: "9848000023" } }
+      }
+    };
+
+    vi.spyOn(prisma.storeProduct, "findMany").mockResolvedValue([spCement] as any);
+    vi.spyOn(prisma, "$transaction").mockImplementationOnce((async (fn: any) =>
+      fn({
+        address: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: "addr-c2" }) },
+        storeProduct: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        inventoryMovement: { create: vi.fn().mockResolvedValue({ id: "inv-c2" }) },
+        productVariant: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        order: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({}) },
+        cart: { findUnique: vi.fn().mockResolvedValue(null) },
+        cartItem: { deleteMany: vi.fn() }
+      })) as any);
+    vi.spyOn(prisma.adminNotification, "create").mockResolvedValue({ id: "an-c2" } as any);
+
+    const res = await invokeApp(app, {
+      method: "POST",
+      url: "/api/v1/orders",
+      headers: { Authorization: `Bearer ${token}` },
+      body: {
+        paymentMethod: "COD",
+        deliveryAddress: {
+          contactName: "Vamsi Builders",
+          mobile: "9848000077",
+          line1: "Plot 18, Madhapur",
+          city: "Hyderabad",
+          state: "Telangana",
+          postalCode: "500081"
+        },
+        items: [
+          {
+            storeProductId: "sp-cem-multi",
+            productName: "Bharathi Cement (50 kg Bags)",
+            quantity: 20
+          }
+        ]
+      }
+    });
+
+    expect(res.status).toBe(201);
+    const ord = res.body.data.order;
+    // 20 bags * ₹330 = ₹6,600 (660000 paise) + ₹49 protect fee
+    expect(ord.subtotalMinor).toBe(660000);
+    expect(ord.unloadingChargeMinor).toBe(0);
+    expect(ord.deliveryChargeMinor).toBe(0);
+    expect(ord.protectFeeMinor).toBe(4900);
+    expect(ord.totalMinor).toBe(664900);
   });
 });

@@ -34,6 +34,7 @@ import {
   calculateBricksDeliveryChargeInr,
   type BricksMetadata
 } from "../../types/bricks";
+import type { CementMetadata, CementVariant } from "../../types/cement";
 import {
   buildBricksCheckoutFields,
   resolveBricksMetaFromStoreProduct
@@ -125,6 +126,19 @@ export function ProductDetailsView({
     [product]
   );
 
+  const cementMeta: CementMetadata | null = useMemo(() => {
+    const direct = product.product.cementMetadata;
+    if (direct && direct.brand_slug) return direct;
+    const raw = product.product.tmtMetadata as (CementMetadata & { _kind?: string }) | undefined;
+    if (raw && (raw._kind === "cement" || raw.brand_slug)) return raw;
+    return null;
+  }, [product.product.cementMetadata, product.product.tmtMetadata]);
+
+  const activeCementVariants: CementVariant[] = useMemo(() => {
+    if (!cementMeta?.variants) return [];
+    return cementMeta.variants.filter((v) => v.is_active !== false);
+  }, [cementMeta]);
+
   const bricksDeliveryRatePerKm = Number(
     bricksMeta?.delivery_charge_per_brick_per_km_inr ?? 0
   );
@@ -140,8 +154,29 @@ export function ProductDetailsView({
     return minQty;
   }, [product.minOrderQuantity, product.stockQuantity, searchParams]);
 
+  const defaultCementVariantId = useMemo(() => {
+    if (activeCementVariants.length === 0) return "";
+    const gradeParam = searchParams.get("grade")?.toLowerCase();
+    if (gradeParam) {
+      const byParam = activeCementVariants.find(
+        (v) => v.grade.toLowerCase() === gradeParam
+      );
+      if (byParam) return byParam.id;
+    }
+    const matchingPrice = activeCementVariants.find(
+      (v) => Math.round(v.base_price_per_bag_inr * 100) === product.priceMinor
+    );
+    return (
+      matchingPrice ??
+      [...activeCementVariants].sort(
+        (a, b) => a.base_price_per_bag_inr - b.base_price_per_bag_inr
+      )[0]
+    ).id;
+  }, [activeCementVariants, product.priceMinor, searchParams]);
+
   // Selection states
   const [selectedGrade, setSelectedGrade] = useState<string>("opc-53");
+  const [selectedCementVariantId, setSelectedCementVariantId] = useState<string>(defaultCementVariantId);
   const [selectedIronSize, setSelectedIronSize] = useState<string>("12mm");
   const [quantity, setQuantity] = useState<number>(initialQty);
   const [quantityInput, setQuantityInput] = useState<string>(String(initialQty));
@@ -155,6 +190,18 @@ export function ProductDetailsView({
     setQuantityInput(String(initialQty));
   }, [product.id, initialQty]);
 
+  useEffect(() => {
+    setSelectedCementVariantId(defaultCementVariantId);
+  }, [product.id, defaultCementVariantId]);
+
+  const selectedCementVariant = useMemo(
+    () =>
+      activeCementVariants.find((v) => v.id === selectedCementVariantId) ??
+      activeCementVariants[0] ??
+      null,
+    [activeCementVariants, selectedCementVariantId]
+  );
+
   // Address
   const activeAddress = getSelectedAddress();
 
@@ -162,6 +209,9 @@ export function ProductDetailsView({
   const unitBasePriceMinor = product.priceMinor;
 
   const adjustedUnitBasePrice = useMemo(() => {
+    if (isCement && selectedCementVariant) {
+      return Math.max(100, Math.round(selectedCementVariant.base_price_per_bag_inr * 100));
+    }
     if (isCement) {
       const grade = CEMENT_GRADES.find((g) => g.id === selectedGrade);
       const delta = grade ? grade.priceDelta : 0;
@@ -384,7 +434,35 @@ export function ProductDetailsView({
       category: product.product.category?.name || "Building Material",
       storeId: product.store.id,
       storeName: product.store.name || "Etukas Verified Partner Store",
-      ...buildBricksCheckoutFields(product, activeAddress)
+      ...buildBricksCheckoutFields(product, activeAddress),
+      ...(cementMeta && selectedCementVariant
+        ? {
+            variantId: selectedCementVariant.id,
+            variantLabel: selectedCementVariant.grade,
+            brandSlug: cementMeta.brand_slug,
+            grade: selectedCementVariant.grade,
+            packaging: selectedCementVariant.default_packaging,
+            _batchPricing: {
+              kind: "cement" as const,
+              basePricePerBagInr: selectedCementVariant.base_price_per_bag_inr,
+              laminatedExtraPerBagInr:
+                selectedCementVariant.laminated_extra_per_bag_inr,
+              packaging: selectedCementVariant.default_packaging,
+              moqBags: Math.max(
+                1,
+                product.minOrderQuantity || cementMeta.moq_bags || 1
+              ),
+              bulkSlabs: cementMeta.bulk_slabs ?? [],
+              unloading: cementMeta.unloading ?? {
+                mode: "included" as const,
+                charge_per_bag_inr: 0,
+                upper_floor_extra_per_bag_inr: 0
+              },
+              unloadingFloor: "ground" as const,
+              upperFloorNumber: 1
+            }
+          }
+        : {})
     };
 
     try {
@@ -581,7 +659,7 @@ export function ProductDetailsView({
                 </div>
               )}
 
-              {/* Cement Grade Selection (Radio Buttons) */}
+              {/* Cement Grade Selection (Live partner variants when available, else fallback options) */}
               {isCement && (
                 <div className="mt-5 rounded-xl border border-amber-200/80 bg-amber-50/40 p-4">
                   <div className="flex items-center justify-between">
@@ -591,41 +669,90 @@ export function ProductDetailsView({
                     <span className="text-[11px] font-bold text-amber-700">One Bag = 50 Kgs</span>
                   </div>
 
-                  <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {CEMENT_GRADES.map((grade) => {
-                      const isSelected = selectedGrade === grade.id;
-                      const gradePrice = Math.max(1000, unitBasePriceMinor + grade.priceDelta);
-                      return (
-                        <label
-                          key={grade.id}
-                          className={`relative flex cursor-pointer items-center justify-between rounded-xl border p-3 transition-all ${
-                            isSelected
-                              ? "border-etukas-red bg-white shadow-sm ring-1 ring-etukas-red"
-                              : "border-gray-200 bg-white/70 hover:border-gray-300 hover:bg-white"
-                          }`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <input
-                              type="radio"
-                              name="cement-grade"
-                              value={grade.id}
-                              checked={isSelected}
-                              onChange={() => setSelectedGrade(grade.id)}
-                              className="h-4 w-4 text-etukas-red focus:ring-etukas-red"
-                            />
-                            <div>
-                              <div className="text-xs font-extrabold text-gray-900">{grade.label}</div>
-                              <div className="text-[10px] text-gray-500">{grade.tag}</div>
+                  {activeCementVariants.length > 0 ? (
+                    <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {activeCementVariants.map((variant) => {
+                        const isSelected = selectedCementVariant?.id === variant.id;
+                        const gradePriceMinor = Math.round(
+                          variant.base_price_per_bag_inr * 100
+                        );
+                        return (
+                          <label
+                            key={variant.id}
+                            className={`relative flex cursor-pointer items-center justify-between rounded-xl border p-3 transition-all ${
+                              isSelected
+                                ? "border-etukas-red bg-white shadow-sm ring-1 ring-etukas-red"
+                                : "border-gray-200 bg-white/70 hover:border-gray-300 hover:bg-white"
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <input
+                                type="radio"
+                                name="cement-grade"
+                                value={variant.id}
+                                checked={isSelected}
+                                onChange={() => setSelectedCementVariantId(variant.id)}
+                                className="h-4 w-4 text-etukas-red focus:ring-etukas-red"
+                              />
+                              <div>
+                                <div className="text-xs font-extrabold text-gray-900">
+                                  {variant.name}
+                                </div>
+                                <div className="text-[10px] text-gray-500">
+                                  {variant.is_code}
+                                  {variant.best_for ? ` • ${variant.best_for}` : ""}
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                          <div className="text-right">
-                            <div className="text-xs font-black text-gray-900">{formatMoney(gradePrice)}</div>
-                            <div className="text-[10px] text-gray-400">/{product.product.unit}</div>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
+                            <div className="text-right">
+                              <div className="text-xs font-black text-gray-900">
+                                {formatMoney(gradePriceMinor)}
+                              </div>
+                              <div className="text-[10px] text-gray-400">
+                                /{product.product.unit}
+                              </div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {CEMENT_GRADES.map((grade) => {
+                        const isSelected = selectedGrade === grade.id;
+                        const gradePrice = Math.max(1000, unitBasePriceMinor + grade.priceDelta);
+                        return (
+                          <label
+                            key={grade.id}
+                            className={`relative flex cursor-pointer items-center justify-between rounded-xl border p-3 transition-all ${
+                              isSelected
+                                ? "border-etukas-red bg-white shadow-sm ring-1 ring-etukas-red"
+                                : "border-gray-200 bg-white/70 hover:border-gray-300 hover:bg-white"
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <input
+                                type="radio"
+                                name="cement-grade"
+                                value={grade.id}
+                                checked={isSelected}
+                                onChange={() => setSelectedGrade(grade.id)}
+                                className="h-4 w-4 text-etukas-red focus:ring-etukas-red"
+                              />
+                              <div>
+                                <div className="text-xs font-extrabold text-gray-900">{grade.label}</div>
+                                <div className="text-[10px] text-gray-500">{grade.tag}</div>
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <div className="text-xs font-black text-gray-900">{formatMoney(gradePrice)}</div>
+                              <div className="text-[10px] text-gray-400">/{product.product.unit}</div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
