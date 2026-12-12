@@ -43,6 +43,12 @@ import { marketplaceApi, API_BASE, getProductImageUrl as resolveApiImageUrl, get
 import type { SellerTmtListingInput, SellerTmtQuickRateInput } from "../../types/tmt";
 import type { SellerBricksListingInput } from "../../types/bricks";
 import type { SellerCementListingInput } from "../../types/cement";
+import type {
+  PublicRiverSandPartnerOffer,
+  RiverSandBookingRecord,
+  RiverSandTransportPartnerInput,
+  SellerSandProductInput
+} from "../../types/sand";
 import { isAdminUser, isPartnerUser } from "../../lib/authRoles";
 import { queryKeys } from "../../lib/queryKeys";
 import {
@@ -56,6 +62,7 @@ import { TmtSellerConfigurator } from "./TmtSellerConfigurator";
 import { TmtQuickRateModal } from "./TmtQuickRateModal";
 import { BricksSellerConfigurator } from "./BricksSellerConfigurator";
 import { CementSellerConfigurator } from "./CementSellerConfigurator";
+import { SandSellerConfigurator } from "./SandSellerConfigurator";
 import { PartnerPromotionsSection } from "./PartnerPromotionsSection";
 import { PartnerPwaInstallPrompt } from "./PartnerPwaInstallPrompt";
 import { PartnerStandaloneLoginView } from "../../components/auth/PartnerStandaloneLoginView";
@@ -256,11 +263,15 @@ function SellerDashboardContent() {
   const [editingTmtListing, setEditingTmtListing] = useState<SellerProductListing | null>(null);
   const [editingBricksListing, setEditingBricksListing] = useState<SellerProductListing | null>(null);
   const [editingCementListing, setEditingCementListing] = useState<SellerProductListing | null>(null);
+  const [editingSandListing, setEditingSandListing] = useState<SellerProductListing | null>(null);
+  const [editingRiverSandService, setEditingRiverSandService] =
+    useState<PublicRiverSandPartnerOffer | null>(null);
   const [quickRateListing, setQuickRateListing] = useState<SellerProductListing | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [tmtError, setTmtError] = useState<string | null>(null);
   const [bricksError, setBricksError] = useState<string | null>(null);
   const [cementError, setCementError] = useState<string | null>(null);
+  const [sandError, setSandError] = useState<string | null>(null);
   const [quickRateError, setQuickRateError] = useState<string | null>(null);
 
   // Manage images on existing product
@@ -462,6 +473,18 @@ function SellerDashboardContent() {
   const sellerProductsQuery = useQuery({
     queryKey: ["seller-products"],
     queryFn: ({ signal }) => marketplaceApi.sellerProducts({ signal })
+  });
+
+  const sellerRiverSandServicesQuery = useQuery({
+    queryKey: ["seller-river-sand-services"],
+    queryFn: ({ signal }) => marketplaceApi.sellerRiverSandServices({ signal }).catch(() => []),
+    enabled: !isTechnician
+  });
+
+  const sellerRiverSandBookingsQuery = useQuery({
+    queryKey: ["seller-river-sand-bookings"],
+    queryFn: ({ signal }) => marketplaceApi.sellerRiverSandBookings({ signal }).catch(() => []),
+    enabled: !isTechnician
   });
 
   const addProductMutation = useMutation({
@@ -673,6 +696,86 @@ function SellerDashboardContent() {
     },
     onError: (err: Error) => {
       setCementError(err.message);
+    }
+  });
+
+  const createSandListingMutation = useMutation({
+    mutationFn: (payload: SellerSandProductInput) =>
+      marketplaceApi.sellerCreateSandListing(payload),
+    onSuccess: () => {
+      setSandError(null);
+      setShowAddModal(false);
+      setNewProdCategory("cement");
+      setNewProdUnit(defaultUnitForCategory("cement"));
+      void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
+      void queryClient.invalidateQueries({ queryKey: ["seller-dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+    },
+    onError: (err: Error) => {
+      setSandError(err.message);
+    }
+  });
+
+  const updateSandListingMutation = useMutation({
+    mutationFn: ({ listingId, payload }: { listingId: string; payload: SellerSandProductInput }) =>
+      marketplaceApi.sellerUpdateSandListing(listingId, payload),
+    onSuccess: () => {
+      setSandError(null);
+      setEditingSandListing(null);
+      void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+    },
+    onError: (err: Error) => {
+      setSandError(err.message);
+    }
+  });
+
+  const createRiverSandServiceMutation = useMutation({
+    mutationFn: (payload: RiverSandTransportPartnerInput) =>
+      marketplaceApi.sellerCreateRiverSandService(payload),
+    onSuccess: () => {
+      setSandError(null);
+      setShowAddModal(false);
+      void queryClient.invalidateQueries({ queryKey: ["seller-river-sand-services"] });
+      void queryClient.invalidateQueries({ queryKey: ["river-sand-partners"] });
+    },
+    onError: (err: Error) => {
+      setSandError(err.message);
+    }
+  });
+
+  const updateRiverSandServiceMutation = useMutation({
+    mutationFn: ({
+      id,
+      payload
+    }: {
+      id: string;
+      payload: Partial<RiverSandTransportPartnerInput>;
+    }) => marketplaceApi.sellerUpdateRiverSandService(id, payload),
+    onSuccess: () => {
+      setSandError(null);
+      setEditingRiverSandService(null);
+      void queryClient.invalidateQueries({ queryKey: ["seller-river-sand-services"] });
+      void queryClient.invalidateQueries({ queryKey: ["river-sand-partners"] });
+    },
+    onError: (err: Error) => {
+      setSandError(err.message);
+    }
+  });
+
+  const deleteRiverSandServiceMutation = useMutation({
+    mutationFn: (id: string) => marketplaceApi.sellerDeleteRiverSandService(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["seller-river-sand-services"] });
+      void queryClient.invalidateQueries({ queryKey: ["river-sand-partners"] });
+    }
+  });
+
+  const updateRiverSandBookingStatusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: RiverSandBookingRecord["status"] }) =>
+      marketplaceApi.sellerUpdateRiverSandBookingStatus(id, status),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["seller-river-sand-bookings"] });
     }
   });
 
@@ -1682,6 +1785,7 @@ function SellerDashboardContent() {
                   const tmtMeta = fullListing?.product?.tmtMetadata;
                   const bricksMeta = fullListing?.product?.bricksMetadata;
                   const cementMeta = fullListing?.product?.cementMetadata;
+                  const sandMeta = fullListing?.product?.sandMetadata;
                   const activeSizesCount = (fullListing?.product?.variants ?? []).filter(
                     (v) => v.is_active !== false
                   ).length;
@@ -1757,6 +1861,17 @@ function SellerDashboardContent() {
                                 {activeCementCount} grades • {cementMeta.is_fresh_stock ? "Fresh Batch" : cementMeta.batch_date}
                               </span>
                             </div>
+                          ) : sandMeta ? (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                {sandMeta.quality_badge}
+                              </span>
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                {sandMeta.transport_charge_mode === "included"
+                                  ? "Transport Incl."
+                                  : `+₹${sandMeta.transport_rate_per_km_inr}/km`}
+                              </span>
+                            </div>
                           ) : null}
                           <div className="mt-1.5 flex items-center justify-between text-xs">
                             <span className="font-black text-gray-900">
@@ -1796,6 +1911,9 @@ function SellerDashboardContent() {
                             } else if (cementMeta && fullListing) {
                               setCementError(null);
                               setEditingCementListing(fullListing);
+                            } else if (sandMeta && fullListing) {
+                              setSandError(null);
+                              setEditingSandListing(fullListing);
                             } else {
                               setEditingProduct({
                                 id: p.id,
@@ -2002,6 +2120,9 @@ function SellerDashboardContent() {
                               } else if (fullListing?.product?.cementMetadata) {
                                 setCementError(null);
                                 setEditingCementListing(fullListing);
+                              } else if (fullListing?.product?.sandMetadata) {
+                                setSandError(null);
+                                setEditingSandListing(fullListing);
                               } else {
                                 setEditingProduct({
                                   id: p.id,
@@ -2051,6 +2172,95 @@ function SellerDashboardContent() {
                 </table>
               </div>
             </div>
+            {/* River Sand Transport Fleet (Form B Services) */}
+            {(sellerRiverSandServicesQuery.data ?? []).length > 0 && (
+              <section className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-extrabold text-gray-900">
+                      River Sand Transport Fleet (Mines-Registered Logistics)
+                    </h3>
+                    <p className="text-xs text-gray-500">
+                      Sand material cost is ₹0 (AP Govt Free Sand). Customers pay only Loading + Transport.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={() => openAddMaterialModal("sand")}
+                    className="bg-emerald-700 hover:bg-emerald-800 text-xs"
+                  >
+                    + Add River Sand Vehicle
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {(sellerRiverSandServicesQuery.data ?? []).map((svc) => (
+                    <div
+                      key={svc.id}
+                      className="rounded-xl border border-gray-200 bg-gray-50/60 p-3.5 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-black text-gray-900">
+                              {svc.vehicleLabel}
+                            </span>
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                              Sand Cost: ₹0
+                            </span>
+                            {svc.hasActiveGps && (
+                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                                GPS Active
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 font-mono text-[11px] font-bold text-gray-600">
+                            RC: {svc.vehicleRcNumber} • Mines ID: {svc.minesRegistrationId}
+                          </p>
+                        </div>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                            svc.isActive
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-gray-200 text-gray-600"
+                          }`}
+                        >
+                          {svc.isActive ? "Active" : "Paused"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-600">
+                        Stockyards: <strong>{svc.operatingStockyards.join(", ")}</strong> ({svc.stockyardState}) • Loading ₹
+                        {svc.baseLoadingChargeInr.toLocaleString("en-IN")} + ₹{svc.perKmTransportRateInr}/km
+                      </p>
+                      <p className="text-[11px] text-gray-500">
+                        Districts: {svc.serviceableDistricts.join(", ")}
+                        {svc.supportsAssistedBooking ? " • Assisted 12 PM Slot Enabled" : ""}
+                      </p>
+                      <div className="flex justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSandError(null);
+                            setEditingRiverSandService(svc);
+                          }}
+                          className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteRiverSandServiceMutation.mutate(svc.id)}
+                          className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {toggleProductMutation.error ? <p role="alert" className="text-sm text-red-700">{toggleProductMutation.error.message}</p> : null}
 
             {/* Modal for adding product */}
@@ -2060,7 +2270,8 @@ function SellerDashboardContent() {
                   className={`w-full rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto ${
                     newProdCategory === "iron" ||
                     newProdCategory === "bricks" ||
-                    newProdCategory === "cement"
+                    newProdCategory === "cement" ||
+                    newProdCategory === "sand"
                       ? "max-w-4xl"
                       : "max-w-lg"
                   }`}
@@ -2074,6 +2285,8 @@ function SellerDashboardContent() {
                           ? "Bricks & Blocks Kiln / Plant Configurator"
                           : newProdCategory === "cement"
                           ? "Cement Depot Listing & Bulk Slab Configurator"
+                          : newProdCategory === "sand"
+                          ? "Sand & Aggregates / River Sand Configurator"
                           : "Add Material to Store Catalog"}
                       </h3>
                       {newProdCategory === "iron" ? (
@@ -2088,6 +2301,10 @@ function SellerDashboardContent() {
                         <p className="text-xs text-gray-500">
                           Configure brand, grades (OPC 53 / PPC / PSC), packaging, bulk slabs &amp; batch freshness date
                         </p>
+                      ) : newProdCategory === "sand" ? (
+                        <p className="text-xs text-gray-500">
+                          Sell commercial M-Sand / P-Sand / Dust or register Mines-approved River Sand logistics
+                        </p>
                       ) : null}
                     </div>
                     <button
@@ -2096,6 +2313,7 @@ function SellerDashboardContent() {
                         setTmtError(null);
                         setBricksError(null);
                         setCementError(null);
+                        setSandError(null);
                         setNewProdImageBase64(undefined);
                         setNewProdImagePreview(null);
                         setImageError(null);
@@ -2212,6 +2430,46 @@ function SellerDashboardContent() {
                         }}
                         onSubmit={async (payload) => {
                           await createCementListingMutation.mutateAsync(payload);
+                        }}
+                      />
+                    </div>
+                  ) : newProdCategory === "sand" ? (
+                    <div className="mt-4 space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-gray-700">Material Category</label>
+                        <select
+                          value={newProdCategory}
+                          onChange={(e) => {
+                            setNewProdCategory(e.target.value);
+                            setNewProdUnit(defaultUnitForCategory(e.target.value));
+                          }}
+                          className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold shadow-sm focus:border-orange-500 focus:outline-none"
+                        >
+                          {MATERIAL_CATEGORIES.filter((c) => c.id !== "all").map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <SandSellerConfigurator
+                        storeCity={primaryStore?.city}
+                        storeState={primaryStore?.state}
+                        isSaving={
+                          createSandListingMutation.isPending ||
+                          createRiverSandServiceMutation.isPending
+                        }
+                        errorMessage={sandError}
+                        onCancel={() => {
+                          setShowAddModal(false);
+                          setSandError(null);
+                        }}
+                        onSubmitMSand={async (payload) => {
+                          await createSandListingMutation.mutateAsync(payload);
+                        }}
+                        onSubmitRiverSand={async (payload) => {
+                          await createRiverSandServiceMutation.mutateAsync(payload);
                         }}
                       />
                     </div>
@@ -2555,6 +2813,100 @@ function SellerDashboardContent() {
                       onSubmit={async (payload) => {
                         await updateCementListingMutation.mutateAsync({
                           listingId: editingCementListing.id,
+                          payload
+                        });
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Edit Sand (M-Sand / P-Sand) Listing Configurator Modal */}
+            {editingSandListing && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+                <div className="w-full max-w-4xl rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+                  <div className="flex items-center justify-between border-b pb-3">
+                    <div>
+                      <h3 className="text-lg font-bold text-gray-900">
+                        Edit M-Sand / P-Sand Listing
+                      </h3>
+                      <p className="text-xs text-gray-500">{editingSandListing.product.name}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingSandListing(null);
+                        setSandError(null);
+                      }}
+                      className="text-gray-400 hover:text-gray-600 text-xl font-bold"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="mt-4">
+                    <SandSellerConfigurator
+                      editingListing={editingSandListing}
+                      storeCity={primaryStore?.city}
+                      storeState={primaryStore?.state}
+                      isSaving={updateSandListingMutation.isPending}
+                      errorMessage={sandError}
+                      onCancel={() => {
+                        setEditingSandListing(null);
+                        setSandError(null);
+                      }}
+                      onSubmitMSand={async (payload) => {
+                        await updateSandListingMutation.mutateAsync({
+                          listingId: editingSandListing.id,
+                          payload
+                        });
+                      }}
+                      onSubmitRiverSand={async () => {}}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Edit River Sand Transport Service Modal */}
+            {editingRiverSandService && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+                <div className="w-full max-w-4xl rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+                  <div className="flex items-center justify-between border-b pb-3">
+                    <div>
+                      <h3 className="text-lg font-bold text-gray-900">
+                        Edit River Sand Transport Service
+                      </h3>
+                      <p className="text-xs text-gray-500">
+                        {editingRiverSandService.vehicleLabel} • RC: {editingRiverSandService.vehicleRcNumber}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingRiverSandService(null);
+                        setSandError(null);
+                      }}
+                      className="text-gray-400 hover:text-gray-600 text-xl font-bold"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="mt-4">
+                    <SandSellerConfigurator
+                      editingRiverService={editingRiverSandService}
+                      storeCity={primaryStore?.city}
+                      storeState={primaryStore?.state}
+                      isSaving={updateRiverSandServiceMutation.isPending}
+                      errorMessage={sandError}
+                      onCancel={() => {
+                        setEditingRiverSandService(null);
+                        setSandError(null);
+                      }}
+                      onSubmitMSand={async () => {}}
+                      onSubmitRiverSand={async (payload) => {
+                        await updateRiverSandServiceMutation.mutateAsync({
+                          id: editingRiverSandService.id,
                           payload
                         });
                       }}
@@ -3380,6 +3732,74 @@ function SellerDashboardContent() {
                   </table>
                 </div>
               </div>
+            )}
+
+            {/* River Sand Logistics & Assisted 12 PM Slot Bookings */}
+            {(sellerRiverSandBookingsQuery.data ?? []).length > 0 && (
+              <section className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs space-y-3">
+                <div>
+                  <h3 className="text-base font-extrabold text-gray-900">
+                    River Sand Transport &amp; Assisted Slot Bookings
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    Sand Cost is ₹0 (Govt Free Sand). Collect only approved Loading &amp; Transport Service Charges.
+                  </p>
+                </div>
+                <div className="space-y-2.5">
+                  {(sellerRiverSandBookingsQuery.data ?? []).map((b) => (
+                    <div
+                      key={b.id}
+                      className="flex flex-col justify-between gap-3 rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 sm:flex-row sm:items-center"
+                    >
+                      <div className="space-y-1 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-black text-gray-900">
+                            {b.bookingNumber}
+                          </span>
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                            Sand Cost: ₹0
+                          </span>
+                          {b.isAssistedBooking ? (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                              Assisted 12 PM Slot
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-mono font-bold text-blue-900">
+                              Govt ID: {b.govtOrderId}
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-bold text-gray-900">
+                          {b.customerName} ({b.customerPhone}) • {b.pickupStockyard} → PIN {b.deliveryPin}
+                        </p>
+                        <p className="text-gray-600">
+                          {b.deliveryAddress} • Loading &amp; Transport Total:{" "}
+                          <strong className="text-etukas-red">
+                            ₹{b.totalServiceChargeInr.toLocaleString("en-IN")}
+                          </strong>
+                        </p>
+                      </div>
+                      <select
+                        value={b.status}
+                        onChange={(e) =>
+                          updateRiverSandBookingStatusMutation.mutate({
+                            id: b.id,
+                            status: e.target.value as RiverSandBookingRecord["status"]
+                          })
+                        }
+                        className="rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-xs font-extrabold text-gray-800"
+                      >
+                        <option value="PENDING_ASSISTANCE">Pending Slot Assistance</option>
+                        <option value="CONFIRMED">Confirmed</option>
+                        <option value="VEHICLE_ASSIGNED">Vehicle Assigned</option>
+                        <option value="DISPATCHED">Dispatched</option>
+                        <option value="DELIVERED">Delivered</option>
+                        <option value="CANCELLED">Cancelled</option>
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              </section>
             )}
           </div>
         )}

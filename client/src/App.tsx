@@ -30,6 +30,7 @@ import { BricksHubPage } from "./features/bricks/pages/BricksHubPage";
 import { BricksOrderMatrixPage } from "./features/bricks/pages/BricksOrderMatrixPage";
 import { CementHubPage } from "./features/cement/pages/CementHubPage";
 import { CementOrderMatrixPage } from "./features/cement/pages/CementOrderMatrixPage";
+import { SandHubPage } from "./features/sand/pages/SandHubPage";
 import { SellerDashboard } from "./features/seller/SellerDashboard";
 import { SellerEnquiryPage } from "./features/seller/SellerEnquiryPage";
 import { SellerHubPage } from "./features/seller/SellerHubPage";
@@ -103,6 +104,8 @@ export default function App() {
         <Route path="products/cement" element={<CementHubPage />} />
         <Route path="products/cement/:brandSlug" element={<CementOrderMatrixPage />} />
         <Route path="categories/cement" element={<Navigate to="/products/cement" replace />} />
+        <Route path="products/sand-aggregates" element={<SandHubPage />} />
+        <Route path="categories/sand-aggregates" element={<Navigate to="/products/sand-aggregates" replace />} />
         <Route path="stores" element={<StoresPage />} />
         <Route path="about" element={<AboutUsPage />} />
         <Route path="about-us" element={<Navigate to="/about" replace />} />

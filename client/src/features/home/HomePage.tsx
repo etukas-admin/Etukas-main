@@ -59,6 +59,7 @@ const homeCategories: readonly HomeCategory[] = [
   {
     name: "Sand",
     slug: "sand-aggregates",
+    href: "/products/sand-aggregates",
     image: "/images/pngimages/sand.webp",
     icon: SandIcon,
     bg: "from-amber-50 to-yellow-100/70 border-amber-200/60",

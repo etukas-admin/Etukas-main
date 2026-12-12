@@ -1258,6 +1258,8 @@ export function CategoriesPage() {
                         ? "/products/bricks-blocks"
                         : activeMaterialCategory.slug === "cement"
                         ? "/products/cement"
+                        : activeMaterialCategory.slug === "sand-aggregates"
+                        ? "/products/sand-aggregates"
                         : `/products?category=${encodeURIComponent(activeMaterialCategory.slug)}`
                     }
                     className="focus-ring inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-xl bg-etukas-red px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 sm:self-auto"
@@ -1268,6 +1270,8 @@ export function CategoriesPage() {
                       ? "Bricks & Blocks Hub"
                       : activeMaterialCategory.slug === "cement"
                       ? "Cement Brands & Order"
+                      : activeMaterialCategory.slug === "sand-aggregates"
+                      ? "Sand & River Sand Hub"
                       : "View All"}{" "}
                     <ArrowRight size={14} />
                   </Link>

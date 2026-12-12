@@ -26,6 +26,14 @@ import type {
   CementMetadata,
   CementStageFilter,
   SellerCementListingInput,
+  SandMetadata,
+  SellerSandProductInput,
+  RiverSandTransportPartnerInput,
+  PublicRiverSandPartnerOffer,
+  CreateRiverSandBookingInput,
+  RiverSandBookingRecord,
+  CreateSandCallbackInput,
+  SandCallbackRequestRecord,
   PartnerPromotion,
   PartnerPromotionInput,
   PartnerPromotionUpdateInput
@@ -362,6 +370,8 @@ export async function apiWithMeta<T, M = Record<string, unknown>>(
 export type ProductListParams = {
   category?: string;
   subCategory?: string;
+  sandCategory?: string;
+  vehicleLoad?: string;
   brand?: string;
   storeId?: string;
   city?: string;
@@ -377,6 +387,8 @@ function buildProductsQueryString(params?: ProductListParams): string {
   query.set("pageSize", String(params?.pageSize ?? 24));
   if (params?.category) query.set("category", params.category);
   if (params?.subCategory) query.set("subCategory", params.subCategory);
+  if (params?.sandCategory) query.set("sandCategory", params.sandCategory);
+  if (params?.vehicleLoad) query.set("vehicleLoad", params.vehicleLoad);
   if (params?.brand) query.set("brand", params.brand);
   if (params?.storeId) query.set("storeId", params.storeId);
   if (params?.city) query.set("city", params.city);
@@ -764,6 +776,84 @@ export const marketplaceApi = {
       method: "PATCH",
       body: JSON.stringify(body)
     }),
+  // ─── Sand & Aggregates + River Sand Logistics Endpoints ───────────────────
+  riverSandPartners: (
+    params?: {
+      state?: string;
+      district?: string;
+      stockyard?: string;
+      vehicleType?: string;
+      latitude?: number;
+      longitude?: number;
+      distanceKm?: number;
+    },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.state) query.set("state", params.state);
+    if (params?.district) query.set("district", params.district);
+    if (params?.stockyard) query.set("stockyard", params.stockyard);
+    if (params?.vehicleType) query.set("vehicleType", params.vehicleType);
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    if (params?.distanceKm !== undefined) query.set("distanceKm", String(params.distanceKm));
+    const qs = query.toString();
+    return api<PublicRiverSandPartnerOffer[]>(
+      qs ? `/sand/river-partners?${qs}` : "/sand/river-partners",
+      { signal: options?.signal }
+    );
+  },
+  createRiverSandBooking: (body: CreateRiverSandBookingInput) =>
+    api<RiverSandBookingRecord>("/sand/river-bookings", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  getMyRiverSandBookings: (options?: RequestOptions) =>
+    api<RiverSandBookingRecord[]>("/sand/river-bookings", { signal: options?.signal }),
+  createSandCallback: (body: CreateSandCallbackInput) =>
+    api<SandCallbackRequestRecord>("/sand/callbacks", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  sellerCreateSandListing: (body: SellerSandProductInput) =>
+    api<SellerProductListing>("/seller/sand-products", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  sellerUpdateSandListing: (listingId: string, body: SellerSandProductInput) =>
+    api<SellerProductListing>(`/seller/sand-products/${encodeURIComponent(listingId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body)
+    }),
+  sellerRiverSandServices: (options?: RequestOptions) =>
+    api<PublicRiverSandPartnerOffer[]>("/seller/river-sand-services", { signal: options?.signal }),
+  sellerCreateRiverSandService: (body: RiverSandTransportPartnerInput) =>
+    api<PublicRiverSandPartnerOffer>("/seller/river-sand-services", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  sellerUpdateRiverSandService: (
+    id: string,
+    body: Partial<RiverSandTransportPartnerInput>
+  ) =>
+    api<PublicRiverSandPartnerOffer>(
+      `/seller/river-sand-services/${encodeURIComponent(id)}`,
+      { method: "PATCH", body: JSON.stringify(body) }
+    ),
+  sellerDeleteRiverSandService: (id: string) =>
+    api<{ deleted: boolean }>(`/seller/river-sand-services/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
+  sellerRiverSandBookings: (options?: RequestOptions) =>
+    api<RiverSandBookingRecord[]>("/seller/river-sand-bookings", { signal: options?.signal }),
+  sellerUpdateRiverSandBookingStatus: (
+    id: string,
+    status: RiverSandBookingRecord["status"]
+  ) =>
+    api<RiverSandBookingRecord>(
+      `/seller/river-sand-bookings/${encodeURIComponent(id)}/status`,
+      { method: "PATCH", body: JSON.stringify({ status }) }
+    ),
   submitOrderReview: (orderId: string, body: { rating: number; comment?: string }) =>
     api<{ message: string; review: { rating: number; comment?: string; createdAt: string }; order: OrderRecord }>(`/orders/${encodeURIComponent(orderId)}/reviews`, {
       method: "POST",
@@ -1015,6 +1105,7 @@ export type StoreProduct = {
     brand?: string | null;
     bricksMetadata?: BricksMetadata | null;
     cementMetadata?: CementMetadata | null;
+    sandMetadata?: SandMetadata | null;
     tmtMetadata?: unknown;
     images: { id?: string; productId?: string; url: string; altText: string }[];
     category: Category;
@@ -1213,6 +1304,7 @@ export type SellerProductListing = {
     tmtMetadata?: TmtMetadata | null;
     bricksMetadata?: BricksMetadata | null;
     cementMetadata?: CementMetadata | null;
+    sandMetadata?: SandMetadata | null;
     variants?: TmtVariant[];
     images: { id: string; url: string; altText: string; sortOrder: number; metadata?: { imageData?: string; mimeType?: string; sizeBytes?: number } | null }[];
     category: Category;

@@ -11,6 +11,10 @@ import { HttpError, sendOk } from "../../utils/http.js";
 import { loadOrders } from "../orders/orders.routes.js";
 import { resolveBricksListingMetadata } from "../bricks/bricks.store.js";
 import { resolveCementListingMetadata } from "../cement/cement.store.js";
+import {
+  isMissingSandSchemaError,
+  resolveSandListingMetadata
+} from "../sand/sand.store.js";
 
 export const productsRouter = Router();
 
@@ -31,15 +35,44 @@ function inferBricksSubCategory(item: {
   return "red-clay-bricks";
 }
 
-function formatStoreProduct<T extends { id: string; product: { id: string; category?: { slug?: string } | null; tmtMetadata?: unknown; images: Array<{ id: string; productId: string; url: string; altText: string; sortOrder: number; metadata?: unknown }> } }>(item: T) {
+function matchesSandFilters(
+  item: { product?: { name?: string; description?: string; sandMetadata?: any } },
+  sandCategory?: string,
+  vehicleLoad?: string
+): boolean {
+  const meta = item.product?.sandMetadata;
+  if (sandCategory && sandCategory !== "all") {
+    const metaCat = String(meta?.sand_category || "").toLowerCase();
+    const text = `${item.product?.name || ""} ${item.product?.description || ""}`.toLowerCase();
+    const catMatched =
+      metaCat === sandCategory.toLowerCase() ||
+      (sandCategory === "m_sand_concrete" && text.includes("m-sand")) ||
+      (sandCategory === "p_sand_plastering" && text.includes("p-sand")) ||
+      (sandCategory === "robosand" && text.includes("robo")) ||
+      (sandCategory === "crusher_dust" && text.includes("dust"));
+    if (!catMatched) return false;
+  }
+  if (vehicleLoad && vehicleLoad !== "all") {
+    const loads = meta?.vehicle_load_pricing ?? {};
+    const entry = loads[vehicleLoad];
+    if (!entry || !entry.enabled || Number(entry.price_inr ?? 0) <= 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function formatStoreProduct<T extends { id: string; product: { id: string; category?: { slug?: string } | null; tmtMetadata?: unknown; sandAttributes?: unknown; images: Array<{ id: string; productId: string; url: string; altText: string; sortOrder: number; metadata?: unknown }> } }>(item: T) {
   const bricksMetadata = resolveBricksListingMetadata(item);
   const cementMetadata = !bricksMetadata ? resolveCementListingMetadata(item) : null;
+  const sandMetadata = !bricksMetadata && !cementMetadata ? resolveSandListingMetadata(item) : null;
   return {
     ...item,
     product: {
       ...item.product,
       ...(bricksMetadata ? { bricksMetadata } : {}),
       ...(cementMetadata ? { cementMetadata } : {}),
+      ...(sandMetadata ? { sandMetadata } : {}),
       images: item.product.images.map((img) => ({
         id: img.id,
         productId: img.productId,
@@ -181,9 +214,35 @@ productsRouter.get("/", async (req, res, next) => {
       isActive: true,
       createdAt: true,
       updatedAt: true,
-      ...include
+      store: true,
+      product: {
+        select: {
+          id: true,
+          categoryId: true,
+          name: true,
+          slug: true,
+          description: true,
+          unit: true,
+          brand: true,
+          tmtMetadata: true,
+          category: true,
+          images: {
+            select: {
+              id: true,
+              productId: true,
+              url: true,
+              altText: true,
+              sortOrder: true
+            }
+          }
+        }
+      }
     };
 
+    const sandCategoryParam =
+      typeof req.query.sandCategory === "string" ? req.query.sandCategory.trim() : undefined;
+    const vehicleLoadParam =
+      typeof req.query.vehicleLoad === "string" ? req.query.vehicleLoad.trim() : undefined;
     const hasCoordinates = query.latitude !== undefined && query.longitude !== undefined;
 
     if (hasCoordinates) {
@@ -196,7 +255,9 @@ productsRouter.get("/", async (req, res, next) => {
           orderBy
         });
       } catch (err) {
-        if (!isMissingColumnError(err, "deliveryRadiusKm")) throw err;
+        if (!isMissingColumnError(err, "deliveryRadiusKm") && !isMissingSandSchemaError(err)) {
+          throw err;
+        }
         candidates = await prisma.storeProduct.findMany({
           where,
           select: legacySelect,
@@ -226,15 +287,22 @@ productsRouter.get("/", async (req, res, next) => {
         .filter((item) => item.isDeliverable);
 
       const isBricksQuery = query.category === "bricks-blocks";
+      const isSandQuery = query.category === "sand-aggregates";
       const subCategoryFilter =
         isBricksQuery && query.subCategory && query.subCategory !== "all"
           ? query.subCategory.toLowerCase()
           : null;
-      const filteredDeliverable = subCategoryFilter
+      const filteredByType = subCategoryFilter
         ? deliverableItems.filter(
             (item) => inferBricksSubCategory(item) === subCategoryFilter
           )
         : deliverableItems;
+      const filteredDeliverable =
+        isSandQuery && (sandCategoryParam || vehicleLoadParam)
+          ? filteredByType.filter((item) =>
+              matchesSandFilters(item, sandCategoryParam, vehicleLoadParam)
+            )
+          : filteredByType;
       const finalDeliverable = isBricksQuery
         ? selectDynamicRadiusListings(filteredDeliverable, true)
         : {
@@ -277,7 +345,7 @@ productsRouter.get("/", async (req, res, next) => {
         ? query.subCategory.toLowerCase()
         : null;
 
-    if (subCategoryFilter) {
+    if (subCategoryFilter || (query.category === "sand-aggregates" && (sandCategoryParam || vehicleLoadParam))) {
       let allItems: any[];
       try {
         allItems = await prisma.storeProduct.findMany({
@@ -286,7 +354,9 @@ productsRouter.get("/", async (req, res, next) => {
           orderBy
         });
       } catch (err) {
-        if (!isMissingColumnError(err, "deliveryRadiusKm")) throw err;
+        if (!isMissingColumnError(err, "deliveryRadiusKm") && !isMissingSandSchemaError(err)) {
+          throw err;
+        }
         allItems = await prisma.storeProduct.findMany({
           where,
           select: legacySelect,
@@ -306,7 +376,15 @@ productsRouter.get("/", async (req, res, next) => {
             isDeliverable: true
           };
         })
-        .filter((item) => inferBricksSubCategory(item) === subCategoryFilter);
+        .filter((item) => {
+          if (subCategoryFilter && inferBricksSubCategory(item) !== subCategoryFilter) {
+            return false;
+          }
+          if (query.category === "sand-aggregates") {
+            return matchesSandFilters(item, sandCategoryParam, vehicleLoadParam);
+          }
+          return true;
+        });
       const total = filtered.length;
       const paged = filtered.slice(skip, skip + query.pageSize);
       return sendOk(res, paged, 200, { page: query.page, pageSize: query.pageSize, total });
@@ -326,7 +404,9 @@ productsRouter.get("/", async (req, res, next) => {
         prisma.storeProduct.count({ where })
       ]);
     } catch (err) {
-      if (!isMissingColumnError(err, "deliveryRadiusKm")) throw err;
+      if (!isMissingColumnError(err, "deliveryRadiusKm") && !isMissingSandSchemaError(err)) {
+        throw err;
+      }
       [items, total] = await Promise.all([
         prisma.storeProduct.findMany({
           where,

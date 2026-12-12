@@ -18,6 +18,7 @@ import {
   type CementVariant,
   type CheckoutInput,
   type OrderTrackingUpdateInput,
+  type SandVehicleLoadKey,
   type TruckLocationPayload
 } from "@etukas/shared";
 import {
@@ -44,6 +45,7 @@ import {
   resolveCementListingMetadata,
   saveFallbackCementListing
 } from "../cement/cement.store.js";
+import { resolveSandListingMetadata } from "../sand/sand.store.js";
 import { deactivateOrderTripSessions } from "../tracking/tracking.service.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1076,6 +1078,13 @@ ordersRouter.post("/", async (req, res, next) => {
           unitPriceMinor: number;
           effectiveUnit: string;
           effectiveProductName: string;
+        }
+      | {
+          kind: "sand";
+          variant: { id: string };
+          unitPriceMinor: number;
+          effectiveUnit: string;
+          effectiveProductName: string;
         };
     const resolvedSpecialByLineIdx = new Map<number, ResolvedSpecialLine>();
 
@@ -1106,6 +1115,7 @@ ordersRouter.post("/", async (req, res, next) => {
       const sp = spById.get(spId)!;
       const bricksMeta = resolveBricksListingMetadata(sp);
       const cementMeta = !bricksMeta ? resolveCementListingMetadata(sp) : null;
+      const sandMeta = !bricksMeta && !cementMeta ? resolveSandListingMetadata(sp) : null;
 
       if (bricksMeta) {
         const allVariants = bricksMeta.variants ?? [];
@@ -1409,6 +1419,92 @@ ordersRouter.post("/", async (req, res, next) => {
             sp.store.id,
             (unloadingMinorByStoreId.get(sp.store.id) ?? 0) + Math.round(cementUnloadingInr * 100)
           );
+        }
+      } else if (sandMeta) {
+        const loadPricing = sandMeta.vehicle_load_pricing ?? {};
+        let totalQty = 0;
+
+        for (const { idx, line } of entries) {
+          const loadKey = line.variantId as SandVehicleLoadKey | undefined;
+          const labelLower = (line.variantLabel || line.requestedName || "").toLowerCase();
+          let matchedLoadKey: SandVehicleLoadKey | undefined =
+            loadKey && loadPricing[loadKey]?.enabled ? loadKey : undefined;
+
+          if (!matchedLoadKey && labelLower) {
+            const matchedEntry = Object.entries(loadPricing).find(
+              ([k, val]) =>
+                val?.enabled &&
+                (labelLower.includes(k.toLowerCase()) ||
+                  labelLower.includes(val.label.toLowerCase()))
+            );
+            if (matchedEntry) matchedLoadKey = matchedEntry[0] as SandVehicleLoadKey;
+          }
+
+          if (matchedLoadKey && loadPricing[matchedLoadKey]) {
+            const entry = loadPricing[matchedLoadKey]!;
+            resolvedSpecialByLineIdx.set(idx, {
+              kind: "sand",
+              variant: { id: matchedLoadKey },
+              unitPriceMinor: Math.max(100, Math.round(entry.price_inr * 100)),
+              effectiveUnit: "Load",
+              effectiveProductName: `${sp.product.name} — ${entry.label}`
+            });
+            totalQty += line.quantity;
+          } else {
+            const moqVal = Math.max(1, sandMeta.moq_value || sp.minOrderQuantity || 1);
+            if (line.quantity < moqVal) {
+              throw new HttpError(
+                400,
+                "MIN_ORDER_QUANTITY",
+                `Minimum order quantity for "${sp.product.name}" is ${moqVal} ${sandMeta.moq_unit}.`
+              );
+            }
+            const unitLabel =
+              sandMeta.pricing_unit === "per_cft"
+                ? "CFT"
+                : sandMeta.pricing_unit === "per_vehicle_load"
+                ? "Load"
+                : "Tonne";
+            resolvedSpecialByLineIdx.set(idx, {
+              kind: "sand",
+              variant: { id: sandMeta.pricing_unit },
+              unitPriceMinor: Math.max(100, sp.priceMinor || Math.round(sandMeta.base_price_inr * 100)),
+              effectiveUnit: unitLabel,
+              effectiveProductName: sp.product.name
+            });
+            totalQty += line.quantity;
+          }
+        }
+
+        const totalStockNeeded = (requiredStockBySpId.get(sp.id) ?? 0) + totalQty;
+        if (totalStockNeeded > sp.stockQuantity) {
+          throw new HttpError(
+            400,
+            "INSUFFICIENT_STOCK",
+            `Insufficient stock for "${sp.product.name}". Available: ${sp.stockQuantity}.`
+          );
+        }
+        requiredStockBySpId.set(sp.id, totalStockNeeded);
+
+        if (
+          sandMeta.transport_charge_mode === "extra_per_km" &&
+          Number(sandMeta.transport_rate_per_km_inr ?? 0) > 0
+        ) {
+          const custLat = parseCoordinate(deliveryAddress?.latitude);
+          const custLng = parseCoordinate(deliveryAddress?.longitude);
+          const stLat = parseCoordinate((sp.store as any)?.latitude);
+          const stLng = parseCoordinate((sp.store as any)?.longitude);
+          const distKm =
+            custLat !== null && custLng !== null && stLat !== null && stLng !== null
+              ? Math.max(5, Math.round(calculateDistanceKm(custLat, custLng, stLat, stLng)))
+              : 15;
+          const transportInr = Math.round(distKm * Number(sandMeta.transport_rate_per_km_inr));
+          if (transportInr > 0) {
+            bricksDeliveryMinorByStoreId.set(
+              sp.store.id,
+              (bricksDeliveryMinorByStoreId.get(sp.store.id) ?? 0) + Math.round(transportInr * 100)
+            );
+          }
         }
       }
     }
