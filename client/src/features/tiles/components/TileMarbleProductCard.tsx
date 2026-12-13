@@ -64,13 +64,13 @@ export function TileMarbleProductCard({ item }: TileMarbleProductCardProps) {
     item.distanceKm != null ? `${item.distanceKm} km` : item.store.city;
 
   const stockText = isTile
-    ? `${stockBoxes.toLocaleString("en-IN")} boxes in stock`
+    ? `${stockBoxes.toLocaleString("en-IN")} boxes`
     : `${meta.lotNumber || "Lot"} • ${availableLotSqFt.toLocaleString("en-IN")} sq. ft.`;
 
   return (
-    <article className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-etukas-red/40 hover:shadow-md">
-      <div>
-        {/* 1:1 Image with max 2 small corner badges + Tile/Room toggle */}
+    <article className="group flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-red-200 hover:shadow-md">
+      <div className="min-w-0">
+        {/* 1:1 Image with max 2 corner badges + compact Tile/Room toggle */}
         <Link
           to={`/product/${encodeURIComponent(item.id)}`}
           className="relative block aspect-square w-full overflow-hidden bg-gray-100"
@@ -83,17 +83,14 @@ export function TileMarbleProductCard({ item }: TileMarbleProductCardProps) {
             onError={createSafeImageHandler(FALLBACK_TILE_IMAGE)}
           />
 
-          {/* Top-left: Application badge */}
-          <span className="absolute left-2 top-2 max-w-[46%] truncate rounded-md bg-etukas-black/85 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+          <span className="absolute left-1.5 top-1.5 max-w-[52%] truncate rounded-md bg-etukas-black/80 px-1.5 py-0.5 text-[9px] font-bold text-white backdrop-blur-xs sm:left-2 sm:top-2 sm:px-2 sm:text-[10px]">
             {meta.application}
           </span>
 
-          {/* Top-right: Finish badge */}
-          <span className="absolute right-2 top-2 max-w-[42%] truncate rounded-md bg-white/95 px-2 py-0.5 text-[10px] font-extrabold text-gray-800 shadow-xs">
+          <span className="absolute right-1.5 top-1.5 max-w-[40%] truncate rounded-md bg-white/95 px-1.5 py-0.5 text-[9px] font-extrabold text-gray-800 shadow-xs sm:right-2 sm:top-2 sm:px-2 sm:text-[10px]">
             {meta.finish}
           </span>
 
-          {/* Bottom-right: Tile / Room toggle if roomViewImageUrl exists */}
           {roomSrc ? (
             <button
               type="button"
@@ -103,49 +100,50 @@ export function TileMarbleProductCard({ item }: TileMarbleProductCardProps) {
                 setShowRoomView((prev) => !prev);
               }}
               aria-label={showRoomView ? "Show flat tile photo" : "Show room view photo"}
-              className="absolute bottom-2 right-2 inline-flex min-h-[34px] items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-extrabold text-gray-900 shadow-sm transition hover:bg-etukas-red hover:text-white"
+              className="absolute bottom-1.5 right-1.5 inline-flex h-7 items-center gap-1 rounded-full bg-white/95 px-2 text-[10px] font-extrabold text-gray-900 shadow-sm transition hover:bg-etukas-red hover:text-white sm:bottom-2 sm:right-2 sm:px-2.5"
             >
-              {showRoomView ? <Layers size={12} /> : <Eye size={12} />}
+              {showRoomView ? <Layers size={11} /> : <Eye size={11} />}
               <span>{showRoomView ? "Tile" : "Room"}</span>
             </button>
           ) : null}
         </Link>
 
         {/* Body */}
-        <div className="p-3 sm:p-3.5">
-          {/* Brand + Design Name */}
-          <p className="truncate text-[10px] font-extrabold uppercase tracking-wider text-gray-500">
+        <div className="p-2.5 sm:p-3.5">
+          <p className="truncate text-[9px] font-extrabold uppercase tracking-wider text-gray-500 sm:text-[10px]">
             {meta.brand}
           </p>
           <Link
             to={`/product/${encodeURIComponent(item.id)}`}
-            className="mt-0.5 line-clamp-2 block min-h-[2.4rem] text-sm font-extrabold leading-snug text-etukas-black transition-colors group-hover:text-etukas-red"
+            className="mt-0.5 line-clamp-2 block min-h-[2rem] text-xs font-extrabold leading-snug text-etukas-black transition-colors group-hover:text-etukas-red sm:min-h-[2.4rem] sm:text-sm"
           >
             {meta.designName}
           </Link>
 
-          {/* 2-3 Short Spec Pills */}
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <span className="rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-700">
+          {/* Short Spec Pills */}
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            <span className="max-w-full truncate rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-700">
               {specSizeText}
             </span>
-            <span className="rounded-md bg-red-50 px-2 py-0.5 text-[11px] font-bold text-etukas-red">
+            <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-etukas-red">
               {meta.bodyType}
             </span>
           </div>
 
           {/* Dual Pricing */}
-          <div className="mt-3 border-t border-gray-100 pt-2.5">
-            <div className="flex items-baseline gap-1">
-              <span className="text-lg font-black text-gray-900">
+          <div className="mt-2.5 border-t border-gray-100 pt-2">
+            <div className="flex flex-wrap items-baseline gap-x-1">
+              <span className="text-sm font-black text-gray-900 sm:text-lg">
                 ₹{meta.pricePerSqFt.toLocaleString("en-IN")}
               </span>
-              <span className="text-xs font-bold text-gray-600">/ sq. ft.</span>
-              <span className="ml-auto text-[10px] font-semibold text-emerald-700">
-                {meta.gstIncluded ? "Incl. GST" : "+18% GST"}
+              <span className="text-[10px] font-bold text-gray-600 sm:text-xs">
+                / sq. ft.
+              </span>
+              <span className="ml-auto hidden text-[10px] font-semibold text-emerald-700 sm:inline">
+                {meta.gstIncluded ? "Incl. GST" : "+GST"}
               </span>
             </div>
-            <p className="mt-0.5 text-xs font-medium text-gray-500">
+            <p className="mt-0.5 truncate text-[10px] font-medium text-gray-500 sm:text-xs">
               {isTile
                 ? `₹${pricePerBox.toLocaleString("en-IN")} / box (${sqFtPerBox} sq. ft.)`
                 : `Avg. slab: ${avgSlabSqFt} sq. ft.`}
@@ -153,8 +151,8 @@ export function TileMarbleProductCard({ item }: TileMarbleProductCardProps) {
           </div>
 
           {/* Local Dealer & Stock Line */}
-          <p className="mt-2 flex items-center gap-1.5 truncate text-[11px] font-semibold text-gray-600">
-            <StoreIcon size={12} className="shrink-0 text-etukas-red" />
+          <p className="mt-1.5 flex items-center gap-1 truncate text-[10px] font-semibold text-gray-600 sm:text-[11px]">
+            <StoreIcon size={11} className="shrink-0 text-etukas-red" />
             <span className="truncate">
               {item.store.name} • {distanceText} • {stockText}
             </span>
@@ -163,10 +161,10 @@ export function TileMarbleProductCard({ item }: TileMarbleProductCardProps) {
       </div>
 
       {/* Primary CTA */}
-      <div className="px-3 pb-3 sm:px-3.5 sm:pb-3.5">
+      <div className="px-2.5 pb-2.5 sm:px-3.5 sm:pb-3.5">
         <Link
           to={`/product/${encodeURIComponent(item.id)}`}
-          className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-etukas-red px-4 py-2 text-xs font-black text-white shadow-xs transition hover:bg-red-700 active:scale-[0.99]"
+          className="inline-flex min-h-[38px] w-full items-center justify-center rounded-xl bg-etukas-red px-3 py-1.5 text-[11px] font-black text-white shadow-xs transition hover:bg-red-700 active:scale-[0.99] sm:min-h-[42px] sm:text-xs"
         >
           {isTile ? "View & Calculate" : "View Slab & Lot"}
         </Link>
