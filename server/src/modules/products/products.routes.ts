@@ -169,7 +169,7 @@ function formatStoreProduct<
   const hasGstin = Boolean(sellerProfile?.gstin || aggregateMetadata?.gstin);
   const verifiedCrusherOrMdl = Boolean(
     (sellerProfile ? sellerProfile.verificationStatus === "APPROVED" : true) &&
-      (hasMdlLicense || hasGstin || aggregateMetadata?.transit_pass_included)
+      (hasMdlLicense || hasGstin)
   );
 
   return {

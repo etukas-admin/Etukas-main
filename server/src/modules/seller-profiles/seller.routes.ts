@@ -2455,11 +2455,68 @@ function buildAggregateMetadataFromInput(
     moq_value: Math.max(1, Math.round(input.moqValue)),
     moq_unit: input.moqUnit,
     transit_pass_included: input.transitPassIncluded,
-    crusher_or_mdl_license: resolvedMdlLicense,
-    gstin: resolvedGstin,
+    crusher_or_mdl_license: resolvedMdlLicense || null,
+    gstin: resolvedGstin || null,
     in_stock: input.inStock,
     updated_at: new Date().toISOString()
   };
+}
+
+async function resolveAndPersistAggregateCompliance(
+  profile: any,
+  input: { gstin?: string; crusherOrMdlLicense?: string }
+): Promise<{ resolvedGstin: string; resolvedMdlLicense: string }> {
+  const incomingGstin = input.gstin?.trim().toUpperCase() || "";
+  const incomingMdl = input.crusherOrMdlLicense?.trim().toUpperCase() || "";
+
+  if (incomingGstin && incomingGstin.length < 10) {
+    throw new HttpError(
+      400,
+      "INVALID_GSTIN",
+      "Partner GSTIN must be at least 10 characters if provided."
+    );
+  }
+  if (incomingMdl && incomingMdl.length < 4) {
+    throw new HttpError(
+      400,
+      "INVALID_MDL_LICENSE",
+      "Crusher Permit / MDL Number must be at least 4 characters if provided."
+    );
+  }
+
+  const resolvedGstin = incomingGstin || (profile.gstin?.trim() || "").toUpperCase();
+  const resolvedMdlLicense =
+    incomingMdl || ((profile as any).crusherOrMdlLicense?.trim() || "").toUpperCase();
+
+  const shouldSaveGstin = Boolean(
+    resolvedGstin && resolvedGstin !== (profile.gstin ?? "").toUpperCase()
+  );
+  const shouldSaveMdl = Boolean(
+    resolvedMdlLicense &&
+      resolvedMdlLicense !== ((profile as any).crusherOrMdlLicense ?? "").toUpperCase()
+  );
+
+  if (shouldSaveGstin || shouldSaveMdl) {
+    try {
+      await prisma.sellerProfile.update({
+        where: { id: profile.id },
+        data: {
+          ...(shouldSaveGstin ? { gstin: resolvedGstin } : {}),
+          ...(shouldSaveMdl ? { crusherOrMdlLicense: resolvedMdlLicense } : {})
+        }
+      });
+    } catch (err) {
+      if (!isMissingAggregatesSchemaError(err)) throw err;
+      if (shouldSaveGstin) {
+        await prisma.sellerProfile.update({
+          where: { id: profile.id },
+          data: { gstin: resolvedGstin }
+        });
+      }
+    }
+  }
+
+  return { resolvedGstin, resolvedMdlLicense };
 }
 
 function resolveAggregateStorePriceMinor(meta: AggregateMetadata): number {
@@ -2497,49 +2554,8 @@ sellerRouter.post("/aggregate-products", async (req, res, next) => {
       );
     }
 
-    const resolvedGstin = (input.gstin?.trim() || profile.gstin?.trim() || "").toUpperCase();
-    const resolvedMdlLicense = (
-      input.crusherOrMdlLicense?.trim() ||
-      (profile as any).crusherOrMdlLicense?.trim() ||
-      ""
-    ).toUpperCase();
-
-    if (!resolvedGstin || resolvedGstin.length < 10) {
-      throw new HttpError(
-        400,
-        "GSTIN_REQUIRED",
-        "Valid Partner GSTIN is required to list Crushed Stone / Aggregates."
-      );
-    }
-    if (!resolvedMdlLicense || resolvedMdlLicense.length < 4) {
-      throw new HttpError(
-        400,
-        "MDL_LICENSE_REQUIRED",
-        "Crusher Permit or Mineral Dealer License (MDL) Number is required."
-      );
-    }
-
-    // Save GSTIN & Crusher/MDL License once onto partner profile for future listings
-    if (
-      resolvedGstin !== (profile.gstin ?? "").toUpperCase() ||
-      resolvedMdlLicense !== ((profile as any).crusherOrMdlLicense ?? "").toUpperCase()
-    ) {
-      try {
-        await prisma.sellerProfile.update({
-          where: { id: profile.id },
-          data: {
-            gstin: resolvedGstin,
-            crusherOrMdlLicense: resolvedMdlLicense
-          }
-        });
-      } catch (err) {
-        if (!isMissingAggregatesSchemaError(err)) throw err;
-        await prisma.sellerProfile.update({
-          where: { id: profile.id },
-          data: { gstin: resolvedGstin }
-        });
-      }
-    }
+    const { resolvedGstin, resolvedMdlLicense } =
+      await resolveAndPersistAggregateCompliance(profile, input);
 
     const parsedImage = parseSellerBase64Image(input.imageBase64);
     const dbCategory = await prisma.category.upsert({
@@ -2697,48 +2713,8 @@ sellerRouter.patch("/aggregate-products/:listingId", async (req, res, next) => {
     });
     if (!listing) throw new HttpError(404, "LISTING_NOT_FOUND", "Aggregate listing not found");
 
-    const resolvedGstin = (input.gstin?.trim() || profile.gstin?.trim() || "").toUpperCase();
-    const resolvedMdlLicense = (
-      input.crusherOrMdlLicense?.trim() ||
-      (profile as any).crusherOrMdlLicense?.trim() ||
-      ""
-    ).toUpperCase();
-
-    if (!resolvedGstin || resolvedGstin.length < 10) {
-      throw new HttpError(
-        400,
-        "GSTIN_REQUIRED",
-        "Valid Partner GSTIN is required to list Crushed Stone / Aggregates."
-      );
-    }
-    if (!resolvedMdlLicense || resolvedMdlLicense.length < 4) {
-      throw new HttpError(
-        400,
-        "MDL_LICENSE_REQUIRED",
-        "Crusher Permit or Mineral Dealer License (MDL) Number is required."
-      );
-    }
-
-    if (
-      resolvedGstin !== (profile.gstin ?? "").toUpperCase() ||
-      resolvedMdlLicense !== ((profile as any).crusherOrMdlLicense ?? "").toUpperCase()
-    ) {
-      try {
-        await prisma.sellerProfile.update({
-          where: { id: profile.id },
-          data: {
-            gstin: resolvedGstin,
-            crusherOrMdlLicense: resolvedMdlLicense
-          }
-        });
-      } catch (err) {
-        if (!isMissingAggregatesSchemaError(err)) throw err;
-        await prisma.sellerProfile.update({
-          where: { id: profile.id },
-          data: { gstin: resolvedGstin }
-        });
-      }
-    }
+    const { resolvedGstin, resolvedMdlLicense } =
+      await resolveAndPersistAggregateCompliance(profile, input);
 
     const aggregateMetadata = buildAggregateMetadataFromInput(
       input,
