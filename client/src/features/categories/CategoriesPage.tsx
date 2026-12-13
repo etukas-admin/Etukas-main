@@ -1263,6 +1263,8 @@ export function CategoriesPage() {
                         ? "/products/sand-aggregates"
                         : activeMaterialCategory.slug === "stones-aggregates"
                         ? "/products/stones-aggregates"
+                        : activeMaterialCategory.slug === "tiles-flooring"
+                        ? "/products/tiles-flooring"
                         : `/products?category=${encodeURIComponent(activeMaterialCategory.slug)}`
                     }
                     className="focus-ring inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-xl bg-etukas-red px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 sm:self-auto"
@@ -1277,10 +1279,51 @@ export function CategoriesPage() {
                       ? "Sand & River Sand Hub"
                       : activeMaterialCategory.slug === "stones-aggregates"
                       ? "Crushed Stone Hub"
+                      : activeMaterialCategory.slug === "tiles-flooring"
+                      ? "Tiles & Marbles Hub"
                       : "View All"}{" "}
                     <ArrowRight size={14} />
                   </Link>
                 </div>
+
+                {activeMaterialCategory.slug === "tiles-flooring" ? (
+                  <div className="rounded-2xl border border-etukas-red/20 bg-white p-4 shadow-xs space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-etukas-black">
+                          Tiles &amp; Marbles — Shop by Room &amp; Slab Mode
+                        </h3>
+                        <p className="text-[11px] text-gray-500">
+                          Boxed ceramic/vitrified tiles (2×4 ft, 2×2 ft, Anti-Skid) &amp; Indian / Italian marble slab lots with area calculator
+                        </p>
+                      </div>
+                      <Link
+                        to="/products/tiles-flooring"
+                        className="text-xs font-extrabold text-etukas-red hover:underline"
+                      >
+                        Open Tiles &amp; Marbles Hub &rarr;
+                      </Link>
+                    </div>
+                    <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                      {[
+                        { label: "All Tiles", href: "/products/tiles-flooring?mode=TILE" },
+                        { label: "Marble Lots", href: "/products/tiles-flooring?mode=MARBLE" },
+                        { label: "Bathroom", href: "/products/tiles-flooring?room=Bathroom" },
+                        { label: "Floor", href: "/products/tiles-flooring?room=Floor" },
+                        { label: "Kitchen", href: "/products/tiles-flooring?room=Kitchen" },
+                        { label: "Parking", href: "/products/tiles-flooring?room=Parking" }
+                      ].map((chip) => (
+                        <Link
+                          key={chip.label}
+                          to={chip.href}
+                          className="shrink-0 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-extrabold text-etukas-black transition hover:border-etukas-red hover:bg-etukas-pink/50"
+                        >
+                          {chip.label}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
 
                 {activeMaterialCategory.slug === "stones-aggregates" ? (
                   <div className="rounded-2xl border border-etukas-red/20 bg-white p-4 shadow-xs space-y-3">

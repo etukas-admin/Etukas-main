@@ -66,6 +66,12 @@ import { CementSellerConfigurator } from "./CementSellerConfigurator";
 import { SandSellerConfigurator } from "./SandSellerConfigurator";
 import { CrushedStoneSellerConfigurator } from "./CrushedStoneSellerConfigurator";
 import type { SellerAggregateProductInput } from "../../types/aggregates";
+import { TilesMarbleSellerConfigurator } from "./TilesMarbleSellerConfigurator";
+import { TileMarbleQuickUpdateModal } from "./TileMarbleQuickUpdateModal";
+import type {
+  SellerTileMarbleProductInput,
+  SellerTileMarbleQuickUpdateInput
+} from "../../types/tilesMarbles";
 import { PartnerPromotionsSection } from "./PartnerPromotionsSection";
 import { PartnerPwaInstallPrompt } from "./PartnerPwaInstallPrompt";
 import { PartnerStandaloneLoginView } from "../../components/auth/PartnerStandaloneLoginView";
@@ -81,7 +87,7 @@ const MATERIAL_CATEGORIES = [
   { id: "bricks", name: "Bricks & AAC Blocks", unit: "Pcs / Loads", icon: Boxes },
   { id: "sand", name: "Sand & M-Sand", unit: "Tons / Brass", icon: Layers },
   { id: "stones", name: "Crushed Stone / Aggregates", unit: "Tonne / Load", icon: Layers },
-  { id: "tiles", name: "Tiles & Flooring", unit: "Boxes / Sq.Ft", icon: Boxes },
+  { id: "tiles", name: "Tiles & Marbles", unit: "Boxes / Sq.Ft", icon: Boxes },
   { id: "plumbing", name: "Plumbing & Sanitary", unit: "Units", icon: SlidersHorizontal }
 ];
 
@@ -268,6 +274,8 @@ function SellerDashboardContent() {
   const [editingCementListing, setEditingCementListing] = useState<SellerProductListing | null>(null);
   const [editingSandListing, setEditingSandListing] = useState<SellerProductListing | null>(null);
   const [editingAggregateListing, setEditingAggregateListing] = useState<SellerProductListing | null>(null);
+  const [editingTileMarbleListing, setEditingTileMarbleListing] = useState<SellerProductListing | null>(null);
+  const [quickTileMarbleListing, setQuickTileMarbleListing] = useState<SellerProductListing | null>(null);
   const [editingRiverSandService, setEditingRiverSandService] =
     useState<PublicRiverSandPartnerOffer | null>(null);
   const [quickRateListing, setQuickRateListing] = useState<SellerProductListing | null>(null);
@@ -277,6 +285,7 @@ function SellerDashboardContent() {
   const [cementError, setCementError] = useState<string | null>(null);
   const [sandError, setSandError] = useState<string | null>(null);
   const [aggregateError, setAggregateError] = useState<string | null>(null);
+  const [tileMarbleError, setTileMarbleError] = useState<string | null>(null);
   const [quickRateError, setQuickRateError] = useState<string | null>(null);
 
   // Manage images on existing product
@@ -765,6 +774,56 @@ function SellerDashboardContent() {
     },
     onError: (err: Error) => {
       setAggregateError(err.message);
+    }
+  });
+
+  const createTileMarbleListingMutation = useMutation({
+    mutationFn: (payload: SellerTileMarbleProductInput) =>
+      marketplaceApi.sellerCreateTileMarbleListing(payload),
+    onSuccess: () => {
+      setTileMarbleError(null);
+      setShowAddModal(false);
+      setNewProdCategory("cement");
+      setNewProdUnit(defaultUnitForCategory("cement"));
+      void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
+      void queryClient.invalidateQueries({ queryKey: ["seller-dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+    },
+    onError: (err: Error) => {
+      setTileMarbleError(err.message);
+    }
+  });
+
+  const updateTileMarbleListingMutation = useMutation({
+    mutationFn: ({ listingId, payload }: { listingId: string; payload: SellerTileMarbleProductInput }) =>
+      marketplaceApi.sellerUpdateTileMarbleListing(listingId, payload),
+    onSuccess: () => {
+      setTileMarbleError(null);
+      setEditingTileMarbleListing(null);
+      void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+    },
+    onError: (err: Error) => {
+      setTileMarbleError(err.message);
+    }
+  });
+
+  const quickUpdateTileMarbleMutation = useMutation({
+    mutationFn: ({
+      listingId,
+      payload
+    }: {
+      listingId: string;
+      payload: SellerTileMarbleQuickUpdateInput;
+    }) => marketplaceApi.sellerQuickUpdateTileMarbleStockPrice(listingId, payload),
+    onSuccess: () => {
+      setTileMarbleError(null);
+      setQuickTileMarbleListing(null);
+      void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+    },
+    onError: (err: Error) => {
+      setTileMarbleError(err.message);
     }
   });
 
@@ -1827,6 +1886,7 @@ function SellerDashboardContent() {
                   const cementMeta = fullListing?.product?.cementMetadata;
                   const sandMeta = fullListing?.product?.sandMetadata;
                   const aggregateMeta = fullListing?.product?.aggregateMetadata;
+                  const tileMarbleMeta = fullListing?.product?.tileMarbleMetadata;
                   const activeSizesCount = (fullListing?.product?.variants ?? []).filter(
                     (v) => v.is_active !== false
                   ).length;
@@ -1922,6 +1982,15 @@ function SellerDashboardContent() {
                                 {aggregateMeta.quality_badges[0] || "IS 383:2016"}
                               </span>
                             </div>
+                          ) : tileMarbleMeta ? (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-extrabold text-teal-800">
+                                {tileMarbleMeta.productMode === "TILE" ? "Tile Box" : "Marble Lot"} • {tileMarbleMeta.sizeFt.replace(/x/gi, "×")}
+                              </span>
+                              <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-700">
+                                {tileMarbleMeta.finish} • ₹{tileMarbleMeta.pricePerSqFt}/sq.ft
+                              </span>
+                            </div>
                           ) : null}
                           <div className="mt-1.5 flex items-center justify-between text-xs">
                             <span className="font-black text-gray-900">
@@ -1948,6 +2017,17 @@ function SellerDashboardContent() {
                           >
                             <TrendingUp size={13} /> Quick Rate
                           </button>
+                        ) : tileMarbleMeta && fullListing ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTileMarbleError(null);
+                              setQuickTileMarbleListing(fullListing);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-extrabold text-teal-800"
+                          >
+                            <TrendingUp size={13} /> Price / Stock
+                          </button>
                         ) : null}
                         <button
                           type="button"
@@ -1967,6 +2047,9 @@ function SellerDashboardContent() {
                             } else if (aggregateMeta && fullListing) {
                               setAggregateError(null);
                               setEditingAggregateListing(fullListing);
+                            } else if (tileMarbleMeta && fullListing) {
+                              setTileMarbleError(null);
+                              setEditingTileMarbleListing(fullListing);
                             } else {
                               setEditingProduct({
                                 id: p.id,
@@ -2097,6 +2180,15 @@ function SellerDashboardContent() {
                               {fullListing.product.aggregateMetadata.quality_badges.join(" • ")}
                             </span>
                           </div>
+                        ) : fullListing?.product?.tileMarbleMetadata ? (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-extrabold text-teal-800">
+                              {fullListing.product.tileMarbleMetadata.productMode === "TILE" ? "Tile Box" : "Marble Lot"} • {fullListing.product.tileMarbleMetadata.sizeFt.replace(/x/gi, "×")}
+                            </span>
+                            <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-700">
+                              {fullListing.product.tileMarbleMetadata.finish} • ₹{fullListing.product.tileMarbleMetadata.pricePerSqFt}/sq.ft
+                            </span>
+                          </div>
                         ) : null}
                       </td>
                       <td className="px-6 py-4">
@@ -2170,6 +2262,18 @@ function SellerDashboardContent() {
                             >
                               <TrendingUp size={13} /> Quick Rate
                             </button>
+                          ) : fullListing?.product?.tileMarbleMetadata ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTileMarbleError(null);
+                                setQuickTileMarbleListing(fullListing);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1 text-xs font-extrabold text-teal-800 hover:bg-teal-100"
+                              title="Update price per sq.ft. or stock in seconds"
+                            >
+                              <TrendingUp size={13} /> Price / Stock
+                            </button>
                           ) : null}
                           <button
                             onClick={() => {
@@ -2188,6 +2292,9 @@ function SellerDashboardContent() {
                               } else if (fullListing?.product?.aggregateMetadata) {
                                 setAggregateError(null);
                                 setEditingAggregateListing(fullListing);
+                              } else if (fullListing?.product?.tileMarbleMetadata) {
+                                setTileMarbleError(null);
+                                setEditingTileMarbleListing(fullListing);
                               } else {
                                 setEditingProduct({
                                   id: p.id,
@@ -2356,6 +2463,10 @@ function SellerDashboardContent() {
                           ? "Cement Depot Listing & Bulk Slab Configurator"
                           : newProdCategory === "sand"
                           ? "Sand & Aggregates / River Sand Configurator"
+                          : newProdCategory === "stones"
+                          ? "Crushed Stone / Aggregates Configurator"
+                          : newProdCategory === "tiles"
+                          ? "Add Tile or Marble (3 Simple Steps)"
                           : "Add Material to Store Catalog"}
                       </h3>
                       {newProdCategory === "iron" ? (
@@ -2378,6 +2489,10 @@ function SellerDashboardContent() {
                         <p className="text-xs text-gray-500">
                           List commercial Crushed Stone / Aggregates with size, vehicle load pricing &amp; MDL compliance
                         </p>
+                      ) : newProdCategory === "tiles" ? (
+                        <p className="text-xs text-gray-500">
+                          Tap chips to list Boxed Tiles or Marble Slab Lots with auto-calculated box pricing
+                        </p>
                       ) : null}
                     </div>
                     <button
@@ -2388,6 +2503,7 @@ function SellerDashboardContent() {
                         setCementError(null);
                         setSandError(null);
                         setAggregateError(null);
+                        setTileMarbleError(null);
                         setNewProdImageBase64(undefined);
                         setNewProdImagePreview(null);
                         setImageError(null);
@@ -2580,6 +2696,39 @@ function SellerDashboardContent() {
                         }}
                         onSubmit={async (payload) => {
                           await createAggregateListingMutation.mutateAsync(payload);
+                        }}
+                      />
+                    </div>
+                  ) : newProdCategory === "tiles" ? (
+                    <div className="mt-4 space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-gray-700">Material Category</label>
+                        <select
+                          value={newProdCategory}
+                          onChange={(e) => {
+                            setNewProdCategory(e.target.value);
+                            setNewProdUnit(defaultUnitForCategory(e.target.value));
+                          }}
+                          className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold shadow-sm focus:border-orange-500 focus:outline-none"
+                        >
+                          {MATERIAL_CATEGORIES.filter((c) => c.id !== "all").map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <TilesMarbleSellerConfigurator
+                        storeCity={primaryStore?.city}
+                        isSaving={createTileMarbleListingMutation.isPending}
+                        errorMessage={tileMarbleError}
+                        onCancel={() => {
+                          setShowAddModal(false);
+                          setTileMarbleError(null);
+                        }}
+                        onSubmit={async (payload) => {
+                          await createTileMarbleListingMutation.mutateAsync(payload);
                         }}
                       />
                     </div>
@@ -3166,6 +3315,68 @@ function SellerDashboardContent() {
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* Edit Tile / Marble Listing Configurator Modal */}
+            {editingTileMarbleListing && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+                <div className="w-full max-w-4xl rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+                  <div className="flex items-center justify-between border-b pb-3">
+                    <div>
+                      <h3 className="text-lg font-bold text-gray-900">
+                        Edit Tile / Marble Listing
+                      </h3>
+                      <p className="text-xs text-gray-500">{editingTileMarbleListing.product.name}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTileMarbleListing(null);
+                        setTileMarbleError(null);
+                      }}
+                      className="text-gray-400 hover:text-gray-600 text-xl font-bold"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="mt-4">
+                    <TilesMarbleSellerConfigurator
+                      editingListing={editingTileMarbleListing}
+                      storeCity={primaryStore?.city}
+                      isSaving={updateTileMarbleListingMutation.isPending}
+                      errorMessage={tileMarbleError}
+                      onCancel={() => {
+                        setEditingTileMarbleListing(null);
+                        setTileMarbleError(null);
+                      }}
+                      onSubmit={async (payload) => {
+                        await updateTileMarbleListingMutation.mutateAsync({
+                          listingId: editingTileMarbleListing.id,
+                          payload
+                        });
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {quickTileMarbleListing && (
+              <TileMarbleQuickUpdateModal
+                listing={quickTileMarbleListing}
+                isSaving={quickUpdateTileMarbleMutation.isPending}
+                errorMessage={tileMarbleError}
+                onCancel={() => {
+                  setQuickTileMarbleListing(null);
+                  setTileMarbleError(null);
+                }}
+                onSubmit={async (payload) => {
+                  await quickUpdateTileMarbleMutation.mutateAsync({
+                    listingId: quickTileMarbleListing.id,
+                    payload
+                  });
+                }}
+              />
             )}
 
             {/* Quick Daily TMT Rate Modal */}

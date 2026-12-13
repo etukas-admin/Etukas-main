@@ -229,6 +229,9 @@ export function ProductsPage() {
   if (category === "stones-aggregates" && !q && !storeId) {
     return <Navigate to="/products/stones-aggregates" replace />;
   }
+  if (category === "tiles-flooring" && !q && !storeId) {
+    return <Navigate to="/products/tiles-flooring" replace />;
+  }
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 lg:px-6">

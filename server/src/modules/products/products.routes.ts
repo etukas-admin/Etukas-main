@@ -3,8 +3,10 @@ import {
   AGGREGATES_CATEGORY_SLUG,
   matchesAggregateSizeChip,
   matchesAggregateVehicleChip,
+  matchesTileMarbleFilters,
   productQuerySchema,
-  SAND_CATEGORY_SLUG
+  SAND_CATEGORY_SLUG,
+  TILES_MARBLES_CATEGORY_SLUG
 } from "@etukas/shared";
 import { prisma } from "../../config/prisma.js";
 import {
@@ -25,6 +27,10 @@ import {
   isMissingAggregatesSchemaError,
   resolveAggregateListingMetadata
 } from "../aggregates/aggregates.store.js";
+import {
+  isMissingTilesSchemaError,
+  resolveTileMarbleListingMetadata
+} from "../tiles/tiles.store.js";
 
 export const productsRouter = Router();
 
@@ -92,6 +98,31 @@ function matchesAggregateFilters(
   return true;
 }
 
+function matchesTileFilters(
+  item: { product?: { name?: string; description?: string; brand?: string | null; tileMarbleMetadata?: any } },
+  filters: {
+    productMode?: string;
+    roomUse?: string;
+    sizeFt?: string;
+    finish?: string;
+    brand?: string;
+    conceptGroupId?: string;
+  }
+): boolean {
+  const meta = item.product?.tileMarbleMetadata;
+  if (filters.conceptGroupId) {
+    if (meta?.conceptGroupId !== filters.conceptGroupId) return false;
+  }
+  const text = `${item.product?.name || ""} ${item.product?.description || ""} ${item.product?.brand || ""}`;
+  return matchesTileMarbleFilters(meta, text, {
+    productMode: filters.productMode,
+    roomUse: filters.roomUse,
+    sizeFt: filters.sizeFt,
+    finish: filters.finish,
+    brand: filters.brand
+  });
+}
+
 async function attachAlsoSuppliesSand<T extends { storeId: string }>(
   items: T[]
 ): Promise<Array<T & { alsoSuppliesSand?: boolean }>> {
@@ -143,6 +174,12 @@ function formatStoreProduct<
       vehicleLoadPricing?: unknown;
       transitPassIncluded?: boolean | null;
       aggregateAttributes?: unknown;
+      tileProductMode?: string | null;
+      tileApplication?: string | null;
+      tileFinish?: string | null;
+      tileSizeFt?: string | null;
+      tileConceptGroupId?: string | null;
+      tileMarbleAttributes?: unknown;
       images: Array<{
         id: string;
         productId: string;
@@ -158,8 +195,12 @@ function formatStoreProduct<
   const cementMetadata = !bricksMetadata ? resolveCementListingMetadata(item) : null;
   const aggregateMetadata =
     !bricksMetadata && !cementMetadata ? resolveAggregateListingMetadata(item) : null;
-  const sandMetadata =
+  const tileMarbleMetadata =
     !bricksMetadata && !cementMetadata && !aggregateMetadata
+      ? resolveTileMarbleListingMetadata(item)
+      : null;
+  const sandMetadata =
+    !bricksMetadata && !cementMetadata && !aggregateMetadata && !tileMarbleMetadata
       ? resolveSandListingMetadata(item)
       : null;
   const sellerProfile = item.store?.sellerProfile;
@@ -188,6 +229,7 @@ function formatStoreProduct<
       ...(bricksMetadata ? { bricksMetadata } : {}),
       ...(cementMetadata ? { cementMetadata } : {}),
       ...(aggregateMetadata ? { aggregateMetadata } : {}),
+      ...(tileMarbleMetadata ? { tileMarbleMetadata } : {}),
       ...(sandMetadata ? { sandMetadata } : {}),
       images: item.product.images.map((img) => ({
         id: img.id,
@@ -371,6 +413,23 @@ productsRouter.get("/", async (req, res, next) => {
       typeof req.query.aggregateSize === "string" ? req.query.aggregateSize.trim() : undefined;
     const vehicleLoadParam =
       typeof req.query.vehicleLoad === "string" ? req.query.vehicleLoad.trim() : undefined;
+    const productModeParam =
+      typeof req.query.productMode === "string" ? req.query.productMode.trim() : undefined;
+    const roomUseParam =
+      typeof req.query.roomUse === "string" ? req.query.roomUse.trim() : undefined;
+    const sizeFtParam =
+      typeof req.query.sizeFt === "string" ? req.query.sizeFt.trim() : undefined;
+    const finishParam =
+      typeof req.query.finish === "string" ? req.query.finish.trim() : undefined;
+    const conceptGroupIdParam =
+      typeof req.query.conceptGroupId === "string" ? req.query.conceptGroupId.trim() : undefined;
+    const hasTileFilters = Boolean(
+      (productModeParam && productModeParam !== "ALL" && productModeParam !== "all") ||
+        (roomUseParam && roomUseParam !== "All" && roomUseParam !== "all") ||
+        (sizeFtParam && sizeFtParam !== "all" && sizeFtParam !== "All") ||
+        (finishParam && finishParam !== "all" && finishParam !== "All") ||
+        conceptGroupIdParam
+    );
     const hasCoordinates = query.latitude !== undefined && query.longitude !== undefined;
 
     if (hasCoordinates) {
@@ -386,7 +445,8 @@ productsRouter.get("/", async (req, res, next) => {
         if (
           !isMissingColumnError(err, "deliveryRadiusKm") &&
           !isMissingSandSchemaError(err) &&
-          !isMissingAggregatesSchemaError(err)
+          !isMissingAggregatesSchemaError(err) &&
+          !isMissingTilesSchemaError(err)
         ) {
           throw err;
         }
@@ -421,6 +481,7 @@ productsRouter.get("/", async (req, res, next) => {
       const isBricksQuery = query.category === "bricks-blocks";
       const isSandQuery = query.category === "sand-aggregates";
       const isAggregatesQuery = query.category === AGGREGATES_CATEGORY_SLUG;
+      const isTilesQuery = query.category === TILES_MARBLES_CATEGORY_SLUG;
       const subCategoryFilter =
         isBricksQuery && query.subCategory && query.subCategory !== "all"
           ? query.subCategory.toLowerCase()
@@ -438,6 +499,17 @@ productsRouter.get("/", async (req, res, next) => {
           : isAggregatesQuery && (aggregateSizeParam || vehicleLoadParam)
           ? filteredByType.filter((item) =>
               matchesAggregateFilters(item, aggregateSizeParam, vehicleLoadParam)
+            )
+          : isTilesQuery && hasTileFilters
+          ? filteredByType.filter((item) =>
+              matchesTileFilters(item, {
+                productMode: productModeParam,
+                roomUse: roomUseParam,
+                sizeFt: sizeFtParam,
+                finish: finishParam,
+                brand: query.brand,
+                conceptGroupId: conceptGroupIdParam
+              })
             )
           : filteredByType;
       const finalDeliverable = isBricksQuery
@@ -479,6 +551,7 @@ productsRouter.get("/", async (req, res, next) => {
 
     const isBricksQuery = query.category === "bricks-blocks";
     const isAggregatesQuery = query.category === AGGREGATES_CATEGORY_SLUG;
+    const isTilesQuery = query.category === TILES_MARBLES_CATEGORY_SLUG;
     const subCategoryFilter =
       isBricksQuery && query.subCategory && query.subCategory !== "all"
         ? query.subCategory.toLowerCase()
@@ -487,7 +560,8 @@ productsRouter.get("/", async (req, res, next) => {
     if (
       subCategoryFilter ||
       (query.category === "sand-aggregates" && (sandCategoryParam || vehicleLoadParam)) ||
-      (isAggregatesQuery && (aggregateSizeParam || vehicleLoadParam))
+      (isAggregatesQuery && (aggregateSizeParam || vehicleLoadParam)) ||
+      (isTilesQuery && hasTileFilters)
     ) {
       let allItems: any[];
       try {
@@ -500,7 +574,8 @@ productsRouter.get("/", async (req, res, next) => {
         if (
           !isMissingColumnError(err, "deliveryRadiusKm") &&
           !isMissingSandSchemaError(err) &&
-          !isMissingAggregatesSchemaError(err)
+          !isMissingAggregatesSchemaError(err) &&
+          !isMissingTilesSchemaError(err)
         ) {
           throw err;
         }
@@ -533,6 +608,16 @@ productsRouter.get("/", async (req, res, next) => {
           if (isAggregatesQuery) {
             return matchesAggregateFilters(item, aggregateSizeParam, vehicleLoadParam);
           }
+          if (isTilesQuery) {
+            return matchesTileFilters(item, {
+              productMode: productModeParam,
+              roomUse: roomUseParam,
+              sizeFt: sizeFtParam,
+              finish: finishParam,
+              brand: query.brand,
+              conceptGroupId: conceptGroupIdParam
+            });
+          }
           return true;
         });
       const total = filtered.length;
@@ -558,7 +643,8 @@ productsRouter.get("/", async (req, res, next) => {
       if (
         !isMissingColumnError(err, "deliveryRadiusKm") &&
         !isMissingSandSchemaError(err) &&
-        !isMissingAggregatesSchemaError(err)
+        !isMissingAggregatesSchemaError(err) &&
+        !isMissingTilesSchemaError(err)
       ) {
         throw err;
       }
@@ -640,7 +726,8 @@ productsRouter.get("/:id", async (req, res, next) => {
       if (
         !isMissingColumnError(err, "deliveryRadiusKm") &&
         !isMissingSandSchemaError(err) &&
-        !isMissingAggregatesSchemaError(err)
+        !isMissingAggregatesSchemaError(err) &&
+        !isMissingTilesSchemaError(err)
       ) {
         throw err;
       }
@@ -703,8 +790,30 @@ productsRouter.get("/:id", async (req, res, next) => {
       storeRadiusKm: item.store.serviceRadiusKm
     });
 
+    const formattedItem = formatStoreProduct(item);
+    const conceptGroupId = formattedItem.product.tileMarbleMetadata?.conceptGroupId;
+    let conceptGroupItems: ReturnType<typeof formatStoreProduct>[] = [];
+    if (conceptGroupId) {
+      try {
+        const siblings = await prisma.storeProduct.findMany({
+          where: {
+            id: { not: item.id },
+            isActive: true,
+            store: { isActive: true, sellerProfile: { verificationStatus: "APPROVED" as const } },
+            product: { tileConceptGroupId: conceptGroupId }
+          },
+          include: detailInclude,
+          take: 8
+        });
+        conceptGroupItems = siblings.map((s) => formatStoreProduct(s));
+      } catch {
+        // Non-fatal if tileConceptGroupId column is not yet migrated
+      }
+    }
+
     return sendOk(res, {
-      ...formatStoreProduct(item),
+      ...formattedItem,
+      ...(conceptGroupItems.length > 0 ? { conceptGroupItems } : {}),
       deliveryRadiusKm: range.deliveryRadiusKm,
       distanceKm: range.distanceKm,
       isDeliverable: range.isDeliverable

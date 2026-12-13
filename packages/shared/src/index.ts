@@ -9,3 +9,4 @@ export * from "./bricks.js";
 export * from "./cement.js";
 export * from "./sand.js";
 export * from "./aggregates.js";
+export * from "./tiles-marbles.js";

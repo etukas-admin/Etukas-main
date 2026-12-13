@@ -37,14 +37,20 @@ import {
   sellerTmtQuickRateSchema,
   TMT_CATEGORY_SLUG,
   type AggregateMetadata,
-  type BricksMetadata,
-  type BricksVariant,
-  type CementMetadata,
-  type CementVariant,
-  type SandMetadata,
-  type SandVehicleLoadKey,
-  type TmtMetadata,
-  type TmtVariant
+  BricksMetadata,
+  BricksVariant,
+  calcTilePricePerBox,
+  CementMetadata,
+  CementVariant,
+  SandMetadata,
+  SandVehicleLoadKey,
+  sellerTileMarbleProductSchema,
+  sellerTileMarbleQuickUpdateSchema,
+  TILES_MARBLES_CATEGORY_SLUG,
+  TmtMetadata,
+  TmtVariant,
+  type SellerTileMarbleProductInput,
+  type TileMarbleMetadata
 } from "@etukas/shared";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
@@ -84,6 +90,12 @@ import {
   isMissingAggregatesSchemaError,
   saveFallbackAggregateListing
 } from "../aggregates/aggregates.store.js";
+import {
+  getFallbackTileMarbleListingById,
+  isMissingTilesSchemaError,
+  resolveTileMarbleListingMetadata,
+  saveFallbackTileMarbleListing
+} from "../tiles/tiles.store.js";
 
 export const sellerRouter = Router();
 sellerRouter.use(requireAuth, requireRole(Role.SELLER, Role.MANUFACTURER, Role.ADMIN));
@@ -412,9 +424,11 @@ function formatSellerListing(listing: any) {
   const fallbackCement = getFallbackCementListingById(listing.id);
   const fallbackSand = getFallbackSandListingById(listing.id);
   const fallbackAggregate = getFallbackAggregateListingById(listing.id);
+  const fallbackTileMarble = getFallbackTileMarbleListingById(listing.id);
   const rawMeta = listing.product?.tmtMetadata as Record<string, any> | null | undefined;
   const rawSandAttr = listing.product?.sandAttributes as Record<string, any> | null | undefined;
   const rawAggAttr = listing.product?.aggregateAttributes as Record<string, any> | null | undefined;
+  const rawTileAttr = listing.product?.tileMarbleAttributes as Record<string, any> | null | undefined;
   const catSlug = listing.product?.category?.slug;
   const isBricks = rawMeta?._kind === "bricks" || catSlug === BRICKS_CATEGORY_SLUG;
   const isCement = rawMeta?._kind === "cement" || catSlug === CEMENT_CATEGORY_SLUG;
@@ -423,18 +437,24 @@ function formatSellerListing(listing: any) {
     Boolean(listing.product?.aggregateSize) ||
     rawMeta?._kind === "aggregates" ||
     catSlug === AGGREGATES_CATEGORY_SLUG;
+  const isTilesMarbles =
+    rawTileAttr?._kind === "tiles_marbles" ||
+    Boolean(listing.product?.tileProductMode) ||
+    rawMeta?._kind === "tiles_marbles" ||
+    catSlug === TILES_MARBLES_CATEGORY_SLUG;
   const isSand =
     !isAggregates &&
+    !isTilesMarbles &&
     (rawSandAttr?._kind === "sand" ||
       rawMeta?._kind === "sand" ||
       catSlug === SAND_CATEGORY_SLUG);
 
-  const mappedVariants = !isBricks && !isCement && !isSand && !isAggregates
+  const mappedVariants = !isBricks && !isCement && !isSand && !isAggregates && !isTilesMarbles
     ? mapDbVariantsToTmt(listing.product?.variants) ?? fallbackTmt?.variants
     : undefined;
 
   const resolvedTmtMetadata =
-    isBricks || isCement || isSand || isAggregates
+    isBricks || isCement || isSand || isAggregates || isTilesMarbles
       ? null
       : (rawMeta as TmtMetadata | null | undefined) ?? fallbackTmt?.metadata ?? null;
   const resolvedBricksMetadata = isBricks
@@ -453,6 +473,9 @@ function formatSellerListing(listing: any) {
         fallbackAggregate?.metadata ??
         null)
     : null;
+  const resolvedTileMarbleMetadata = isTilesMarbles
+    ? resolveTileMarbleListingMetadata(listing) ?? fallbackTileMarble?.metadata ?? null
+    : null;
   const resolvedSandMetadata = isSand
     ? ((rawSandAttr as SandMetadata | null | undefined) ??
         (rawMeta?._kind === "sand" ? (rawMeta as SandMetadata) : null) ??
@@ -470,6 +493,7 @@ function formatSellerListing(listing: any) {
       cementMetadata: resolvedCementMetadata,
       sandMetadata: resolvedSandMetadata,
       aggregateMetadata: resolvedAggregateMetadata,
+      tileMarbleMetadata: resolvedTileMarbleMetadata,
       ...(mappedVariants ? { variants: mappedVariants } : {}),
       images: (listing.product?.images ?? []).map((img: any) => ({
         id: img.id,
@@ -495,7 +519,11 @@ sellerRouter.get("/products", async (req, res, next) => {
         orderBy: { updatedAt: "desc" }
       });
     } catch (err) {
-      if (isMissingTmtSchemaError(err) || isMissingAggregatesSchemaError(err)) {
+      if (
+        isMissingTmtSchemaError(err) ||
+        isMissingAggregatesSchemaError(err) ||
+        isMissingTilesSchemaError(err)
+      ) {
         try {
           listings = await prisma.storeProduct.findMany({
             where: { store: { sellerProfileId: profile.id } },
@@ -503,7 +531,13 @@ sellerRouter.get("/products", async (req, res, next) => {
             orderBy: { updatedAt: "desc" }
           });
         } catch (err2) {
-          if (!isMissingColumnError(err2, "deliveryRadiusKm") && !isMissingAggregatesSchemaError(err2)) throw err2;
+          if (
+            !isMissingColumnError(err2, "deliveryRadiusKm") &&
+            !isMissingAggregatesSchemaError(err2) &&
+            !isMissingTilesSchemaError(err2)
+          ) {
+            throw err2;
+          }
           listings = await prisma.storeProduct.findMany({
             where: { store: { sellerProfileId: profile.id } },
             select: SELLER_LISTING_LEGACY_SELECT,
@@ -3168,3 +3202,600 @@ sellerRouter.get("/inventory", async (req, res, next) => {
     next(error);
   }
 });
+
+// ─── Tiles & Marbles Dual-Mode (TILE Box/SKU & MARBLE Lot/Slab) Endpoints ─────
+
+function buildTileMarbleMetadataFromInput(
+  input: SellerTileMarbleProductInput,
+  urls: {
+    flatImageUrl: string;
+    roomViewImageUrl?: string | null;
+    extraImages?: string[];
+  }
+): TileMarbleMetadata {
+  const isTile = input.productMode === "TILE";
+  const sqFtPerBox = isTile ? Number(input.sqFtPerBox ?? 16) : undefined;
+  const pricePerBox =
+    isTile && sqFtPerBox
+      ? calcTilePricePerBox(input.pricePerSqFt, sqFtPerBox)
+      : undefined;
+
+  return {
+    _kind: "tiles_marbles",
+    productMode: input.productMode,
+    brand: input.brand.trim(),
+    designName: input.designName.trim(),
+    bodyType: input.bodyType,
+    application: input.application,
+    finish: input.finish,
+    sizeMm: input.sizeMm.trim(),
+    sizeFt: input.sizeFt.trim(),
+    thicknessMm: Number(input.thicknessMm || (isTile ? 9 : 18)),
+    pricePerSqFt: Number(input.pricePerSqFt),
+    gstIncluded: Boolean(input.gstIncluded),
+    ...(isTile
+      ? {
+          sqFtPerBox,
+          piecesPerBox: Number(input.piecesPerBox ?? 2),
+          pricePerBox,
+          weightPerBoxKg: Number(input.weightPerBoxKg ?? 30),
+          stockBoxes: Number(input.stockBoxes ?? 0),
+          batchCode: input.batchCode?.trim() || null,
+          shadeVariation: input.shadeVariation ?? "V2",
+          conceptGroupId: input.conceptGroupId?.trim() || null,
+          conceptRole: input.conceptRole ?? null
+        }
+      : {
+          lotNumber: input.lotNumber?.trim() || null,
+          availableLotSqFt: Number(input.availableLotSqFt ?? 0),
+          avgSlabSqFt: Number(input.avgSlabSqFt ?? 50),
+          origin:
+            input.origin ??
+            (input.bodyType === "Italian Marble" ? "Italian / Imported" : "Indian")
+        }),
+    flatImageUrl: urls.flatImageUrl,
+    roomViewImageUrl: urls.roomViewImageUrl ?? null,
+    ...(urls.extraImages && urls.extraImages.length > 0
+      ? { extraImages: urls.extraImages }
+      : {}),
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function buildTileMarbleListingPresentation(meta: TileMarbleMetadata) {
+  const isTile = meta.productMode === "TILE";
+  const productName = `${meta.brand} ${meta.designName}`;
+  const priceMinor = isTile
+    ? Math.max(100, Math.round((meta.pricePerBox ?? calcTilePricePerBox(meta.pricePerSqFt, meta.sqFtPerBox ?? 16)) * 100))
+    : Math.max(100, Math.round(meta.pricePerSqFt * 100));
+  const stockQuantity = isTile
+    ? Math.max(0, Math.round(meta.stockBoxes ?? 0))
+    : Math.max(0, Math.round(meta.availableLotSqFt ?? 0));
+  const unit = isTile ? "box" : "sq. ft.";
+  const description = isTile
+    ? `${meta.brand} ${meta.designName} (${meta.bodyType}, ${meta.finish}, ${meta.sizeFt}). ${meta.sqFtPerBox} sq. ft./box.`
+    : `${meta.brand} ${meta.designName} (${meta.origin ?? "Natural"} Marble, ${meta.finish}, ${meta.thicknessMm} mm). Lot ${meta.lotNumber || "Standard"}.`;
+  return { productName, priceMinor, stockQuantity, unit, description };
+}
+
+sellerRouter.post("/tile-marble-products", async (req, res, next) => {
+  try {
+    const input = sellerTileMarbleProductSchema.parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const profileStores = Array.isArray((profile as any).stores)
+      ? (profile as any).stores
+      : [];
+    const store =
+      profileStores[0] ??
+      (await prisma.store.findFirst({
+        where: { sellerProfileId: profile.id },
+        orderBy: { createdAt: "asc" }
+      }));
+    if (!store) throw new HttpError(404, "STORE_NOT_FOUND", "Store not found");
+
+    const approved = profile.verificationStatus === VerificationStatus.APPROVED;
+    if (approved && !store.isActive) {
+      throw new HttpError(
+        409,
+        "STORE_INACTIVE",
+        "Your partner account is approved, but the store is inactive. Contact Etukas support."
+      );
+    }
+
+    const parsedFlat = parseSellerBase64Image(input.flatImageBase64);
+    const parsedRoom = parseSellerBase64Image(input.roomViewImageBase64);
+    const parsedExtras = (input.extraImagesBase64 ?? [])
+      .map((img) => parseSellerBase64Image(img))
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    const dbCategory = await prisma.category.upsert({
+      where: { slug: TILES_MARBLES_CATEGORY_SLUG },
+      update: { isActive: true },
+      create: {
+        name: "Tiles and flooring",
+        slug: TILES_MARBLES_CATEGORY_SLUG,
+        icon: "Layers",
+        isActive: true
+      }
+    });
+
+    const productId = randomUUID();
+    const flatImageId = parsedFlat ? randomUUID() : undefined;
+    const roomImageId = parsedRoom ? randomUUID() : undefined;
+
+    const flatImageUrl =
+      parsedFlat && flatImageId
+        ? `/api/v1/products/${productId}/images/${flatImageId}`
+        : input.flatImageUrl || "";
+    const roomViewImageUrl =
+      parsedRoom && roomImageId
+        ? `/api/v1/products/${productId}/images/${roomImageId}`
+        : null;
+
+    const extraImageRecords = parsedExtras.map((parsed, idx) => {
+      const id = randomUUID();
+      return {
+        id,
+        url: `/api/v1/products/${productId}/images/${id}`,
+        sortOrder: 2 + idx,
+        parsed
+      };
+    });
+
+    const tileMarbleMeta = buildTileMarbleMetadataFromInput(input, {
+      flatImageUrl,
+      roomViewImageUrl,
+      extraImages: extraImageRecords.map((r) => r.url)
+    });
+    const { productName, priceMinor, stockQuantity, unit, description } =
+      buildTileMarbleListingPresentation(tileMarbleMeta);
+
+    const imageCreates: any[] = [];
+    if (parsedFlat && flatImageId) {
+      imageCreates.push({
+        id: flatImageId,
+        url: flatImageUrl,
+        altText: `${productName} Flat View`,
+        sortOrder: 0,
+        metadata: {
+          imageData: parsedFlat.buffer.toString("base64"),
+          mimeType: parsedFlat.mimeType,
+          sizeBytes: parsedFlat.sizeBytes
+        }
+      });
+    } else if (flatImageUrl) {
+      imageCreates.push({
+        url: flatImageUrl,
+        altText: `${productName} Flat View`,
+        sortOrder: 0
+      });
+    }
+    if (parsedRoom && roomImageId && roomViewImageUrl) {
+      imageCreates.push({
+        id: roomImageId,
+        url: roomViewImageUrl,
+        altText: `${productName} Room View`,
+        sortOrder: 1,
+        metadata: {
+          imageData: parsedRoom.buffer.toString("base64"),
+          mimeType: parsedRoom.mimeType,
+          sizeBytes: parsedRoom.sizeBytes
+        }
+      });
+    }
+    for (const extra of extraImageRecords) {
+      imageCreates.push({
+        id: extra.id,
+        url: extra.url,
+        altText: `${productName} Extra View`,
+        sortOrder: extra.sortOrder,
+        metadata: {
+          imageData: extra.parsed.buffer.toString("base64"),
+          mimeType: extra.parsed.mimeType,
+          sizeBytes: extra.parsed.sizeBytes
+        }
+      });
+    }
+
+    const skuPrefix = input.productMode === "MARBLE" ? "MRB" : "TIL";
+    const sku = `${skuPrefix}-${input.brand.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4) || "GEN"}-${randomUUID().slice(0, 5).toUpperCase()}`;
+    const productSlug = `${input.brand}-${input.designName}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 60) + `-${randomUUID().slice(0, 6)}`;
+    const resolvedRadiusKm = input.deliveryRadiusKm ?? store.serviceRadiusKm ?? 30;
+    const isListingActive = approved && input.inStock;
+
+    let listing: any;
+    try {
+      listing = await prisma.storeProduct.create({
+        data: {
+          sku,
+          priceMinor,
+          discountMinor: 0,
+          taxRateBps: input.gstIncluded ? 0 : 1800,
+          stockQuantity,
+          minOrderQuantity: 1,
+          deliveryEta: input.deliveryEta,
+          deliveryRadiusKm: resolvedRadiusKm,
+          isActive: isListingActive,
+          store: { connect: { id: store.id } },
+          product: {
+            create: {
+              id: productId,
+              categoryId: dbCategory.id,
+              name: productName,
+              slug: productSlug,
+              brand: input.brand.trim(),
+              description,
+              unit,
+              tmtMetadata: tileMarbleMeta as any,
+              tileProductMode: input.productMode,
+              tileApplication: input.application,
+              tileFinish: input.finish,
+              tileSizeFt: input.sizeFt.trim(),
+              tileConceptGroupId: input.conceptGroupId?.trim() || null,
+              tileMarbleAttributes: tileMarbleMeta as any,
+              ...(imageCreates.length > 0 ? { images: { create: imageCreates } } : {})
+            }
+          }
+        },
+        include: SELLER_LISTING_INCLUDE
+      });
+    } catch (err) {
+      if (
+        !isMissingTilesSchemaError(err) &&
+        !isMissingTmtSchemaError(err) &&
+        !isMissingColumnError(err, "deliveryRadiusKm")
+      ) {
+        throw err;
+      }
+      listing = await prisma.storeProduct.create({
+        data: {
+          sku,
+          priceMinor,
+          discountMinor: 0,
+          taxRateBps: input.gstIncluded ? 0 : 1800,
+          stockQuantity,
+          minOrderQuantity: 1,
+          deliveryEta: input.deliveryEta,
+          isActive: isListingActive,
+          store: { connect: { id: store.id } },
+          product: {
+            create: {
+              id: productId,
+              categoryId: dbCategory.id,
+              name: productName,
+              slug: productSlug,
+              brand: input.brand.trim(),
+              description,
+              unit,
+              tmtMetadata: tileMarbleMeta as any,
+              ...(imageCreates.length > 0 ? { images: { create: imageCreates } } : {})
+            }
+          }
+        },
+        select: SELLER_LISTING_LEGACY_SELECT
+      });
+    }
+
+    saveFallbackTileMarbleListing({
+      listingId: listing.id,
+      productId: listing.productId,
+      sellerProfileId: profile.id,
+      storeId: store.id,
+      title: productName,
+      description,
+      priceMinor,
+      stockQuantity,
+      deliveryRadiusKm: resolvedRadiusKm,
+      isActive: listing.isActive,
+      metadata: tileMarbleMeta,
+      updatedAt: new Date().toISOString()
+    });
+
+    return sendCreated(res, formatSellerListing(listing));
+  } catch (error) {
+    next(error);
+  }
+});
+
+sellerRouter.patch("/tile-marble-products/:listingId", async (req, res, next) => {
+  try {
+    const input = sellerTileMarbleProductSchema.parse({
+      ...(req.body ?? {}),
+      isUpdate: true
+    });
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const listing = await prisma.storeProduct.findFirst({
+      where: { id: req.params.listingId, store: { sellerProfileId: profile.id } },
+      include: {
+        store: true,
+        product: { include: { images: { orderBy: { sortOrder: "asc" } } } }
+      }
+    });
+    if (!listing) throw new HttpError(404, "LISTING_NOT_FOUND", "Tile/Marble listing not found");
+
+    const existingMeta = resolveTileMarbleListingMetadata(listing);
+    const parsedFlat = parseSellerBase64Image(input.flatImageBase64);
+    const parsedRoom = parseSellerBase64Image(input.roomViewImageBase64);
+    const parsedExtras = (input.extraImagesBase64 ?? [])
+      .map((img) => parseSellerBase64Image(img))
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    let flatImageUrl = input.flatImageUrl || existingMeta?.flatImageUrl || "";
+    if (parsedFlat) {
+      const flatId = randomUUID();
+      flatImageUrl = `/api/v1/products/${listing.productId}/images/${flatId}`;
+      await prisma.productImage.deleteMany({
+        where: { productId: listing.productId, sortOrder: 0 }
+      });
+      await prisma.productImage.create({
+        data: {
+          id: flatId,
+          productId: listing.productId,
+          url: flatImageUrl,
+          altText: `${input.brand} ${input.designName} Flat View`,
+          sortOrder: 0,
+          metadata: {
+            imageData: parsedFlat.buffer.toString("base64"),
+            mimeType: parsedFlat.mimeType,
+            sizeBytes: parsedFlat.sizeBytes
+          }
+        }
+      });
+    }
+
+    let roomViewImageUrl: string | null = input.removeRoomViewImage
+      ? null
+      : existingMeta?.roomViewImageUrl ?? null;
+    if (input.removeRoomViewImage) {
+      await prisma.productImage.deleteMany({
+        where: { productId: listing.productId, sortOrder: 1 }
+      });
+    } else if (parsedRoom) {
+      const roomId = randomUUID();
+      roomViewImageUrl = `/api/v1/products/${listing.productId}/images/${roomId}`;
+      await prisma.productImage.deleteMany({
+        where: { productId: listing.productId, sortOrder: 1 }
+      });
+      await prisma.productImage.create({
+        data: {
+          id: roomId,
+          productId: listing.productId,
+          url: roomViewImageUrl,
+          altText: `${input.brand} ${input.designName} Room View`,
+          sortOrder: 1,
+          metadata: {
+            imageData: parsedRoom.buffer.toString("base64"),
+            mimeType: parsedRoom.mimeType,
+            sizeBytes: parsedRoom.sizeBytes
+          }
+        }
+      });
+    }
+
+    let extraImages = existingMeta?.extraImages ?? [];
+    if (parsedExtras.length > 0) {
+      await prisma.productImage.deleteMany({
+        where: { productId: listing.productId, sortOrder: { gte: 2 } }
+      });
+      extraImages = [];
+      for (let i = 0; i < parsedExtras.length; i++) {
+        const extraId = randomUUID();
+        const extraUrl = `/api/v1/products/${listing.productId}/images/${extraId}`;
+        extraImages.push(extraUrl);
+        await prisma.productImage.create({
+          data: {
+            id: extraId,
+            productId: listing.productId,
+            url: extraUrl,
+            altText: `${input.brand} ${input.designName} Extra View`,
+            sortOrder: 2 + i,
+            metadata: {
+              imageData: parsedExtras[i].buffer.toString("base64"),
+              mimeType: parsedExtras[i].mimeType,
+              sizeBytes: parsedExtras[i].sizeBytes
+            }
+          }
+        });
+      }
+    }
+
+    const tileMarbleMeta = buildTileMarbleMetadataFromInput(input, {
+      flatImageUrl,
+      roomViewImageUrl,
+      extraImages
+    });
+    const { productName, priceMinor, stockQuantity, unit, description } =
+      buildTileMarbleListingPresentation(tileMarbleMeta);
+    const approved = profile.verificationStatus === VerificationStatus.APPROVED;
+    const resolvedRadiusKm = input.deliveryRadiusKm ?? listing.deliveryRadiusKm ?? 30;
+    const isListingActive = approved && input.inStock;
+
+    try {
+      await prisma.product.update({
+        where: { id: listing.productId },
+        data: {
+          name: productName,
+          brand: input.brand.trim(),
+          description,
+          unit,
+          tmtMetadata: tileMarbleMeta as any,
+          tileProductMode: input.productMode,
+          tileApplication: input.application,
+          tileFinish: input.finish,
+          tileSizeFt: input.sizeFt.trim(),
+          tileConceptGroupId: input.conceptGroupId?.trim() || null,
+          tileMarbleAttributes: tileMarbleMeta as any
+        }
+      });
+    } catch (err) {
+      if (!isMissingTilesSchemaError(err) && !isMissingTmtSchemaError(err)) throw err;
+      await prisma.product.update({
+        where: { id: listing.productId },
+        data: {
+          name: productName,
+          brand: input.brand.trim(),
+          description,
+          unit,
+          tmtMetadata: tileMarbleMeta as any
+        }
+      });
+    }
+
+    let updated: any;
+    try {
+      updated = await prisma.storeProduct.update({
+        where: { id: listing.id },
+        data: {
+          priceMinor,
+          taxRateBps: input.gstIncluded ? 0 : 1800,
+          stockQuantity,
+          deliveryEta: input.deliveryEta,
+          deliveryRadiusKm: resolvedRadiusKm,
+          isActive: isListingActive
+        },
+        include: SELLER_LISTING_INCLUDE
+      });
+    } catch (err) {
+      if (!isMissingTilesSchemaError(err) && !isMissingColumnError(err, "deliveryRadiusKm")) {
+        throw err;
+      }
+      updated = await prisma.storeProduct.update({
+        where: { id: listing.id },
+        data: {
+          priceMinor,
+          taxRateBps: input.gstIncluded ? 0 : 1800,
+          stockQuantity,
+          deliveryEta: input.deliveryEta,
+          isActive: isListingActive
+        },
+        select: SELLER_LISTING_LEGACY_SELECT
+      });
+    }
+
+    saveFallbackTileMarbleListing({
+      listingId: listing.id,
+      productId: listing.productId,
+      sellerProfileId: profile.id,
+      storeId: listing.storeId,
+      title: productName,
+      description,
+      priceMinor,
+      stockQuantity,
+      deliveryRadiusKm: resolvedRadiusKm,
+      isActive: updated.isActive,
+      metadata: tileMarbleMeta,
+      updatedAt: new Date().toISOString()
+    });
+
+    return sendOk(res, formatSellerListing(updated));
+  } catch (error) {
+    next(error);
+  }
+});
+
+sellerRouter.patch(
+  "/tile-marble-products/:listingId/quick-stock-price",
+  async (req, res, next) => {
+    try {
+      const input = sellerTileMarbleQuickUpdateSchema.parse(req.body ?? {});
+      const profile = await sellerProfile(req.user!.id, req.user?.email);
+      const listing = await prisma.storeProduct.findFirst({
+        where: { id: req.params.listingId, store: { sellerProfileId: profile.id } },
+        include: {
+          store: true,
+          product: { include: { images: { orderBy: { sortOrder: "asc" } }, category: true } }
+        }
+      });
+      if (!listing) throw new HttpError(404, "LISTING_NOT_FOUND", "Tile/Marble listing not found");
+
+      const existingMeta = resolveTileMarbleListingMetadata(listing);
+      if (!existingMeta) {
+        throw new HttpError(400, "NOT_TILE_MARBLE_LISTING", "Listing is not a Tile or Marble product");
+      }
+
+      const nextPricePerSqFt = input.pricePerSqFt ?? existingMeta.pricePerSqFt;
+      const nextGstIncluded = input.gstIncluded ?? existingMeta.gstIncluded;
+      const isTile = existingMeta.productMode === "TILE";
+      const nextMeta: TileMarbleMetadata = {
+        ...existingMeta,
+        pricePerSqFt: nextPricePerSqFt,
+        gstIncluded: nextGstIncluded,
+        ...(isTile
+          ? {
+              pricePerBox: calcTilePricePerBox(
+                nextPricePerSqFt,
+                existingMeta.sqFtPerBox ?? 16
+              ),
+              stockBoxes:
+                input.stockBoxes !== undefined
+                  ? input.stockBoxes
+                  : existingMeta.stockBoxes ?? listing.stockQuantity
+            }
+          : {
+              availableLotSqFt:
+                input.availableLotSqFt !== undefined
+                  ? input.availableLotSqFt
+                  : existingMeta.availableLotSqFt ?? listing.stockQuantity
+            }),
+        updatedAt: new Date().toISOString()
+      };
+
+      const { priceMinor, stockQuantity } = buildTileMarbleListingPresentation(nextMeta);
+      const approved = profile.verificationStatus === VerificationStatus.APPROVED;
+      const nextActive =
+        input.isActive !== undefined
+          ? approved && input.isActive
+          : listing.isActive;
+
+      try {
+        await prisma.product.update({
+          where: { id: listing.productId },
+          data: {
+            tmtMetadata: nextMeta as any,
+            tileMarbleAttributes: nextMeta as any
+          }
+        });
+      } catch (err) {
+        if (!isMissingTilesSchemaError(err) && !isMissingTmtSchemaError(err)) throw err;
+        await prisma.product.update({
+          where: { id: listing.productId },
+          data: { tmtMetadata: nextMeta as any }
+        });
+      }
+
+      const updated = await prisma.storeProduct.update({
+        where: { id: listing.id },
+        data: {
+          priceMinor,
+          taxRateBps: nextGstIncluded ? 0 : 1800,
+          stockQuantity,
+          isActive: nextActive
+        },
+        include: SELLER_LISTING_INCLUDE
+      });
+
+      saveFallbackTileMarbleListing({
+        listingId: listing.id,
+        productId: listing.productId,
+        sellerProfileId: profile.id,
+        storeId: listing.storeId,
+        title: listing.product.name,
+        description: listing.product.description,
+        priceMinor,
+        stockQuantity,
+        deliveryRadiusKm: listing.deliveryRadiusKm ?? 30,
+        isActive: updated.isActive,
+        metadata: nextMeta,
+        updatedAt: new Date().toISOString()
+      });
+
+      return sendOk(res, formatSellerListing(updated));
+    } catch (error) {
+      next(error);
+    }
+  }
+);

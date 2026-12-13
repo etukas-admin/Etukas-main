@@ -30,6 +30,9 @@ import type {
   SellerSandProductInput,
   AggregateMetadata,
   SellerAggregateProductInput,
+  TileMarbleMetadata,
+  SellerTileMarbleProductInput,
+  SellerTileMarbleQuickUpdateInput,
   RiverSandTransportPartnerInput,
   PublicRiverSandPartnerOffer,
   CreateRiverSandBookingInput,
@@ -375,6 +378,11 @@ export type ProductListParams = {
   sandCategory?: string;
   aggregateSize?: string;
   vehicleLoad?: string;
+  productMode?: string;
+  roomUse?: string;
+  sizeFt?: string;
+  finish?: string;
+  conceptGroupId?: string;
   brand?: string;
   storeId?: string;
   city?: string;
@@ -393,6 +401,11 @@ function buildProductsQueryString(params?: ProductListParams): string {
   if (params?.sandCategory) query.set("sandCategory", params.sandCategory);
   if (params?.aggregateSize) query.set("aggregateSize", params.aggregateSize);
   if (params?.vehicleLoad) query.set("vehicleLoad", params.vehicleLoad);
+  if (params?.productMode) query.set("productMode", params.productMode);
+  if (params?.roomUse) query.set("roomUse", params.roomUse);
+  if (params?.sizeFt) query.set("sizeFt", params.sizeFt);
+  if (params?.finish) query.set("finish", params.finish);
+  if (params?.conceptGroupId) query.set("conceptGroupId", params.conceptGroupId);
   if (params?.brand) query.set("brand", params.brand);
   if (params?.storeId) query.set("storeId", params.storeId);
   if (params?.city) query.set("city", params.city);
@@ -839,6 +852,27 @@ export const marketplaceApi = {
       method: "PATCH",
       body: JSON.stringify(body)
     }),
+  sellerCreateTileMarbleListing: (body: SellerTileMarbleProductInput) =>
+    api<SellerProductListing>("/seller/tile-marble-products", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  sellerUpdateTileMarbleListing: (listingId: string, body: SellerTileMarbleProductInput) =>
+    api<SellerProductListing>(`/seller/tile-marble-products/${encodeURIComponent(listingId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body)
+    }),
+  sellerQuickUpdateTileMarbleStockPrice: (
+    listingId: string,
+    body: SellerTileMarbleQuickUpdateInput
+  ) =>
+    api<SellerProductListing>(
+      `/seller/tile-marble-products/${encodeURIComponent(listingId)}/quick-stock-price`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(body)
+      }
+    ),
   sellerRiverSandServices: (options?: RequestOptions) =>
     api<PublicRiverSandPartnerOffer[]>("/seller/river-sand-services", { signal: options?.signal }),
   sellerCreateRiverSandService: (body: RiverSandTransportPartnerInput) =>
@@ -1076,6 +1110,7 @@ export type Store = {
   id: string;
   name: string;
   slug?: string;
+  phone?: string;
   addressLine1?: string;
   storeImageUrl?: string | null;
   city: string;
@@ -1116,6 +1151,7 @@ export type StoreProduct = {
   };
   updatedAt?: string;
   store: Store;
+  conceptGroupItems?: StoreProduct[];
   product: {
     id: string;
     name: string;
@@ -1127,6 +1163,7 @@ export type StoreProduct = {
     cementMetadata?: CementMetadata | null;
     sandMetadata?: SandMetadata | null;
     aggregateMetadata?: AggregateMetadata | null;
+    tileMarbleMetadata?: TileMarbleMetadata | null;
     tmtMetadata?: unknown;
     images: { id?: string; productId?: string; url: string; altText: string }[];
     category: Category;
@@ -1328,6 +1365,7 @@ export type SellerProductListing = {
     cementMetadata?: CementMetadata | null;
     sandMetadata?: SandMetadata | null;
     aggregateMetadata?: AggregateMetadata | null;
+    tileMarbleMetadata?: TileMarbleMetadata | null;
     variants?: TmtVariant[];
     images: { id: string; url: string; altText: string; sortOrder: number; metadata?: { imageData?: string; mimeType?: string; sizeBytes?: number } | null }[];
     category: Category;
