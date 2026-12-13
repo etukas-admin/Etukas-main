@@ -64,6 +64,8 @@ import { TmtQuickRateModal } from "./TmtQuickRateModal";
 import { BricksSellerConfigurator } from "./BricksSellerConfigurator";
 import { CementSellerConfigurator } from "./CementSellerConfigurator";
 import { SandSellerConfigurator } from "./SandSellerConfigurator";
+import { CrushedStoneSellerConfigurator } from "./CrushedStoneSellerConfigurator";
+import type { SellerAggregateProductInput } from "../../types/aggregates";
 import { PartnerPromotionsSection } from "./PartnerPromotionsSection";
 import { PartnerPwaInstallPrompt } from "./PartnerPwaInstallPrompt";
 import { PartnerStandaloneLoginView } from "../../components/auth/PartnerStandaloneLoginView";
@@ -78,7 +80,7 @@ const MATERIAL_CATEGORIES = [
   { id: "electricals", name: "Electricals & Wiring", unit: "Units / Rolls", icon: SlidersHorizontal },
   { id: "bricks", name: "Bricks & AAC Blocks", unit: "Pcs / Loads", icon: Boxes },
   { id: "sand", name: "Sand & M-Sand", unit: "Tons / Brass", icon: Layers },
-  { id: "stones", name: "Stones & Aggregates", unit: "Brass / Loads", icon: Layers },
+  { id: "stones", name: "Crushed Stone / Aggregates", unit: "Tonne / Load", icon: Layers },
   { id: "tiles", name: "Tiles & Flooring", unit: "Boxes / Sq.Ft", icon: Boxes },
   { id: "plumbing", name: "Plumbing & Sanitary", unit: "Units", icon: SlidersHorizontal }
 ];
@@ -122,7 +124,7 @@ function defaultUnitForCategory(catId: string): string {
     case "sand":
       return "Ton";
     case "stones":
-      return "Brass";
+      return "Tonne";
     case "tiles":
       return "Box";
     case "electricals":
@@ -265,6 +267,7 @@ function SellerDashboardContent() {
   const [editingBricksListing, setEditingBricksListing] = useState<SellerProductListing | null>(null);
   const [editingCementListing, setEditingCementListing] = useState<SellerProductListing | null>(null);
   const [editingSandListing, setEditingSandListing] = useState<SellerProductListing | null>(null);
+  const [editingAggregateListing, setEditingAggregateListing] = useState<SellerProductListing | null>(null);
   const [editingRiverSandService, setEditingRiverSandService] =
     useState<PublicRiverSandPartnerOffer | null>(null);
   const [quickRateListing, setQuickRateListing] = useState<SellerProductListing | null>(null);
@@ -273,6 +276,7 @@ function SellerDashboardContent() {
   const [bricksError, setBricksError] = useState<string | null>(null);
   const [cementError, setCementError] = useState<string | null>(null);
   const [sandError, setSandError] = useState<string | null>(null);
+  const [aggregateError, setAggregateError] = useState<string | null>(null);
   const [quickRateError, setQuickRateError] = useState<string | null>(null);
 
   // Manage images on existing product
@@ -731,6 +735,39 @@ function SellerDashboardContent() {
     }
   });
 
+  const createAggregateListingMutation = useMutation({
+    mutationFn: (payload: SellerAggregateProductInput) =>
+      marketplaceApi.sellerCreateAggregateListing(payload),
+    onSuccess: () => {
+      setAggregateError(null);
+      setShowAddModal(false);
+      setNewProdCategory("cement");
+      setNewProdUnit(defaultUnitForCategory("cement"));
+      void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
+      void queryClient.invalidateQueries({ queryKey: ["seller-dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["seller-profile"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+    },
+    onError: (err: Error) => {
+      setAggregateError(err.message);
+    }
+  });
+
+  const updateAggregateListingMutation = useMutation({
+    mutationFn: ({ listingId, payload }: { listingId: string; payload: SellerAggregateProductInput }) =>
+      marketplaceApi.sellerUpdateAggregateListing(listingId, payload),
+    onSuccess: () => {
+      setAggregateError(null);
+      setEditingAggregateListing(null);
+      void queryClient.invalidateQueries({ queryKey: ["seller-products"] });
+      void queryClient.invalidateQueries({ queryKey: ["seller-profile"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+    },
+    onError: (err: Error) => {
+      setAggregateError(err.message);
+    }
+  });
+
   const createRiverSandServiceMutation = useMutation({
     mutationFn: (payload: RiverSandTransportPartnerInput) =>
       marketplaceApi.sellerCreateRiverSandService(payload),
@@ -808,6 +845,8 @@ function SellerDashboardContent() {
     setTmtError(null);
     setBricksError(null);
     setCementError(null);
+    setSandError(null);
+    setAggregateError(null);
     setShowAddModal(true);
   };
 
@@ -1787,6 +1826,7 @@ function SellerDashboardContent() {
                   const bricksMeta = fullListing?.product?.bricksMetadata;
                   const cementMeta = fullListing?.product?.cementMetadata;
                   const sandMeta = fullListing?.product?.sandMetadata;
+                  const aggregateMeta = fullListing?.product?.aggregateMetadata;
                   const activeSizesCount = (fullListing?.product?.variants ?? []).filter(
                     (v) => v.is_active !== false
                   ).length;
@@ -1873,6 +1913,15 @@ function SellerDashboardContent() {
                                   : `+₹${sandMeta.transport_rate_per_km_inr}/km`}
                               </span>
                             </div>
+                          ) : aggregateMeta ? (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-extrabold text-etukas-red">
+                                {aggregateMeta.size_badge}
+                              </span>
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                {aggregateMeta.quality_badges[0] || "IS 383:2016"}
+                              </span>
+                            </div>
                           ) : null}
                           <div className="mt-1.5 flex items-center justify-between text-xs">
                             <span className="font-black text-gray-900">
@@ -1915,6 +1964,9 @@ function SellerDashboardContent() {
                             } else if (sandMeta && fullListing) {
                               setSandError(null);
                               setEditingSandListing(fullListing);
+                            } else if (aggregateMeta && fullListing) {
+                              setAggregateError(null);
+                              setEditingAggregateListing(fullListing);
                             } else {
                               setEditingProduct({
                                 id: p.id,
@@ -2036,6 +2088,15 @@ function SellerDashboardContent() {
                               {fullListing.product.cementMetadata.variants.filter((v) => v.is_active !== false).length} grades • {fullListing.product.cementMetadata.is_fresh_stock ? "Fresh Batch" : fullListing.product.cementMetadata.batch_date}
                             </span>
                           </div>
+                        ) : fullListing?.product?.aggregateMetadata ? (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-extrabold text-etukas-red">
+                              {fullListing.product.aggregateMetadata.size_badge}
+                            </span>
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                              {fullListing.product.aggregateMetadata.quality_badges.join(" • ")}
+                            </span>
+                          </div>
                         ) : null}
                       </td>
                       <td className="px-6 py-4">
@@ -2124,6 +2185,9 @@ function SellerDashboardContent() {
                               } else if (fullListing?.product?.sandMetadata) {
                                 setSandError(null);
                                 setEditingSandListing(fullListing);
+                              } else if (fullListing?.product?.aggregateMetadata) {
+                                setAggregateError(null);
+                                setEditingAggregateListing(fullListing);
                               } else {
                                 setEditingProduct({
                                   id: p.id,
@@ -2310,6 +2374,10 @@ function SellerDashboardContent() {
                         <p className="text-xs text-gray-500">
                           Sell commercial M-Sand / P-Sand / Dust or register Mines-approved River Sand logistics
                         </p>
+                      ) : newProdCategory === "stones" ? (
+                        <p className="text-xs text-gray-500">
+                          List commercial Crushed Stone / Aggregates with size, vehicle load pricing &amp; MDL compliance
+                        </p>
                       ) : null}
                     </div>
                     <button
@@ -2319,6 +2387,7 @@ function SellerDashboardContent() {
                         setBricksError(null);
                         setCementError(null);
                         setSandError(null);
+                        setAggregateError(null);
                         setNewProdImageBase64(undefined);
                         setNewProdImagePreview(null);
                         setImageError(null);
@@ -2476,6 +2545,41 @@ function SellerDashboardContent() {
                         }}
                         onSubmitRiverSand={async (payload) => {
                           await createRiverSandServiceMutation.mutateAsync(payload);
+                        }}
+                      />
+                    </div>
+                  ) : newProdCategory === "stones" ? (
+                    <div className="mt-4 space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-gray-700">Material Category</label>
+                        <select
+                          value={newProdCategory}
+                          onChange={(e) => {
+                            setNewProdCategory(e.target.value);
+                            setNewProdUnit(defaultUnitForCategory(e.target.value));
+                          }}
+                          className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold shadow-sm focus:border-orange-500 focus:outline-none"
+                        >
+                          {MATERIAL_CATEGORIES.filter((c) => c.id !== "all").map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <CrushedStoneSellerConfigurator
+                        existingGstin={profileData?.gstin}
+                        existingMdlLicense={profileData?.crusherOrMdlLicense}
+                        storeCity={primaryStore?.city}
+                        isSaving={createAggregateListingMutation.isPending}
+                        errorMessage={aggregateError}
+                        onCancel={() => {
+                          setShowAddModal(false);
+                          setAggregateError(null);
+                        }}
+                        onSubmit={async (payload) => {
+                          await createAggregateListingMutation.mutateAsync(payload);
                         }}
                       />
                     </div>
@@ -2869,6 +2973,52 @@ function SellerDashboardContent() {
                         });
                       }}
                       onSubmitRiverSand={async () => {}}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Edit Crushed Stone / Aggregates Listing Configurator Modal */}
+            {editingAggregateListing && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+                <div className="w-full max-w-4xl rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+                  <div className="flex items-center justify-between border-b pb-3">
+                    <div>
+                      <h3 className="text-lg font-bold text-gray-900">
+                        Edit Crushed Stone / Aggregates Listing
+                      </h3>
+                      <p className="text-xs text-gray-500">{editingAggregateListing.product.name}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingAggregateListing(null);
+                        setAggregateError(null);
+                      }}
+                      className="text-gray-400 hover:text-gray-600 text-xl font-bold"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="mt-4">
+                    <CrushedStoneSellerConfigurator
+                      editingListing={editingAggregateListing}
+                      existingGstin={profileData?.gstin}
+                      existingMdlLicense={profileData?.crusherOrMdlLicense}
+                      storeCity={primaryStore?.city}
+                      isSaving={updateAggregateListingMutation.isPending}
+                      errorMessage={aggregateError}
+                      onCancel={() => {
+                        setEditingAggregateListing(null);
+                        setAggregateError(null);
+                      }}
+                      onSubmit={async (payload) => {
+                        await updateAggregateListingMutation.mutateAsync({
+                          listingId: editingAggregateListing.id,
+                          payload
+                        });
+                      }}
                     />
                   </div>
                 </div>
@@ -3437,6 +3587,27 @@ function SellerDashboardContent() {
                     <span className="text-xs font-bold uppercase text-gray-400">Contact Number</span>
                     <div className="font-semibold text-gray-900">{primaryStore?.phone || "Registered Mobile"}</div>
                   </div>
+
+                  {(profileData?.gstin || profileData?.crusherOrMdlLicense) && (
+                    <div className="grid grid-cols-1 gap-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 sm:grid-cols-2">
+                      {profileData?.gstin && (
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-emerald-700">Partner GSTIN</span>
+                          <div className="font-mono text-xs font-extrabold text-gray-900">
+                            {profileData.gstin}
+                          </div>
+                        </div>
+                      )}
+                      {profileData?.crusherOrMdlLicense && (
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-emerald-700">Crusher / MDL License</span>
+                          <div className="font-mono text-xs font-extrabold text-gray-900">
+                            {profileData.crusherOrMdlLicense}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <span className="text-xs font-bold uppercase text-gray-400">Store Address</span>

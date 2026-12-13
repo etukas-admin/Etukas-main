@@ -66,7 +66,8 @@ const homeCategories: readonly HomeCategory[] = [
   },
   {
     name: "Stone / Aggregate",
-    slug: "sand-aggregates",
+    slug: "stones-aggregates",
+    href: "/products/stones-aggregates",
     image: "/images/pngimages/stone-aggregates.webp",
     icon: StoneAggregateIcon,
     bg: "from-stone-100 to-slate-200/70 border-stone-300/60",

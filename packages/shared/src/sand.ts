@@ -659,8 +659,8 @@ export const createSandCallbackSchema = z.object({
   district: z.string().trim().max(80).optional(),
   state: z.string().trim().max(60).optional(),
   postalCode: z.string().trim().max(10).optional(),
-  sandTab: z.enum(["m_sand", "river_sand"]).default("m_sand"),
-  sandType: z.string().trim().min(2, "Select a sand type").max(120),
+  sandTab: z.enum(["m_sand", "river_sand", "crushed_stone"]).default("m_sand"),
+  sandType: z.string().trim().min(2, "Select a material type").max(120),
   preferredVehicle: z.string().trim().max(80).optional(),
   notes: z.string().trim().max(500).optional()
 });

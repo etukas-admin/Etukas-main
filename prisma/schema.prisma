@@ -109,6 +109,7 @@ model SellerProfile {
   businessName        String                         @default("")
   businessType        BusinessType                   @default(RETAILER)
   gstin               String?
+  crusherOrMdlLicense String?                        @map("crusher_or_mdl_license")
   verificationStatus  VerificationStatus             @default(PENDING)
   rejectionReason     String?
   registrationStep    Int                            @default(1)
@@ -226,16 +227,23 @@ model Product {
   description String
   unit        String
   brand          String?
-  tmtMetadata    Json?
-  sandAttributes Json?            @map("sand_attributes")
-  images         ProductImage[]
-  variants    ProductVariant[]
-  listings    StoreProduct[]
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  tmtMetadata         Json?
+  sandAttributes      Json?            @map("sand_attributes")
+  aggregateSize       String?          @map("aggregate_size")
+  crushingType        String?          @map("crushing_type")
+  pricingUnit         String?          @map("pricing_unit")
+  vehicleLoadPricing  Json?            @map("vehicle_load_pricing")
+  transitPassIncluded Boolean          @default(false) @map("transit_pass_included")
+  aggregateAttributes Json?            @map("aggregate_attributes")
+  images              ProductImage[]
+  variants            ProductVariant[]
+  listings            StoreProduct[]
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
 
   @@index([name])
   @@index([categoryId])
+  @@index([aggregateSize])
 }
 
 model ProductVariant {
