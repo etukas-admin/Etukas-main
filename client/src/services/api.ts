@@ -225,6 +225,8 @@ export function getStoredUser(): User | null {
   }
 }
 
+export const AUTH_CHANGE_EVENT = "etukas_auth_change";
+
 export function setSession(nextAccessToken: string | null, nextCsrfToken?: string | null, nextUser?: User | null) {
   accessToken = nextAccessToken;
   csrfToken = nextCsrfToken ?? csrfToken;
@@ -236,7 +238,7 @@ export function setSession(nextAccessToken: string | null, nextCsrfToken?: strin
     else removeStorageItem("etukas_user");
   }
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("etukas_auth_change"));
+    window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
   }
 }
 
@@ -247,7 +249,7 @@ export function clearSession() {
   removeStorageItem("etukas_user");
   csrfToken = null;
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("etukas_auth_change"));
+    window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
   }
 }
 

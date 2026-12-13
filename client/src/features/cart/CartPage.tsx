@@ -588,7 +588,7 @@ export function CartPage() {
 
             {/* ── Right: Order Summary (sticky on desktop) ── */}
             <div className="hidden lg:block">
-              <div className="sticky top-24 space-y-3">
+              <div className="sticky top-[calc(var(--etukas-header-height,64px)+1rem)] space-y-3">
                 {hasUnlinkedBatch ? (
                   <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
                     <div className="flex items-start gap-2">

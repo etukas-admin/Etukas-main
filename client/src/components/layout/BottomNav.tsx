@@ -1,31 +1,21 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { Grid3X3, Home, ShoppingCart, UserRound } from "lucide-react";
-import { getStoredUser, type User } from "../../services/api";
+import { AUTH_CHANGE_EVENT, getStoredUser, type User } from "../../services/api";
 import { getDefaultHomeForUser } from "../../lib/authRoles";
-import { useCartQuery } from "../../features/cart/useCart";
-import { useTmtCart } from "../../features/tmt/tmtCartStore";
-import { useBricksCart } from "../../features/bricks/bricksCartStore";
-import { useCementCart } from "../../features/cement/cementCartStore";
+import { useTotalCartCount } from "../../hooks/useTotalCartCount";
+import { formatCartCount } from "./navigationConfig";
 
 export function BottomNav() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => getStoredUser());
-  const cartQuery = useCartQuery();
-  const tmtCart = useTmtCart();
-  const bricksCart = useBricksCart();
-  const cementCart = useCementCart();
-  const cartCount =
-    (cartQuery.data?.items.reduce((acc, item) => acc + item.quantity, 0) ?? 0) +
-    tmtCart.summary.totalBundles +
-    bricksCart.summary.totalLines +
-    cementCart.summary.totalLines;
+  const cartCount = useTotalCartCount();
 
   useEffect(() => {
     const handleAuthChange = () => setCurrentUser(getStoredUser());
-    window.addEventListener("etukas_auth_change", handleAuthChange);
+    window.addEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
     window.addEventListener("storage", handleAuthChange);
     return () => {
-      window.removeEventListener("etukas_auth_change", handleAuthChange);
+      window.removeEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
       window.removeEventListener("storage", handleAuthChange);
     };
   }, []);
@@ -62,7 +52,7 @@ export function BottomNav() {
               <Icon size={20} />
               {badgeCount > 0 ? (
                 <span className="absolute -right-2.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-etukas-red px-1 text-[9px] font-extrabold leading-none text-white shadow-sm">
-                  {badgeCount > 99 ? "99+" : badgeCount}
+                  {formatCartCount(badgeCount)}
                 </span>
               ) : null}
             </span>

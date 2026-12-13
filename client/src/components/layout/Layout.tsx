@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Header } from "./Header";
+import { CategoryStrip } from "./CategoryStrip";
 import { PartnerHeader } from "./PartnerHeader";
 import { BottomNav } from "./BottomNav";
 import { UserChatWidget } from "../chat/UserChatWidget";
 import { StartupGpsManager } from "../../features/location/StartupGpsManager";
 import { PartnerTransitionLoader } from "../common/PartnerTransitionLoader";
 import { Facebook, Instagram, Linkedin, Youtube } from "lucide-react";
-import { getStoredUser, marketplaceApi, type User } from "../../services/api";
+import {
+  AUTH_CHANGE_EVENT,
+  getStoredUser,
+  marketplaceApi,
+  type User
+} from "../../services/api";
 import { isPartnerUser } from "../../lib/authRoles";
 import { isPartnerStandalonePwa, syncPartnerPwaHead } from "../../lib/partnerPwa";
+import { shouldShowCategoryStrip } from "../../features/categories/categoryVisuals";
 
 function isPartnerRoutePath(pathname: string): boolean {
   return (
@@ -27,11 +34,12 @@ export function Layout() {
   const isPartnerPage = isPartnerRoutePath(location.pathname);
   const prevWasPartnerRef = useRef<boolean>(isPartnerPage);
   const [showPartnerLoader, setShowPartnerLoader] = useState(false);
+  const [isHeaderCompact, setIsHeaderCompact] = useState(false);
 
   useEffect(() => {
     const handleAuthChange = () => setCurrentUser(getStoredUser());
-    window.addEventListener("etukas_auth_change", handleAuthChange);
-    return () => window.removeEventListener("etukas_auth_change", handleAuthChange);
+    window.addEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
+    return () => window.removeEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
   }, []);
 
   const isEnteringPartner = !prevWasPartnerRef.current && isPartnerPage;
@@ -75,6 +83,19 @@ export function Layout() {
   const isAccountSubPage =
     location.pathname === "/orders" ||
     location.pathname.startsWith("/account/");
+  const showCategoryStrip =
+    !isPartnerPage &&
+    !isAboutPage &&
+    !isCategoriesPage &&
+    !isAccountHubPage &&
+    !isAccountSubPage &&
+    shouldShowCategoryStrip(location.pathname, location.search);
+
+  useEffect(() => {
+    if (!showCategoryStrip || isPartnerPage || isAboutPage) {
+      setIsHeaderCompact(false);
+    }
+  }, [showCategoryStrip, isPartnerPage, isAboutPage]);
 
   return (
     <div
@@ -90,10 +111,13 @@ export function Layout() {
       {isPartnerPage ? (
         <PartnerHeader />
       ) : isAboutPage ? null : isCategoriesPage || isAccountHubPage || isAccountSubPage ? (
-        <Header className="hidden md:block" />
+        <Header className="hidden md:block" onCompactChange={setIsHeaderCompact} />
       ) : (
-        <Header />
+        <Header onCompactChange={setIsHeaderCompact} />
       )}
+
+      {/* Flipkart-style persistent side-scroll category bar across Home & all opened category pages */}
+      {showCategoryStrip ? <CategoryStrip isCompact={isHeaderCompact} /> : null}
 
       {/* Page Content */}
       <Outlet />

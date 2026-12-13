@@ -12,44 +12,43 @@ import {
   X
 } from "lucide-react";
 import { useHeaderHeightCssVar, useHeaderScroll } from "../../hooks/useMobileScrollState";
-import { useCartQuery } from "../../features/cart/useCart";
-import { useTmtCart } from "../../features/tmt/tmtCartStore";
-import { useBricksCart } from "../../features/bricks/bricksCartStore";
-import { useCementCart } from "../../features/cement/cementCartStore";
+import { useTotalCartCount } from "../../hooks/useTotalCartCount";
+import { useCategories } from "../../hooks/useMarketplace";
 import { Logo } from "../common/Logo";
 import { MobileNav } from "./MobileNav";
 import { OPEN_SUPPORT_CHAT_EVENT } from "../chat/UserChatWidget";
 import { CustomerSupportIcon } from "../icons/CustomerSupportIcon";
 import { CustomerSupportPillButton } from "./CustomerSupportPillButton";
-import { getStoredUser, marketplaceApi, type User } from "../../services/api";
+import {
+  AUTH_CHANGE_EVENT,
+  getStoredUser,
+  marketplaceApi,
+  type User
+} from "../../services/api";
 import { getDefaultHomeForUser } from "../../lib/authRoles";
 import { ADDRESS_CHANGE_EVENT, getDeliveryLabel } from "../../features/location/locationStore";
+import {
+  getCategoryDisplayName,
+  resolveActiveCategorySlug
+} from "../../features/categories/categoryVisuals";
+import {
+  formatCartCount,
+  getSearchPlaceholder,
+  PRIMARY_NAV_ITEMS
+} from "./navigationConfig";
 import { cn } from "../../lib/utils";
-
-const NAV_ITEMS = [
-  { label: "Home", href: "/" },
-  { label: "Products", href: "/products" },
-  { label: "Categories", href: "/categories" },
-  { label: "Stores", href: "/stores" },
-  { label: "Rentals", href: "/rentals" },
-  { label: "Real Estate", href: "/real-estate" },
-  { label: "Designs", href: "/designs" }
-] as const;
 
 type HeaderProps = {
   className?: string;
+  onCompactChange?: (isCompact: boolean) => void;
 };
-
-function formatCartCount(count: number): string {
-  return count > 99 ? "99+" : String(count);
-}
 
 function getFirstName(user: User): string {
   const first = user.name?.trim().split(/\s+/)[0];
   return first || "Account";
 }
 
-export function Header({ className }: HeaderProps) {
+export function Header({ className, onCompactChange }: HeaderProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const headerRef = useRef<HTMLElement>(null);
@@ -66,35 +65,40 @@ export function Header({ className }: HeaderProps) {
   });
 
   const { isScrolled, isCompact } = useHeaderScroll({
-    paused: isMobileNavOpen || isSearchFocused
+    paused: isMobileNavOpen || isSearchFocused,
+    resetKey: `${location.pathname}${location.search}`
   });
+
+  useEffect(() => {
+    onCompactChange?.(isCompact);
+  }, [isCompact, onCompactChange]);
 
   useHeaderHeightCssVar(headerRef);
 
-  const cartQuery = useCartQuery();
-  const tmtCart = useTmtCart();
-  const bricksCart = useBricksCart();
-  const cementCart = useCementCart();
-  const cartCount =
-    (cartQuery.data?.items.reduce((acc, item) => acc + item.quantity, 0) ?? 0) +
-    tmtCart.summary.totalBundles +
-    bricksCart.summary.totalLines +
-    cementCart.summary.totalLines;
+  const cartCount = useTotalCartCount();
+  const categoriesQuery = useCategories();
+  const activeCategorySlug = resolveActiveCategorySlug(location.pathname, location.search);
+  const activeCategoryName = activeCategorySlug
+    ? getCategoryDisplayName(activeCategorySlug, categoriesQuery.data)
+    : null;
+  const searchPlaceholder = getSearchPlaceholder(activeCategoryName);
 
-  // Keep search input synchronized with the /products?q=... query parameter.
+  // Keep search input synchronized with the /products?q=... query parameter and clear on other routes.
   useEffect(() => {
     if (location.pathname === "/products") {
       const params = new URLSearchParams(location.search);
       setSearchQuery(params.get("q") ?? "");
+    } else {
+      setSearchQuery("");
     }
   }, [location.pathname, location.search]);
 
   useEffect(() => {
     const handleAuthChange = () => setCurrentUser(getStoredUser());
-    window.addEventListener("etukas_auth_change", handleAuthChange);
+    window.addEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
     window.addEventListener("storage", handleAuthChange);
     return () => {
-      window.removeEventListener("etukas_auth_change", handleAuthChange);
+      window.removeEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
       window.removeEventListener("storage", handleAuthChange);
     };
   }, []);
@@ -214,7 +218,7 @@ export function Header({ className }: HeaderProps) {
             </div>
           </div>
 
-          {/* Always-Pinned Mobile Search Bar (never unmounts; compact Menu, Mini-Logo & Cart glide smoothly in) */}
+          {/* Always-Pinned Mobile Search Bar (never unmounts; compact Menu, Mini-Logo & Support glide smoothly in) */}
           <div
             className={cn(
               "flex items-center px-3 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-4",
@@ -266,7 +270,7 @@ export function Header({ className }: HeaderProps) {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onFocus={() => setIsSearchFocused(true)}
                   onBlur={() => setIsSearchFocused(false)}
-                  placeholder="Search cement, bricks, steel, tiles..."
+                  placeholder={searchPlaceholder}
                   enterKeyHint="search"
                   className={cn(
                     "w-full rounded-xl border border-gray-200/90 bg-gray-50/90 pl-9 pr-9 text-sm text-etukas-black outline-none placeholder:text-gray-400 transition-[height,background-color,border-color,box-shadow] duration-200 focus:border-etukas-red focus:bg-white focus:ring-2 focus:ring-etukas-red/15 [&::-webkit-search-cancel-button]:hidden",
@@ -394,7 +398,7 @@ export function Header({ className }: HeaderProps) {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onFocus={() => setIsSearchFocused(true)}
                   onBlur={() => setIsSearchFocused(false)}
-                  placeholder="Search cement, bricks, steel, tiles..."
+                  placeholder={searchPlaceholder}
                   aria-label="Search products"
                   className={cn(
                     "w-full bg-transparent pl-9 pr-9 text-sm text-etukas-black outline-none placeholder:text-gray-400 transition-[height] duration-300 [&::-webkit-search-cancel-button]:hidden",
@@ -502,7 +506,7 @@ export function Header({ className }: HeaderProps) {
                   aria-label="Primary navigation"
                   className="no-scrollbar flex items-center gap-1 overflow-x-auto text-xs font-semibold lg:gap-1.5 lg:text-[13px]"
                 >
-                  {NAV_ITEMS.map(({ label, href }) => (
+                  {PRIMARY_NAV_ITEMS.map(({ label, href }) => (
                     <NavLink
                       key={href}
                       to={href}

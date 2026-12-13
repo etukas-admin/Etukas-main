@@ -2,26 +2,24 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
-  Boxes,
-  Building2,
   ChevronRight,
   ClipboardList,
-  Grid3X3,
   Handshake,
-  Home,
-  Info,
   LogIn,
   LogOut,
   MapPin,
-  Package,
-  ShoppingCart,
   Store,
   UserRound,
-  Wrench,
   X
 } from "lucide-react";
 import { Logo } from "../common/Logo";
-import { getStoredUser, marketplaceApi, type User } from "../../services/api";
+import { MOBILE_NAV_ITEMS } from "./navigationConfig";
+import {
+  AUTH_CHANGE_EVENT,
+  getStoredUser,
+  marketplaceApi,
+  type User
+} from "../../services/api";
 import { getDefaultHomeForUser, isAdminUser, isPartnerUser } from "../../lib/authRoles";
 import { ADDRESS_CHANGE_EVENT, getDeliveryLabel } from "../../features/location/locationStore";
 
@@ -29,18 +27,6 @@ type MobileNavProps = {
   isOpen: boolean;
   onClose: () => void;
 };
-
-const MAIN_NAV = [
-  { label: "Home", href: "/", icon: Home },
-  { label: "Products", href: "/products", icon: Package },
-  { label: "Categories", href: "/categories", icon: Grid3X3 },
-  { label: "Stores", href: "/stores", icon: Store },
-  { label: "Rentals", href: "/rentals", icon: Wrench },
-  { label: "Real Estate", href: "/real-estate", icon: Building2 },
-  { label: "Designs", href: "/designs", icon: Boxes },
-  { label: "About Us", href: "/about", icon: Info },
-  { label: "Cart", href: "/cart", icon: ShoppingCart }
-] as const;
 
 export function MobileNav({ isOpen, onClose }: MobileNavProps) {
   const location = useLocation();
@@ -51,10 +37,10 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
 
   useEffect(() => {
     const syncAuth = () => setCurrentUser(getStoredUser());
-    window.addEventListener("etukas_auth_change", syncAuth);
+    window.addEventListener(AUTH_CHANGE_EVENT, syncAuth);
     window.addEventListener("storage", syncAuth);
     return () => {
-      window.removeEventListener("etukas_auth_change", syncAuth);
+      window.removeEventListener(AUTH_CHANGE_EVENT, syncAuth);
       window.removeEventListener("storage", syncAuth);
     };
   }, []);
@@ -211,7 +197,7 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
             Marketplace
           </div>
           <ul className="space-y-0.5">
-            {MAIN_NAV.map(({ label, href, icon: Icon }) => (
+            {MOBILE_NAV_ITEMS.map(({ label, href, icon: Icon }) => (
               <li key={href}>
                 <NavLink
                   to={href}

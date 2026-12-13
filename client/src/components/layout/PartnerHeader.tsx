@@ -20,7 +20,12 @@ import { PartnerLoginModal } from "../auth/PartnerLoginModal";
 import { PartnerAccountModal } from "../auth/PartnerAccountModal";
 import { CustomerSupportPillButton } from "./CustomerSupportPillButton";
 import { OPEN_SUPPORT_CHAT_EVENT } from "../chat/UserChatWidget";
-import { getStoredUser, marketplaceApi, type User } from "../../services/api";
+import {
+  AUTH_CHANGE_EVENT,
+  getStoredUser,
+  marketplaceApi,
+  type User
+} from "../../services/api";
 import { isPartnerUser } from "../../lib/authRoles";
 import { useHeaderHeightCssVar, useHeaderScroll } from "../../hooks/useMobileScrollState";
 import { OPEN_PARTNER_PWA_INSTALL_EVENT, usePartnerPwa } from "../../lib/partnerPwa";
@@ -61,10 +66,10 @@ export function PartnerHeader() {
 
   useEffect(() => {
     const handleAuthChange = () => setCurrentUser(getStoredUser());
-    window.addEventListener("etukas_auth_change", handleAuthChange);
+    window.addEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
     window.addEventListener("storage", handleAuthChange);
     return () => {
-      window.removeEventListener("etukas_auth_change", handleAuthChange);
+      window.removeEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
       window.removeEventListener("storage", handleAuthChange);
     };
   }, []);

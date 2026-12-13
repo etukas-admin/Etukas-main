@@ -15,8 +15,94 @@ import { getProductImageUrl, type Category, type Store, type StoreProduct } from
 
 export type CategoryIconComponent = ComponentType<{ size?: number; className?: string }>;
 
+export const FOR_YOU_CATEGORY_SLUG = "for-you";
 export const TECHNICIANS_TAB_SLUG = "technicians";
 export const MACHINERY_TAB_SLUG = "construction-machinery";
+
+export const CATEGORY_ROUTE_MAP: Readonly<Record<string, string>> = {
+  [FOR_YOU_CATEGORY_SLUG]: "/",
+  "bricks-blocks": "/products/bricks-blocks",
+  cement: "/products/cement",
+  "sand-aggregates": "/products/sand-aggregates",
+  "stones-aggregates": "/products/stones-aggregates",
+  "steel-iron-bars": "/categories/tmt-steel",
+  "tiles-flooring": "/products/tiles-flooring"
+};
+
+/** Resolves the canonical customer route for a category slug (dedicated hub or filtered catalog). */
+export function getCategoryHref(slug: string): string {
+  return CATEGORY_ROUTE_MAP[slug] ?? `/products?category=${encodeURIComponent(slug)}`;
+}
+
+function normalizePathname(pathname: string): string {
+  if (!pathname || pathname === "/") return "/";
+  return pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+}
+
+/**
+ * Resolves which category strip item should be highlighted for the current route,
+ * or returns null on non-category routes where the Flipkart-style category strip should not appear.
+ */
+export function resolveActiveCategorySlug(pathname: string, search = ""): string | null {
+  const path = normalizePathname(pathname);
+
+  if (path === "/") {
+    return FOR_YOU_CATEGORY_SLUG;
+  }
+  if (path.startsWith("/products/bricks-blocks") || path === "/categories/bricks-blocks") {
+    return "bricks-blocks";
+  }
+  if (path.startsWith("/products/cement") || path === "/categories/cement") {
+    return "cement";
+  }
+  if (path.startsWith("/products/sand-aggregates") || path === "/categories/sand-aggregates") {
+    return "sand-aggregates";
+  }
+  if (path.startsWith("/products/stones-aggregates") || path === "/categories/stones-aggregates") {
+    return "stones-aggregates";
+  }
+  if (
+    path.startsWith("/products/tiles-flooring") ||
+    path.startsWith("/products/tiles-marbles") ||
+    path === "/categories/tiles-flooring" ||
+    path === "/categories/tiles-marbles"
+  ) {
+    return "tiles-flooring";
+  }
+  if (path.startsWith("/categories/tmt-steel")) {
+    return "steel-iron-bars";
+  }
+  if (path === "/products") {
+    const category = new URLSearchParams(search).get("category")?.trim();
+    if (!category) return null;
+    if (category === "tiles-marbles") return "tiles-flooring";
+    return category;
+  }
+
+  return null;
+}
+
+/** Returns true when the current page should display the persistent Flipkart-style category strip. */
+export function shouldShowCategoryStrip(pathname: string, search = ""): boolean {
+  return resolveActiveCategorySlug(pathname, search) !== null;
+}
+
+/** Resolves a human-readable category display name (returns null for the home "For You" tab). */
+export function getCategoryDisplayName(slug: string, categories?: Category[]): string | null {
+  if (!slug || slug === FOR_YOU_CATEGORY_SLUG) return null;
+
+  const fromCatalog = BUILDING_MATERIAL_CATALOG.find((entry) => entry.slug === slug);
+  if (fromCatalog) return fromCatalog.name;
+
+  const fromDb = categories?.find((cat) => cat.slug === slug);
+  if (fromDb) return fromDb.name;
+
+  return slug
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
 
 type BuildingMaterialCatalogEntry = {
   name: string;

@@ -178,6 +178,7 @@ export function computeNextHeaderScrollState(
 
 export type UseHeaderScrollOptions = {
   paused?: boolean;
+  resetKey?: string;
   config?: Partial<HeaderScrollConfig>;
 };
 
@@ -192,6 +193,7 @@ export type HeaderScrollResult = {
  */
 export function useHeaderScroll(options?: UseHeaderScrollOptions): HeaderScrollResult {
   const paused = options?.paused ?? false;
+  const resetKey = options?.resetKey;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
@@ -212,6 +214,27 @@ export function useHeaderScroll(options?: UseHeaderScrollOptions): HeaderScrollR
     isScrolled: stateRef.current.isScrolled,
     isCompact: stateRef.current.isCompact
   }));
+
+  useEffect(() => {
+    if (typeof window === "undefined" || resetKey === undefined) return;
+    const doc = document.documentElement;
+    const maxScrollable = Math.max(0, doc.scrollHeight - window.innerHeight);
+    if (
+      window.scrollY <= configRef.current.topExpandThreshold ||
+      maxScrollable < configRef.current.minScrollableOverflow
+    ) {
+      stateRef.current = createInitialHeaderScrollState(window.scrollY);
+      setResult((prev) =>
+        prev.isScrolled === stateRef.current.isScrolled &&
+        prev.isCompact === stateRef.current.isCompact
+          ? prev
+          : {
+              isScrolled: stateRef.current.isScrolled,
+              isCompact: stateRef.current.isCompact
+            }
+      );
+    }
+  }, [resetKey]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

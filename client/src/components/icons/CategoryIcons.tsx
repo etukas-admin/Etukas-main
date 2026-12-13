@@ -6,6 +6,108 @@ export interface IconProps extends React.SVGProps<SVGSVGElement> {
 }
 
 /**
+ * 0. For You
+ * 3D Etukas Crimson & Gold Curated Shopping Bag Emblem with Radiant Sparkle Star
+ * Engineered with pure SVG primitives (no fragile SVG filters) for cross-browser rendering.
+ */
+export function ForYouIcon({ size = 56, className = "", ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} {...props}>
+      {/* Soft Ground Cast Shadow */}
+      <ellipse cx="32" cy="57" rx="22" ry="4.5" fill="#4A0E12" fillOpacity="0.24" />
+
+      {/* Arched Metallic Gold Tote Handle (Back + Highlight) */}
+      <path
+        d="M22 22v-5.5C22 10.7 26.5 7 32 7s10 3.7 10 9.5V22"
+        stroke="#FFA000"
+        strokeWidth="4.6"
+        strokeLinecap="round"
+      />
+      <path
+        d="M23.2 20.5v-4C23.2 11.4 27 8.2 32 8.2s8.8 3.2 8.8 8.3v4"
+        stroke="#FFD54F"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+
+      {/* 3D Sculpted Crimson Tote Body */}
+      <path
+        d="M12 20.5c0-1.9 1.5-3.5 3.5-3.5h33c2 0 3.5 1.6 3.5 3.5l2.5 29.5c.3 3.3-2.3 6-5.6 6H15.1c-3.3 0-5.9-2.7-5.6-6L12 20.5z"
+        fill="#C52228"
+        stroke="#991B1B"
+        strokeWidth="1.2"
+      />
+
+      {/* Lit Left & Center Front Plane */}
+      <path
+        d="M12 20.5c0-1.9 1.5-3.5 3.5-3.5h26.5l1.8 39H15.1c-3.3 0-5.9-2.7-5.6-6L12 20.5z"
+        fill="#E53935"
+      />
+
+      {/* Right Depth Bevel Shadow */}
+      <path
+        d="M44 17h4.5c2 0 3.5 1.6 3.5 3.5l2.5 29.5c.3 3.3-2.3 6-5.6 6H42.5L44 17z"
+        fill="#991B1B"
+      />
+
+      {/* Crisp Top Cuff Fold */}
+      <path
+        d="M11.6 22.5h40.8l-.5-2.8c-.2-1.5-1.5-2.7-3-2.7H15.1c-1.5 0-2.8 1.2-3 2.7l-.5 2.8z"
+        fill="#EF5350"
+        stroke="#B71C1C"
+        strokeWidth="0.8"
+      />
+      <line x1="12.5" y1="23.2" x2="51.5" y2="23.2" stroke="#FFCDD2" strokeWidth="1.1" strokeOpacity="0.65" />
+
+      {/* Handle Rivets */}
+      <circle cx="22" cy="21" r="2.3" fill="#FFA000" stroke="#991B1B" strokeWidth="0.9" />
+      <circle cx="22" cy="21" r="1.1" fill="#FFF8E1" />
+      <circle cx="42" cy="21" r="2.3" fill="#FFA000" stroke="#991B1B" strokeWidth="0.9" />
+      <circle cx="42" cy="21" r="1.1" fill="#FFF8E1" />
+
+      {/* Left Specular Highlight Crease */}
+      <path
+        d="M15.2 26.5C14.3 35 13.8 43 13.5 49.5"
+        stroke="#FF8A80"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeOpacity="0.7"
+      />
+
+      {/* Soft Gold Medallion Backing Behind Sparkle */}
+      <circle cx="31.5" cy="39" r="11.5" fill="#B71C1C" fillOpacity="0.45" />
+
+      {/* Radiant Golden 4-Point Curated Sparkle Star */}
+      <polygon
+        points="31.5,27 34.4,35.6 43,38.5 34.4,41.4 31.5,50 28.6,41.4 20,38.5 28.6,35.6"
+        fill="#FFD54F"
+        stroke="#FFA000"
+        strokeWidth="1"
+        strokeLinejoin="round"
+      />
+      <polygon
+        points="31.5,30.5 33.4,36.6 39.5,38.5 33.4,40.4 31.5,46.5 29.6,40.4 23.5,38.5 29.6,36.6"
+        fill="#FFFDE7"
+      />
+      <circle cx="31.5" cy="38.5" r="2.6" fill="#FFFFFF" />
+
+      {/* Orbiting Accent Sparkles (Top-Right & Bottom-Left) */}
+      <polygon
+        points="49,10 50.3,13.2 53.5,14.5 50.3,15.8 49,19 47.7,15.8 44.5,14.5 47.7,13.2"
+        fill="#FFD54F"
+        stroke="#FFA000"
+        strokeWidth="0.7"
+        strokeLinejoin="round"
+      />
+      <polygon
+        points="16.5,44 17.4,46.1 19.5,47 17.4,47.9 16.5,50 15.6,47.9 13.5,47 15.6,46.1"
+        fill="#FFF9C4"
+      />
+    </svg>
+  );
+}
+
+/**
  * 1. Bricks and Blocks
  * 3D Terracotta Wire-Cut Red Bricks with holes & a solid Grey Fly-Ash Concrete Cinder Block
  * Engineered without fragile SVG filters for 100% guaranteed rendering across all browsers.

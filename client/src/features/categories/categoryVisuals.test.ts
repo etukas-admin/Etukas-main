@@ -7,12 +7,17 @@ import {
   extractStoresFromProducts,
   filterCategoriesByQuery,
   filterServicesByQuery,
+  FOR_YOU_CATEGORY_SLUG,
+  getCategoryDisplayName,
+  getCategoryHref,
   getCategoryIconComponent,
   getCategoryLocalImage,
   getTopLevelCategories,
   MACHINERY_SERVICES,
   MACHINERY_TAB_SLUG,
+  resolveActiveCategorySlug,
   resolveCategoryImage,
+  shouldShowCategoryStrip,
   TECHNICIAN_SERVICES
 } from "./categoryVisuals";
 
@@ -210,5 +215,70 @@ describe("categoryVisuals", () => {
     expect(computeDiscountPercent(38500, 0)).toBeNull();
     expect(computeDiscountPercent(38500, undefined)).toBeNull();
     expect(computeDiscountPercent(0, 500)).toBeNull();
+  });
+
+  it("resolves canonical category routes for For You, dedicated hubs, and dynamic query categories", () => {
+    expect(getCategoryHref(FOR_YOU_CATEGORY_SLUG)).toBe("/");
+    expect(getCategoryHref("cement")).toBe("/products/cement");
+    expect(getCategoryHref("bricks-blocks")).toBe("/products/bricks-blocks");
+    expect(getCategoryHref("steel-iron-bars")).toBe("/categories/tmt-steel");
+    expect(getCategoryHref("sand-aggregates")).toBe("/products/sand-aggregates");
+    expect(getCategoryHref("stones-aggregates")).toBe("/products/stones-aggregates");
+    expect(getCategoryHref("tiles-flooring")).toBe("/products/tiles-flooring");
+    expect(getCategoryHref("paints")).toBe("/products?category=paints");
+    expect(getCategoryHref("waterproofing")).toBe("/products?category=waterproofing");
+  });
+
+  it("detects active category slug and strip visibility across home, dedicated category hubs, and query pages", () => {
+    expect(resolveActiveCategorySlug("/")).toBe(FOR_YOU_CATEGORY_SLUG);
+    expect(resolveActiveCategorySlug("/products/cement")).toBe("cement");
+    expect(resolveActiveCategorySlug("/products/cement/ultratech")).toBe("cement");
+    expect(resolveActiveCategorySlug("/products/bricks-blocks")).toBe("bricks-blocks");
+    expect(
+      resolveActiveCategorySlug("/products/bricks-blocks/red-clay-bricks/item")
+    ).toBe("bricks-blocks");
+    expect(resolveActiveCategorySlug("/categories/tmt-steel")).toBe("steel-iron-bars");
+    expect(resolveActiveCategorySlug("/categories/tmt-steel/tata-tiscon")).toBe(
+      "steel-iron-bars"
+    );
+    expect(resolveActiveCategorySlug("/products/sand-aggregates")).toBe("sand-aggregates");
+    expect(resolveActiveCategorySlug("/products/stones-aggregates")).toBe(
+      "stones-aggregates"
+    );
+    expect(resolveActiveCategorySlug("/products/tiles-flooring")).toBe("tiles-flooring");
+    expect(resolveActiveCategorySlug("/products", "?category=paints")).toBe("paints");
+    expect(resolveActiveCategorySlug("/products", "?category=waterproofing")).toBe(
+      "waterproofing"
+    );
+
+    expect(shouldShowCategoryStrip("/")).toBe(true);
+    expect(shouldShowCategoryStrip("/products/cement")).toBe(true);
+    expect(shouldShowCategoryStrip("/products", "?category=plumbing")).toBe(true);
+
+    const hiddenRoutes: Array<[string, string?]> = [
+      ["/categories"],
+      ["/products"],
+      ["/products", "?q=cement"],
+      ["/cart"],
+      ["/checkout"],
+      ["/account"],
+      ["/partner-dashboard"]
+    ];
+    for (const [pathname, search] of hiddenRoutes) {
+      expect(resolveActiveCategorySlug(pathname, search ?? "")).toBeNull();
+      expect(shouldShowCategoryStrip(pathname, search ?? "")).toBe(false);
+    }
+  });
+
+  it("returns null display name for For You and human-readable names for catalog and dynamic categories", () => {
+    expect(getCategoryDisplayName(FOR_YOU_CATEGORY_SLUG)).toBeNull();
+    expect(getCategoryDisplayName("cement")).toBe("Cement");
+    expect(getCategoryDisplayName("steel-iron-bars")).toBe("Iron Bars");
+    expect(
+      getCategoryDisplayName("waterproofing", [
+        makeCategory({ slug: "waterproofing", name: "Waterproofing Solutions" })
+      ])
+    ).toBe("Waterproofing Solutions");
+    expect(getCategoryDisplayName("custom-wall-putty")).toBe("Custom Wall Putty");
   });
 });

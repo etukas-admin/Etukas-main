@@ -10,7 +10,6 @@ import {
   Package,
   RefreshCw,
   Search,
-  Sparkles,
   Star,
   Store as StoreIcon,
   Tractor,
@@ -21,8 +20,10 @@ import {
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { OPEN_SUPPORT_CHAT_EVENT } from "../../components/chat/UserChatWidget";
 import { CustomerSupportPillButton } from "../../components/layout/CustomerSupportPillButton";
+import { ForYouIcon } from "../../components/icons/CategoryIcons";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { useDebounce } from "../../hooks/useDebounce";
+import { useHeaderHeightCssVar } from "../../hooks/useMobileScrollState";
 import { useCategories, useProducts, useStores } from "../../hooks/useMarketplace";
 import { useTechnicians } from "../../hooks/useTechnicians";
 import { formatMoney } from "../../lib/utils";
@@ -414,8 +415,11 @@ function LocationEmptyProducts({
 export function CategoriesPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const mobileHeaderRef = useRef<HTMLElement>(null);
   const rightPaneRef = useRef<HTMLElement>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
+
+  useHeaderHeightCssVar(mobileHeaderRef, "--etukas-categories-header-height");
 
   const [activeAddress, setActiveAddress] = useState(getSelectedAddress);
   const [deliveryLabel, setDeliveryLabel] = useState(getDeliveryLabel);
@@ -615,7 +619,10 @@ export function CategoriesPage() {
     <main className="min-h-screen bg-white">
       <div className="mx-auto max-w-7xl">
         {/* ================= MOBILE COMPACT STICKY HEADER (< md) ================= */}
-        <header className="sticky top-0 z-30 border-b border-gray-100 bg-white/95 backdrop-blur-md md:hidden">
+        <header
+          ref={mobileHeaderRef}
+          className="sticky top-0 z-30 border-b border-gray-100 bg-white/95 backdrop-blur-md md:hidden"
+        >
           <div className="flex h-13 items-center gap-2.5 px-3 py-2">
             <button
               type="button"
@@ -743,7 +750,7 @@ export function CategoriesPage() {
           <aside
             role="tablist"
             aria-label="Product and service categories"
-            className="no-scrollbar sticky top-[82px] h-[calc(100dvh-9.25rem)] overflow-y-auto border-r border-gray-100 bg-gray-50/85 md:top-[var(--etukas-header-height,64px)] md:h-[calc(100dvh-var(--etukas-header-height,64px))]"
+            className="no-scrollbar sticky top-[var(--etukas-categories-header-height,82px)] h-[calc(100dvh-var(--etukas-categories-header-height,82px)-4rem)] overflow-y-auto border-r border-gray-100 bg-gray-50/85 md:top-[var(--etukas-header-height,64px)] md:h-[calc(100dvh-var(--etukas-header-height,64px))]"
           >
             {/* 1. For You */}
             <button
@@ -760,8 +767,8 @@ export function CategoriesPage() {
               {effectiveTab === "for-you" && !isSearchMode ? (
                 <span className="absolute inset-y-1.5 left-0 w-1 rounded-r bg-etukas-red" />
               ) : null}
-              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-etukas-red/15 bg-etukas-pink text-etukas-red shadow-xs md:h-10 md:w-10">
-                <Sparkles size={20} />
+              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-etukas-red/15 bg-etukas-pink shadow-xs md:h-10 md:w-10">
+                <ForYouIcon size={32} className="h-8 w-8" />
               </div>
               <div className="min-w-0">
                 <span className="block text-[11px] font-extrabold leading-tight md:text-xs">
