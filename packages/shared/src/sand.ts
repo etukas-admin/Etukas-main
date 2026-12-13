@@ -1,4 +1,13 @@
 import { z } from "zod";
+import {
+  getStateSandPolicy,
+  INDIAN_STATE_SAND_POLICIES,
+  resolveIndianStateCode,
+  resolveIndianStateFromPinCode,
+  type IndianStateCode
+} from "./sand-policies.js";
+
+export * from "./sand-policies.js";
 
 export const SAND_CATEGORY_SLUG = "sand-aggregates" as const;
 
@@ -20,12 +29,9 @@ export type SandVehicleLoadKey =
 
 export type SandTransportChargeMode = "included" | "extra_per_km";
 
-export type RiverSandType =
-  | "godavari_coarse_concrete"
-  | "godavari_fine_plastering"
-  | "krishna_river_sand";
+export type RiverSandType = string;
 
-export type RiverSandStateCode = "AP" | "TS";
+export type RiverSandStateCode = IndianStateCode;
 
 export interface SandVehicleLoadPriceEntry {
   enabled: boolean;
@@ -251,71 +257,6 @@ export const RIVER_SAND_CUSTOMER_VEHICLES: ReadonlyArray<{
   }
 ];
 
-export const AP_DISTRICTS: readonly string[] = [
-  "Alluri Sitharama Raju",
-  "Anakapalli",
-  "Ananthapuramu",
-  "Annamayya",
-  "Bapatla",
-  "Chittoor",
-  "Dr. B.R. Ambedkar Konaseema",
-  "East Godavari",
-  "Eluru",
-  "Guntur",
-  "Kakinada",
-  "Krishna",
-  "Kurnool",
-  "Nandyal",
-  "NTR",
-  "Palnadu",
-  "Parvathipuram Manyam",
-  "Prakasam",
-  "Sri Potti Sriramulu Nellore",
-  "Sri Sathya Sai",
-  "Srikakulam",
-  "Tirupati",
-  "Visakhapatnam",
-  "Vizianagaram",
-  "West Godavari",
-  "YSR Kadapa"
-];
-
-export const TS_DISTRICTS: readonly string[] = [
-  "Adilabad",
-  "Bhadradri Kothagudem",
-  "Hanumakonda",
-  "Hyderabad",
-  "Jagtial",
-  "Jangaon",
-  "Jayashankar Bhupalpally",
-  "Jogulamba Gadwal",
-  "Kamareddy",
-  "Karimnagar",
-  "Khammam",
-  "Kumuram Bheem Asifabad",
-  "Mahabubabad",
-  "Mahabubnagar",
-  "Mancherial",
-  "Medak",
-  "Medchal-Malkajgiri",
-  "Mulugu",
-  "Nagarkurnool",
-  "Nalgonda",
-  "Narayanpet",
-  "Nirmal",
-  "Nizamabad",
-  "Peddapalli",
-  "Rajanna Sircilla",
-  "Rangareddy",
-  "Sangareddy",
-  "Siddipet",
-  "Suryapet",
-  "Vikarabad",
-  "Wanaparthy",
-  "Warangal",
-  "Yadadri Bhuvanagiri"
-];
-
 export function isValidIndianPinCode(pin: string): boolean {
   return /^\d{6}$/.test(pin.trim());
 }
@@ -340,16 +281,26 @@ export function isTelanganaPinCode(pin: string): boolean {
   return prefix >= 500 && prefix <= 509;
 }
 
-export function resolveStockyardState(stockyardName: string, explicitState?: string | null): RiverSandStateCode {
+export function resolveStockyardState(
+  stockyardName: string,
+  explicitState?: string | null
+): RiverSandStateCode {
   if (explicitState) {
-    const upper = explicitState.trim().toUpperCase();
-    if (upper === "TS" || upper === "TELANGANA") return "TS";
-    if (upper === "AP" || upper === "ANDHRA PRADESH") return "AP";
+    return resolveIndianStateCode({ state: explicitState });
   }
-  const match = RIVER_SAND_STOCKYARDS.find(
-    (item) => item.name.toLowerCase() === stockyardName.trim().toLowerCase()
-  );
-  return match?.stateCode ?? "AP";
+  const target = stockyardName.trim().toLowerCase();
+  if (target && target !== "other") {
+    for (const cfg of Object.values(INDIAN_STATE_SAND_POLICIES)) {
+      if (
+        cfg.stockyards.some(
+          (s) => s.name.toLowerCase() === target && s.name.toLowerCase() !== "other"
+        )
+      ) {
+        return cfg.stateCode;
+      }
+    }
+  }
+  return "AP";
 }
 
 export interface RiverSandGeoFenceResult {
@@ -360,8 +311,8 @@ export interface RiverSandGeoFenceResult {
 }
 
 /**
- * Enforces AP/TS intra-state river sand delivery compliance.
- * Inter-state river sand transport is prohibited under AP Free Sand & TS TGMDC regulations.
+ * Enforces state-specific intra-state river sand delivery compliance.
+ * Inter-state river sand transport is prohibited under AP Free Sand, TS TGMDC, TN PWD, KA & KL rules.
  */
 export function validateRiverSandGeoFence(params: {
   pickupStockyard: string;
@@ -370,6 +321,7 @@ export function validateRiverSandGeoFence(params: {
   deliveryState?: string | null;
 }): RiverSandGeoFenceResult {
   const pickupState = resolveStockyardState(params.pickupStockyard, params.pickupState);
+  const policy = getStateSandPolicy(pickupState);
   const pin = params.deliveryPin.trim();
 
   if (!isValidIndianPinCode(pin)) {
@@ -381,45 +333,45 @@ export function validateRiverSandGeoFence(params: {
     };
   }
 
+  const resolvedFromPin = resolveIndianStateFromPinCode(pin);
   const detectedPinState: RiverSandStateCode | "OTHER" = isAndhraPradeshPinCode(pin)
     ? "AP"
     : isTelanganaPinCode(pin)
       ? "TS"
-      : "OTHER";
+      : resolvedFromPin ?? "OTHER";
 
-  if (pickupState === "AP" && detectedPinState !== "AP") {
-    return {
-      allowed: false,
-      pickupState,
-      detectedPinState,
-      reason:
-        "Inter-state river sand transport is prohibited. AP stockyard pickups only allow delivery to Andhra Pradesh PIN codes (515xxx–535xxx)."
-    };
-  }
+  if (policy.enforceIntraStateGeoFence) {
+    const prefix = Number.parseInt(pin.slice(0, 3), 10);
+    const inAllowedPinRange = policy.pinRanges.some(
+      ([minP, maxP]) => prefix >= minP && prefix <= maxP
+    );
 
-  if (pickupState === "TS" && detectedPinState !== "TS") {
-    return {
-      allowed: false,
-      pickupState,
-      detectedPinState,
-      reason:
-        "Inter-state river sand transport is prohibited. Telangana stockyard pickups only allow delivery to Telangana PIN codes (500xxx–509xxx)."
-    };
-  }
+    if (!inAllowedPinRange) {
+      const rangeText = policy.pinRanges
+        .map(([a, b]) => (a === b ? `${a}xxx` : `${a}xxx–${b}xxx`))
+        .join(", ");
+      const prefixLabel =
+        pickupState === "AP" ? "AP" : pickupState === "TS" ? "Telangana" : policy.stateName;
+      return {
+        allowed: false,
+        pickupState,
+        detectedPinState,
+        reason: `Inter-state river sand transport is prohibited. ${prefixLabel} stockyard pickups only allow delivery to ${policy.stateName} PIN codes (${rangeText}).`
+      };
+    }
 
-  const normalizedDeliveryState = (params.deliveryState || "").trim().toLowerCase();
-  if (
-    pickupState === "AP" &&
-    normalizedDeliveryState &&
-    normalizedDeliveryState.includes("telangana")
-  ) {
-    return {
-      allowed: false,
-      pickupState,
-      detectedPinState,
-      reason:
-        "Inter-state river sand transport is prohibited. AP stockyard pickups cannot be delivered to Telangana."
-    };
+    const rawDeliveryState = (params.deliveryState || "").trim();
+    if (rawDeliveryState) {
+      const explicitDeliveryCode = resolveIndianStateCode({ state: rawDeliveryState });
+      if (explicitDeliveryCode !== pickupState) {
+        return {
+          allowed: false,
+          pickupState,
+          detectedPinState,
+          reason: `Inter-state river sand transport is prohibited. ${policy.stateName} stockyard pickups cannot be delivered to ${getStateSandPolicy(explicitDeliveryCode).stateName}.`
+        };
+      }
+    }
   }
 
   return {
@@ -483,7 +435,13 @@ export interface RiverSandInvoiceSummary {
 }
 
 export function getRiverSandTypeLabel(sandType: string): string {
-  return RIVER_SAND_TYPES.find((item) => item.id === sandType)?.label ?? sandType;
+  const fallback = RIVER_SAND_TYPES.find((item) => item.id === sandType)?.label;
+  if (fallback) return fallback;
+  for (const cfg of Object.values(INDIAN_STATE_SAND_POLICIES)) {
+    const found = cfg.riverSandTypes.find((item) => item.id === sandType);
+    if (found) return found.label;
+  }
+  return sandType;
 }
 
 export function getSandVehicleLabel(vehicleType: string): string {
@@ -519,6 +477,7 @@ export function buildRiverSandInvoiceSummary(params: {
   isAssistedBooking: boolean;
   govtOrderId?: string | null;
   pickupStockyard: string;
+  pickupState?: string | null;
   sandType: string;
   vehicleType: string;
   vehicleRcNumber?: string | null;
@@ -532,11 +491,12 @@ export function buildRiverSandInvoiceSummary(params: {
   const loadingChargeInr = Math.max(0, Math.round(params.loadingChargeInr));
   const transportCostInr = Math.max(0, Math.round(params.transportCostInr));
   const totalServiceChargeInr = loadingChargeInr + transportCostInr;
+  const resolvedState = resolveStockyardState(params.pickupStockyard, params.pickupState);
+  const policy = getStateSandPolicy(resolvedState);
 
   return {
     documentTitle: "River Sand Loading & Transport Service Summary",
-    complianceNotice:
-      "AP Govt Free Sand Policy Compliance: River sand material cost is ₹0. Buyer pays strictly for loading and mines-registered transport logistics within DLSC limits.",
+    complianceNotice: `${policy.complianceBadge}: ${policy.complianceBannerTitle} ${policy.complianceBannerBody}`,
     bookingNumber: params.bookingNumber,
     bookingMode: params.isAssistedBooking ? "ASSISTED_12PM_SLOT" : "GOVT_ORDER_ID",
     govtOrderId: params.govtOrderId?.trim() || null,
@@ -553,9 +513,9 @@ export function buildRiverSandInvoiceSummary(params: {
     lineItems: [
       {
         code: "SAND_COST_FREE",
-        label: "Sand Cost (AP Govt Free Sand)",
+        label: policy.sandCostInvoiceLabel,
         amountInr: 0,
-        note: "Govt Free Sand — Not billed by Etukas or transport partner"
+        note: policy.sandCostInvoiceNote
       },
       {
         code: "LOADING_AND_TRANSPORT",
@@ -611,7 +571,13 @@ export const riverSandTransportPartnerSchema = z.object({
   operatingStockyards: z
     .array(z.string().trim().min(2).max(80))
     .min(1, "Select at least one operating stockyard"),
-  stockyardState: z.enum(["AP", "TS"]).default("AP"),
+  stockyardState: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .default("AP")
+    .transform((v) => resolveIndianStateCode({ state: v })),
   vehicleType: z.enum(["tractor_3_5t", "tipper_10t", "lorry_18t", "lorry_20t"]),
   vehicleCapacityTonnes: z.coerce.number().min(1).max(50),
   vehicleRcNumber: z
@@ -623,7 +589,7 @@ export const riverSandTransportPartnerSchema = z.object({
   minesRegistrationId: z
     .string()
     .trim()
-    .min(4, "AP Dept. of Mines & Geology Registration ID is required")
+    .min(4, "Valid Mines / Portal Registration ID is required")
     .max(60)
     .transform((v) => v.toUpperCase()),
   hasActiveGps: z.boolean().default(false),
@@ -650,14 +616,16 @@ export const createRiverSandBookingSchema = z
       .string()
       .trim()
       .regex(/^\+?[0-9\s-]{10,15}$/, "Enter a valid 10-digit mobile number"),
-    sandType: z.enum([
-      "godavari_coarse_concrete",
-      "godavari_fine_plastering",
-      "krishna_river_sand"
-    ]),
+    sandType: z.string().trim().min(2).max(100),
     vehicleType: z.enum(["tractor_3_5t", "tipper_10t", "lorry_18t", "lorry_20t"]),
     pickupStockyard: z.string().trim().min(2).max(80).default("Rajahmundry"),
-    pickupState: z.enum(["AP", "TS"]).optional(),
+    pickupState: z
+      .string()
+      .trim()
+      .min(2)
+      .max(40)
+      .optional()
+      .transform((v) => (v ? resolveIndianStateCode({ state: v }) : undefined)),
     deliveryAddress: z.string().trim().min(5, "Delivery address is required").max(300),
     deliveryCity: z.string().trim().max(80).optional(),
     deliveryDistrict: z.string().trim().max(80).optional(),
@@ -673,7 +641,7 @@ export const createRiverSandBookingSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["govtOrderId"],
-        message: "Enter your sand.ap.gov.in Order ID or choose Assisted 12 PM Slot booking."
+        message: "Enter your Government Portal / e-Transit Pass Order ID or choose Assisted Booking."
       });
     }
   });

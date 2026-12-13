@@ -6,7 +6,8 @@ import {
   RIVER_SAND_CUSTOMER_VEHICLES,
   RIVER_SAND_TYPES,
   SAND_CATEGORIES,
-  SAND_VEHICLE_LOADS
+  SAND_VEHICLE_LOADS,
+  type StateSandPolicyConfig
 } from "../../../types/sand";
 import type { DeliveryAddress } from "../../location/locationStore";
 
@@ -14,19 +15,22 @@ interface SandEmptyStateProps {
   sandTab: "m_sand" | "river_sand";
   activeAddress: DeliveryAddress;
   locationLabel: string;
+  statePolicy?: StateSandPolicyConfig;
 }
 
 export function SandEmptyState({
   sandTab,
   activeAddress,
-  locationLabel
+  locationLabel,
+  statePolicy
 }: SandEmptyStateProps) {
+  const riverTypeList = statePolicy?.riverSandTypes ?? RIVER_SAND_TYPES;
   const [showCallbackForm, setShowCallbackForm] = useState(false);
   const [phone, setPhone] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [sandType, setSandType] = useState(
     sandTab === "river_sand"
-      ? RIVER_SAND_TYPES[0].label
+      ? riverTypeList[0]?.label ?? RIVER_SAND_TYPES[0].label
       : SAND_CATEGORIES[0].label
   );
   const [preferredVehicle, setPreferredVehicle] = useState(
@@ -41,7 +45,7 @@ export function SandEmptyState({
 
   const sandTypeOptions =
     sandTab === "river_sand"
-      ? RIVER_SAND_TYPES.map((t) => t.label)
+      ? riverTypeList.map((t) => t.label)
       : SAND_CATEGORIES.map((c) => c.label);
 
   const vehicleOptions =

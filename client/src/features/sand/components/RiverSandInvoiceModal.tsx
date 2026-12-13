@@ -1,5 +1,5 @@
 import { CheckCircle2, Printer, ShieldCheck, X } from "lucide-react";
-import type { RiverSandBookingRecord } from "../../../types/sand";
+import { getStateSandPolicy, type RiverSandBookingRecord } from "../../../types/sand";
 
 interface RiverSandInvoiceModalProps {
   booking: RiverSandBookingRecord;
@@ -11,6 +11,7 @@ export function RiverSandInvoiceModal({
   onClose
 }: RiverSandInvoiceModalProps) {
   const invoice = booking.invoiceSummary;
+  const policy = getStateSandPolicy({ state: booking.pickupState });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-4">
@@ -20,7 +21,7 @@ export function RiverSandInvoiceModal({
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-700">
               <CheckCircle2 size={12} />
               {booking.isAssistedBooking
-                ? "Assisted 12 PM Slot Requested"
+                ? `${policy.stateName} Assisted Booking Requested`
                 : "Transport Booking Confirmed"}
             </span>
             <h3 className="mt-1.5 text-lg font-black text-gray-900">
@@ -52,13 +53,13 @@ export function RiverSandInvoiceModal({
         <div className="mt-4 grid grid-cols-1 gap-2.5 rounded-2xl border border-gray-200 bg-gray-50/70 p-3.5 text-xs sm:grid-cols-2">
           <div>
             <span className="text-[10px] font-bold uppercase text-gray-500">
-              Sand Grade (Govt Free Sand)
+              Sand Grade ({policy.sandCostShortBadge})
             </span>
             <p className="font-bold text-gray-900">{invoice.sandTypeLabel}</p>
           </div>
           <div>
             <span className="text-[10px] font-bold uppercase text-gray-500">
-              Pickup Stockyard
+              Pickup Stockyard / Sand Bazaar
             </span>
             <p className="font-bold text-gray-900">
               {booking.pickupStockyard} ({booking.pickupState})
@@ -72,10 +73,10 @@ export function RiverSandInvoiceModal({
           </div>
           <div>
             <span className="text-[10px] font-bold uppercase text-gray-500">
-              {booking.govtOrderId ? "Govt Sand Order ID" : "Slot Assistance"}
+              {booking.govtOrderId ? policy.orderIdLabel.replace(" *", "") : "Assistance Mode"}
             </span>
             <p className="font-mono font-bold text-gray-900">
-              {booking.govtOrderId || "12:00 PM Slot Callback"}
+              {booking.govtOrderId || policy.assistedFlowTitle}
             </p>
           </div>
           {invoice.vehicleRcNumber && (

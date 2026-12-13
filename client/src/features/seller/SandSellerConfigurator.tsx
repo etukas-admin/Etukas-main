@@ -2,6 +2,8 @@ import { useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
+  Crosshair,
+  MapPin,
   Mountain,
   ShieldCheck,
   Truck,
@@ -12,13 +14,14 @@ import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import type { SellerProductListing } from "../../services/api";
 import {
-  AP_DISTRICTS,
-  RIVER_SAND_STOCKYARDS,
+  ALL_INDIAN_STATES_LIST,
+  getStateSandPolicy,
+  resolveIndianStateCode,
   SAND_CATEGORIES,
   SAND_PRICING_UNITS,
   SAND_VEHICLE_LOADS,
   SAND_WASHING_GRADES,
-  TS_DISTRICTS,
+  type IndianStateCode,
   type PublicRiverSandPartnerOffer,
   type RiverSandStateCode,
   type RiverSandTransportPartnerInput,
@@ -29,6 +32,7 @@ import {
   type SandWashingGrade,
   type SellerSandProductInput
 } from "../../types/sand";
+import { reverseGeocodeCoords } from "../location/gpsLocation";
 import { ImageCropModal } from "./ImageCropModal";
 import { cn } from "../../lib/utils";
 
@@ -40,6 +44,7 @@ interface SandSellerConfiguratorProps {
   initialMode?: SandConfiguratorMode;
   storeCity?: string;
   storeState?: string;
+  storePostalCode?: string;
   isSaving: boolean;
   errorMessage?: string | null;
   onCancel: () => void;
@@ -62,6 +67,7 @@ export function SandSellerConfigurator({
   initialMode = null,
   storeCity,
   storeState,
+  storePostalCode,
   isSaving,
   errorMessage,
   onCancel,
@@ -163,19 +169,30 @@ export function SandSellerConfigurator({
   const [imageError, setImageError] = useState<string | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
-  // ─── Form B (River Sand Transport) State ───────────────────────────────────
-  const defaultStateCode: RiverSandStateCode =
-    editingRiverService?.stockyardState ??
-    (storeState?.toLowerCase().includes("telangana") ? "TS" : "AP");
+  // ─── Form B (State-Aware River Sand Transport / Licensed Supply) State ───────
+  const defaultStateCode: RiverSandStateCode = resolveIndianStateCode({
+    state: editingRiverService?.stockyardState || storeState,
+    postalCode: storePostalCode,
+    city: storeCity
+  });
+  const initialPolicy = getStateSandPolicy(defaultStateCode);
 
   const [stockyardState, setStockyardState] =
     useState<RiverSandStateCode>(defaultStateCode);
+  const partnerPolicy = useMemo(
+    () => getStateSandPolicy(stockyardState),
+    [stockyardState]
+  );
+  const [isDetectingGps, setIsDetectingGps] = useState(false);
+  const [gpsLocationNote, setGpsLocationNote] = useState<string | null>(null);
+
   const [operatingStockyards, setOperatingStockyards] = useState<string[]>(
     editingRiverService?.operatingStockyards?.length
       ? editingRiverService.operatingStockyards
-      : ["Rajahmundry"]
+      : [initialPolicy.stockyards[0]?.name ?? "Rajahmundry"]
   );
   const [customStockyard, setCustomStockyard] = useState("");
+  const [customDistrict, setCustomDistrict] = useState("");
   const [vehicleType, setVehicleType] = useState<SandVehicleLoadKey>(
     editingRiverService?.vehicleType ?? "tipper_10t"
   );
@@ -197,9 +214,7 @@ export function SandSellerConfigurator({
   const [serviceableDistricts, setServiceableDistricts] = useState<string[]>(
     editingRiverService?.serviceableDistricts?.length
       ? editingRiverService.serviceableDistricts
-      : defaultStateCode === "TS"
-      ? ["Hyderabad"]
-      : ["East Godavari", "Kakinada"]
+      : [initialPolicy.districts[0] ?? "East Godavari"]
   );
   const [mandalsText, setMandalsText] = useState<string>(
     editingRiverService?.serviceableMandals?.join(", ") ?? ""
@@ -214,9 +229,56 @@ export function SandSellerConfigurator({
   );
 
   const availableDistricts = useMemo(
-    () => (stockyardState === "TS" ? TS_DISTRICTS : AP_DISTRICTS),
-    [stockyardState]
+    () => partnerPolicy.districts,
+    [partnerPolicy]
   );
+
+  const applyPartnerStateChange = (nextState: IndianStateCode, detectedLabel?: string) => {
+    const nextPolicy = getStateSandPolicy(nextState);
+    setStockyardState(nextState);
+    const defaultStockyard = nextPolicy.stockyards.find((s) => s.name !== "Other")?.name;
+    setOperatingStockyards(defaultStockyard ? [defaultStockyard] : ["Other"]);
+    setServiceableDistricts(
+      nextPolicy.districts.length > 0 ? [nextPolicy.districts[0]] : [nextPolicy.stateName]
+    );
+    if (detectedLabel) {
+      setGpsLocationNote(detectedLabel);
+    }
+  };
+
+  const handlePartnerGpsDetect = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGpsLocationNote("GPS is unavailable on this browser. Select your state manually.");
+      return;
+    }
+    setIsDetectingGps(true);
+    setGpsLocationNote(null);
+    navigator.geolocation.getCurrentPosition(
+      async ({ coords }) => {
+        try {
+          const place = await reverseGeocodeCoords(coords.latitude, coords.longitude);
+          const detectedCode = resolveIndianStateCode({
+            state: place.state,
+            postalCode: place.postalCode,
+            city: place.city,
+            district: place.district
+          });
+          const resolvedPolicy = getStateSandPolicy(detectedCode);
+          applyPartnerStateChange(
+            detectedCode,
+            `Detected via GPS: ${place.city || place.district || resolvedPolicy.stateName}, ${resolvedPolicy.stateName}`
+          );
+        } finally {
+          setIsDetectingGps(false);
+        }
+      },
+      () => {
+        setIsDetectingGps(false);
+        setGpsLocationNote("GPS permission denied or unavailable. Select your state below.");
+      },
+      { enableHighAccuracy: true, timeout: 7000, maximumAge: 60000 }
+    );
+  };
 
   const selectedVehicleDef =
     SAND_VEHICLE_LOADS.find((v) => v.key === vehicleType) ??
@@ -329,7 +391,7 @@ export function SandSellerConfigurator({
     }
     if (minesRegistrationId.trim().length < 4) {
       setLocalValidationError(
-        "AP Dept. of Mines & Geology Registration ID is required."
+        `${partnerPolicy.partnerRegistrationLabel.replace(" *", "")} is required.`
       );
       return;
     }
@@ -353,8 +415,7 @@ export function SandSellerConfigurator({
       hasActiveGps,
       baseLoadingChargeInr: Math.max(0, Math.round(Number(baseLoadingChargeInr) || 0)),
       perKmTransportRateInr: Math.max(1, Math.round(Number(perKmTransportRateInr) || 1)),
-      serviceableState:
-        stockyardState === "TS" ? "Telangana" : "Andhra Pradesh",
+      serviceableState: partnerPolicy.stateName,
       serviceableDistricts,
       serviceableMandals: mandals,
       supportsAssistedBooking,
@@ -364,15 +425,54 @@ export function SandSellerConfigurator({
     await onSubmitRiverSand(payload);
   };
 
-  // ─── 2-Option Selector Screen ──────────────────────────────────────────────
+  // ─── 2-Option Selector Screen (Location & State-Policy Tailored) ───────────
   if (!mode) {
     return (
       <div className="space-y-4">
-        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-950">
-          <p className="font-black">Choose how you operate in Sand &amp; Aggregates:</p>
-          <p className="mt-0.5 text-amber-900/90">
-            Etukas separates commercial M-Sand / P-Sand crusher sales from Mines-compliant River Sand logistics (where Sand Cost = ₹0).
-          </p>
+        {/* Partner Location & Policy Banner */}
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-extrabold text-emerald-950">
+              <MapPin size={14} className="text-etukas-red shrink-0" />
+              <span>
+                Partner Operating State:{" "}
+                <strong className="text-emerald-800">{partnerPolicy.stateName}</strong>
+              </span>
+              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-black text-emerald-700 border border-emerald-200">
+                {partnerPolicy.riverTabBadge}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handlePartnerGpsDetect}
+              disabled={isDetectingGps}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+            >
+              <Crosshair size={12} className={isDetectingGps ? "animate-spin" : ""} />
+              <span>{isDetectingGps ? "Detecting..." : "Detect GPS"}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-center">
+            <p className="text-[11px] text-emerald-900">
+              {partnerPolicy.complianceBannerTitle}
+            </p>
+            <select
+              aria-label="Partner Operating State"
+              value={stockyardState}
+              onChange={(e) => applyPartnerStateChange(e.target.value as IndianStateCode)}
+              className="w-full rounded-xl border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-bold text-gray-900 focus:border-emerald-600 focus:outline-none"
+            >
+              {ALL_INDIAN_STATES_LIST.map((st) => (
+                <option key={st.code} value={st.code}>
+                  {st.name} ({st.code})
+                </option>
+              ))}
+            </select>
+          </div>
+          {gpsLocationNote && (
+            <p className="text-[11px] font-semibold text-emerald-800">{gpsLocationNote}</p>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -388,7 +488,7 @@ export function SandSellerConfigurator({
               1. Sell M-Sand / P-Sand / Dust
             </h4>
             <p className="mt-1 text-xs font-semibold text-gray-500">
-              For Crushers &amp; Material Yards
+              {partnerPolicy.mSandHighlightBadge}
             </p>
             <p className="mt-2 text-[11px] text-gray-600">
               Configure washing grade, per-tonne/CFT rates, Tractor/Tipper/Lorry load pricing, delivery radius &amp; extra ₹/km transport.
@@ -407,16 +507,16 @@ export function SandSellerConfigurator({
               <Truck size={20} />
             </div>
             <h4 className="mt-3 text-sm font-black text-gray-900">
-              2. Offer River Sand Delivery
+              {partnerPolicy.partnerModeBTitle}
             </h4>
             <p className="mt-1 text-xs font-semibold text-gray-500">
-              For Mines-Registered Lorry / Tipper Owners
+              {partnerPolicy.partnerModeBSubtitle}
             </p>
             <p className="mt-2 text-[11px] text-gray-600">
-              Logistics-only (Sand Cost locked to ₹0). Add operating stockyards, Vehicle RC, AP Mines Reg ID, GPS &amp; per-km rates.
+              {partnerPolicy.partnerModeBDescription}
             </p>
             <span className="mt-3 inline-flex items-center rounded-lg bg-emerald-700 px-3 py-1 text-[11px] font-black text-white">
-              Register River Sand Fleet →
+              Configure {partnerPolicy.stateCode} River Sand Service →
             </span>
           </button>
         </div>
@@ -848,48 +948,64 @@ export function SandSellerConfigurator({
           )}
         </form>
       ) : (
-        /* ─── Form B: River Sand Transport Listing (Logistics-Only) ─── */
+        /* ─── Form B: State-Aware River Sand Transport / Licensed Supply ─── */
         <form onSubmit={handleFormBSubmit} className="space-y-4">
-          {/* Locked Sand Cost Compliance Field */}
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
-            <label className="block text-[11px] font-black uppercase text-emerald-900">
-              Sand Material Cost (Locked by Policy)
-            </label>
-            <div className="mt-1 flex items-center justify-between rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-black text-emerald-800">
-              <span>₹0 (AP Govt Free Sand)</span>
+          {/* State Policy & Sand Cost Card */}
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-[11px] font-black uppercase text-emerald-900">
+                {partnerPolicy.stateName} Policy — {partnerPolicy.authorityName}
+              </label>
+              <button
+                type="button"
+                onClick={handlePartnerGpsDetect}
+                disabled={isDetectingGps}
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100"
+              >
+                <Crosshair size={11} className={isDetectingGps ? "animate-spin" : ""} />
+                <span>{isDetectingGps ? "Detecting..." : "Detect GPS State"}</span>
+              </button>
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-black text-emerald-800">
+              <span>{partnerPolicy.sandCostDisplayLabel}</span>
               <ShieldCheck size={16} className="text-emerald-600" />
             </div>
+            <p className="text-[11px] text-emerald-900">
+              {partnerPolicy.partnerSandCostPolicyNote}
+            </p>
           </div>
 
           {/* Operating Stockyards Multi-select */}
           <div>
             <label className="block text-xs font-bold uppercase text-gray-700">
-              Operating Stockyards (Select all you service) *
+              Operating {partnerPolicy.stateName} Stockyards / Reaches *
             </label>
             <div className="mt-2 flex flex-wrap gap-2">
-              {RIVER_SAND_STOCKYARDS.filter((s) => s.name !== "Other").map((sy) => {
-                const selected = operatingStockyards.includes(sy.name);
-                return (
-                  <button
-                    key={sy.name}
-                    type="button"
-                    onClick={() => toggleStockyard(sy.name)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-extrabold transition",
-                      selected
-                        ? "border-emerald-600 bg-emerald-600 text-white"
-                        : "border-gray-200 bg-white text-gray-700 hover:border-emerald-400"
-                    )}
-                  >
-                    {selected && <Check size={12} />}
-                    <span>{sy.name}</span>
-                  </button>
-                );
-              })}
+              {partnerPolicy.stockyards
+                .filter((s) => s.name !== "Other")
+                .map((sy) => {
+                  const selected = operatingStockyards.includes(sy.name);
+                  return (
+                    <button
+                      key={sy.name}
+                      type="button"
+                      onClick={() => toggleStockyard(sy.name)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-extrabold transition",
+                        selected
+                          ? "border-emerald-600 bg-emerald-600 text-white"
+                          : "border-gray-200 bg-white text-gray-700 hover:border-emerald-400"
+                      )}
+                    >
+                      {selected && <Check size={12} />}
+                      <span>{sy.name}</span>
+                    </button>
+                  );
+                })}
               {operatingStockyards
                 .filter(
                   (name) =>
-                    !RIVER_SAND_STOCKYARDS.some(
+                    !partnerPolicy.stockyards.some(
                       (s) => s.name.toLowerCase() === name.toLowerCase()
                     )
                 )
@@ -946,48 +1062,52 @@ export function SandSellerConfigurator({
 
             <div>
               <label className="block text-xs font-bold uppercase text-gray-700">
-                Stockyard State (Same-State Delivery Only) *
+                Operating State *
               </label>
               <select
                 value={stockyardState}
-                onChange={(e) => {
-                  const nextState = e.target.value as RiverSandStateCode;
-                  setStockyardState(nextState);
-                  setServiceableDistricts(
-                    nextState === "TS"
-                      ? ["Hyderabad"]
-                      : ["East Godavari", "Kakinada"]
-                  );
-                }}
+                onChange={(e) =>
+                  applyPartnerStateChange(e.target.value as IndianStateCode)
+                }
                 className="mt-1 block w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs font-bold text-gray-900"
               >
-                <option value="AP">Andhra Pradesh (AP Free Sand)</option>
-                <option value="TS">Telangana (TGMDC)</option>
+                {ALL_INDIAN_STATES_LIST.map((st) => (
+                  <option key={st.code} value={st.code}>
+                    {st.name} ({st.code})
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
           {/* Compliance Details */}
           <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3.5 space-y-3">
-            <p className="text-xs font-black uppercase text-gray-800">
-              Mandatory Compliance Details
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-black uppercase text-gray-800">
+                Mandatory Compliance Details ({partnerPolicy.stateName})
+              </p>
+              {partnerPolicy.requiresAis140GpsAndHsrp && (
+                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-black text-blue-900">
+                  AIS-140 GPS &amp; HSRP Required
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-bold text-gray-700">
-                  Vehicle RC Number *
+                  Vehicle RC Number {partnerPolicy.requiresAis140GpsAndHsrp ? "(HSRP) *" : "*"}
                 </label>
                 <Input
                   required
                   value={vehicleRcNumber}
                   onChange={(e) => setVehicleRcNumber(e.target.value.toUpperCase())}
-                  placeholder="e.g. AP05TX1234"
+                  placeholder={`e.g. ${partnerPolicy.stateCode}05TX1234`}
                   className="mt-1 font-mono text-xs uppercase"
                 />
               </div>
               <div>
                 <label className="block text-xs font-bold text-gray-700">
-                  AP Dept. of Mines &amp; Geology Registration ID *
+                  {partnerPolicy.partnerRegistrationLabel}
                 </label>
                 <Input
                   required
@@ -995,7 +1115,7 @@ export function SandSellerConfigurator({
                   onChange={(e) =>
                     setMinesRegistrationId(e.target.value.toUpperCase())
                   }
-                  placeholder="e.g. APMINES-EG-90412"
+                  placeholder={partnerPolicy.partnerRegistrationPlaceholder}
                   className="mt-1 font-mono text-xs uppercase"
                 />
               </div>
@@ -1004,10 +1124,12 @@ export function SandSellerConfigurator({
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-gray-200 bg-white p-2.5">
               <div>
                 <span className="text-xs font-extrabold text-gray-900">
-                  Active GPS Device Installed
+                  {partnerPolicy.requiresAis140GpsAndHsrp
+                    ? "AIS-140 GPS & HSRP Active on Vehicle"
+                    : "Active GPS Device Installed"}
                 </span>
                 <p className="text-[10px] text-gray-500">
-                  Required by Mines &amp; Geology for stockyard trip tracking
+                  Required by {partnerPolicy.authorityName} for trip tracking
                 </p>
               </div>
               <input
@@ -1054,10 +1176,11 @@ export function SandSellerConfigurator({
           {/* Serviceable Districts & Mandals */}
           <div>
             <label className="block text-xs font-bold uppercase text-gray-700">
-              Serviceable Districts ({stockyardState === "TS" ? "Telangana" : "Andhra Pradesh"} Only) *
+              Serviceable Districts ({partnerPolicy.stateName}
+              {partnerPolicy.enforceIntraStateGeoFence ? " Intra-State Only" : ""}) *
             </label>
             <div className="mt-1.5 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-gray-200 bg-gray-50/70 p-2.5">
-              {availableDistricts.map((dist) => {
+              {Array.from(new Set([...availableDistricts, ...serviceableDistricts])).map((dist) => {
                 const selected = serviceableDistricts.includes(dist);
                 return (
                   <button
@@ -1076,16 +1199,38 @@ export function SandSellerConfigurator({
                 );
               })}
             </div>
+            <div className="mt-2 flex gap-2">
+              <Input
+                value={customDistrict}
+                onChange={(e) => setCustomDistrict(e.target.value)}
+                placeholder="Add another district name (optional)"
+                className="h-8 text-xs"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  const trimmed = customDistrict.trim();
+                  if (trimmed && !serviceableDistricts.includes(trimmed)) {
+                    setServiceableDistricts((prev) => [...prev, trimmed]);
+                  }
+                  setCustomDistrict("");
+                }}
+                className="h-8 px-3 text-xs"
+              >
+                Add District
+              </Button>
+            </div>
           </div>
 
           <div>
             <label className="block text-xs font-bold uppercase text-gray-700">
-              Allowed Mandals (Comma separated, optional)
+              Allowed Mandals / Taluks / Circles (Comma separated, optional)
             </label>
             <Input
               value={mandalsText}
               onChange={(e) => setMandalsText(e.target.value)}
-              placeholder="e.g. Rajahmundry Rural, Kadiyam, Kovvur, Rajanagaram"
+              placeholder={`e.g. ${partnerPolicy.districts[0] || partnerPolicy.stateName} Rural, Central Zone`}
               className="mt-1 text-xs"
             />
           </div>
@@ -1095,9 +1240,9 @@ export function SandSellerConfigurator({
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-amber-200 bg-amber-50/60 p-3">
               <div>
                 <span className="text-xs font-extrabold text-amber-950">
-                  Can you assist customers with govt portal booking?
+                  Can you assist customers with {partnerPolicy.portalName}?
                 </span>
-                <p className="text-[10px] text-amber-800">12:00 PM slot callback support</p>
+                <p className="text-[10px] text-amber-800">{partnerPolicy.assistedFlowTitle}</p>
               </div>
               <input
                 type="checkbox"
