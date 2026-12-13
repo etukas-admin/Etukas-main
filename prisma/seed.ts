@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import {
   buildTmtVariantsForBrand,
+  calcTilePricePerBox,
   STANDARD_TMT_LENGTH_METERS,
+  type TileMarbleMetadata,
   type TmtBrandTier,
   type TmtGrade
 } from "@etukas/shared";
@@ -276,33 +278,8 @@ async function main() {
       imageUrl: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=700&q=80"
     },
 
-    // 2. Structured Discovery: Heavy & General Building Supplies (Tiles, Bathroom, Paints, Plumbing, Electrical)
-    {
-      storeId: store3.id,
-      categoryId: tiles.id,
-      name: "Kajaria 600x600mm Glazed Vitrified Tiles (Box of 4)",
-      slug: "kajaria-600x600-vitrified-tiles",
-      unit: "box",
-      price: 72000, // ₹720
-      discount: 13000, // MRP ₹850 (15% off)
-      stock: 95,
-      deliveryEta: "1-2 days",
-      sku: "KAJ-GVT-600",
-      imageUrl: "https://images.unsplash.com/photo-1502005229762-ee1b2b8004f8?auto=format&fit=crop&w=700&q=80"
-    },
-    {
-      storeId: store3.id,
-      categoryId: tiles.id,
-      name: "Somany Anti-Skid Ceramic Bathroom Floor Tiles",
-      slug: "somany-antiskid-bathroom-tiles",
-      unit: "box",
-      price: 49000, // ₹490
-      discount: 9000, // MRP ₹580 (16% off)
-      stock: 130,
-      deliveryEta: "1-2 days",
-      sku: "SOM-BATH-FLR",
-      imageUrl: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=700&q=80"
-    },
+    // 2. Structured Discovery: Heavy & General Building Supplies (Paints, Plumbing, Electrical)
+    // Note: Tiles & Marbles are seeded below with full dual-mode TILE/MARBLE attributes.
     {
       storeId: store.id,
       categoryId: paints.id,
@@ -603,6 +580,373 @@ async function main() {
         stockQuantity: totalStockBundles,
         minOrderQuantity: 1,
         deliveryEta: "Same day",
+        isActive: true
+      }
+    });
+  }
+
+  // 4. Tiles & Marbles Dual-Mode Listings (TILE Box/SKU Mode & MARBLE Lot/Slab Mode)
+  const tileMarbleSeeds: Array<{
+    storeId: string;
+    slug: string;
+    sku: string;
+    deliveryEta: string;
+    meta: TileMarbleMetadata;
+  }> = [
+    {
+      storeId: store3.id,
+      slug: "kajaria-pietra-grey-stone-2x4",
+      sku: "KAJ-PIETRA-2X4",
+      deliveryEta: "Same day",
+      meta: {
+        _kind: "tiles_marbles",
+        productMode: "TILE",
+        brand: "Kajaria",
+        designName: "Pietra Grey Stone",
+        bodyType: "Double Charge",
+        application: "Floor & Wall",
+        finish: "Matte",
+        sizeMm: "600x1200",
+        sizeFt: "2x4 ft",
+        thicknessMm: 9,
+        pricePerSqFt: 68,
+        gstIncluded: true,
+        sqFtPerBox: 16,
+        piecesPerBox: 2,
+        pricePerBox: calcTilePricePerBox(68, 16),
+        weightPerBoxKg: 32,
+        stockBoxes: 140,
+        batchCode: "KAJ-26B",
+        shadeVariation: "V2",
+        flatImageUrl: "https://images.unsplash.com/photo-1615874959474-d609969a20ed?auto=format&fit=crop&w=800&q=80",
+        roomViewImageUrl: "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=800&q=80"
+      }
+    },
+    {
+      storeId: store3.id,
+      slug: "somany-aquagrip-antiskid-bathroom",
+      sku: "SOM-AQUA-1X1",
+      deliveryEta: "Same day",
+      meta: {
+        _kind: "tiles_marbles",
+        productMode: "TILE",
+        brand: "Somany",
+        designName: "AquaGrip Anti-Skid Bathroom",
+        bodyType: "Ceramic",
+        application: "Floor Only",
+        finish: "Anti-Skid",
+        sizeMm: "300x300",
+        sizeFt: "1x1 ft",
+        thicknessMm: 8,
+        pricePerSqFt: 46,
+        gstIncluded: true,
+        sqFtPerBox: 9,
+        piecesPerBox: 9,
+        pricePerBox: calcTilePricePerBox(46, 9),
+        weightPerBoxKg: 15,
+        stockBoxes: 190,
+        batchCode: "SOM-14C",
+        shadeVariation: "V1",
+        flatImageUrl: "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=800&q=80",
+        roomViewImageUrl: "https://images.unsplash.com/photo-1620626011761-996317b8d101?auto=format&fit=crop&w=800&q=80"
+      }
+    },
+    {
+      storeId: store.id,
+      slug: "johnson-endura-parking-cobble",
+      sku: "HRJ-ENDURA-PRK",
+      deliveryEta: "1-2 days",
+      meta: {
+        _kind: "tiles_marbles",
+        productMode: "TILE",
+        brand: "H&R Johnson",
+        designName: "Endura Heavy-Duty Parking Cobble",
+        bodyType: "Full Body",
+        application: "Parking / Outdoor",
+        finish: "Anti-Skid",
+        sizeMm: "300x450",
+        sizeFt: "1x1.5 ft",
+        thicknessMm: 12,
+        pricePerSqFt: 58,
+        gstIncluded: true,
+        sqFtPerBox: 9,
+        piecesPerBox: 6,
+        pricePerBox: calcTilePricePerBox(58, 9),
+        weightPerBoxKg: 22,
+        stockBoxes: 220,
+        batchCode: "HRJ-77P",
+        shadeVariation: "V2",
+        flatImageUrl: "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?auto=format&fit=crop&w=800&q=80",
+        roomViewImageUrl: "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&w=800&q=80"
+      }
+    },
+    {
+      storeId: store3.id,
+      slug: "orientbell-carrara-bliss-light-wall",
+      sku: "ORB-CAR-LIGHT",
+      deliveryEta: "Same day",
+      meta: {
+        _kind: "tiles_marbles",
+        productMode: "TILE",
+        brand: "Orientbell",
+        designName: "Carrara Bliss Light Wall",
+        bodyType: "Ceramic",
+        application: "Wall Only",
+        finish: "Glossy",
+        sizeMm: "300x600",
+        sizeFt: "1x2 ft",
+        thicknessMm: 8,
+        pricePerSqFt: 42,
+        gstIncluded: true,
+        sqFtPerBox: 10,
+        piecesPerBox: 5,
+        pricePerBox: calcTilePricePerBox(42, 10),
+        weightPerBoxKg: 17,
+        stockBoxes: 180,
+        batchCode: "ORB-101L",
+        shadeVariation: "V1",
+        conceptGroupId: "orientbell-carrara-set-1",
+        conceptRole: "Light",
+        flatImageUrl: "https://images.unsplash.com/photo-1502005229762-ee1b2b8004f8?auto=format&fit=crop&w=800&q=80",
+        roomViewImageUrl: "https://images.unsplash.com/photo-1556909114-f6e7ad7d3136?auto=format&fit=crop&w=800&q=80"
+      }
+    },
+    {
+      storeId: store3.id,
+      slug: "orientbell-carrara-bliss-dark-wall",
+      sku: "ORB-CAR-DARK",
+      deliveryEta: "Same day",
+      meta: {
+        _kind: "tiles_marbles",
+        productMode: "TILE",
+        brand: "Orientbell",
+        designName: "Carrara Bliss Dark Wall",
+        bodyType: "Ceramic",
+        application: "Wall Only",
+        finish: "Glossy",
+        sizeMm: "300x600",
+        sizeFt: "1x2 ft",
+        thicknessMm: 8,
+        pricePerSqFt: 45,
+        gstIncluded: true,
+        sqFtPerBox: 10,
+        piecesPerBox: 5,
+        pricePerBox: calcTilePricePerBox(45, 10),
+        weightPerBoxKg: 17,
+        stockBoxes: 125,
+        batchCode: "ORB-101D",
+        shadeVariation: "V1",
+        conceptGroupId: "orientbell-carrara-set-1",
+        conceptRole: "Dark",
+        flatImageUrl: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=800&q=80",
+        roomViewImageUrl: "https://images.unsplash.com/photo-1556909114-f6e7ad7d3136?auto=format&fit=crop&w=800&q=80"
+      }
+    },
+    {
+      storeId: store3.id,
+      slug: "orientbell-carrara-mosaic-highlighter",
+      sku: "ORB-CAR-HL",
+      deliveryEta: "Same day",
+      meta: {
+        _kind: "tiles_marbles",
+        productMode: "TILE",
+        brand: "Orientbell",
+        designName: "Carrara Mosaic Highlighter",
+        bodyType: "Ceramic",
+        application: "Wall Only",
+        finish: "Carving",
+        sizeMm: "300x600",
+        sizeFt: "1x2 ft",
+        thicknessMm: 8,
+        pricePerSqFt: 54,
+        gstIncluded: true,
+        sqFtPerBox: 10,
+        piecesPerBox: 5,
+        pricePerBox: calcTilePricePerBox(54, 10),
+        weightPerBoxKg: 17,
+        stockBoxes: 85,
+        batchCode: "ORB-101H",
+        shadeVariation: "V2",
+        conceptGroupId: "orientbell-carrara-set-1",
+        conceptRole: "Highlighter",
+        flatImageUrl: "https://images.unsplash.com/photo-1595428774223-ef52624120d2?auto=format&fit=crop&w=800&q=80",
+        roomViewImageUrl: "https://images.unsplash.com/photo-1556909114-f6e7ad7d3136?auto=format&fit=crop&w=800&q=80"
+      }
+    },
+    {
+      storeId: store.id,
+      slug: "morbi-teak-plank-wood-vitrified",
+      sku: "MRB-TEAK-2X4",
+      deliveryEta: "Same day",
+      meta: {
+        _kind: "tiles_marbles",
+        productMode: "TILE",
+        brand: "Morbi / Local",
+        designName: "Teak Plank Wood Vitrified",
+        bodyType: "GVT",
+        application: "Floor & Wall",
+        finish: "Wood",
+        sizeMm: "600x1200",
+        sizeFt: "2x4 ft",
+        thicknessMm: 9,
+        pricePerSqFt: 52,
+        gstIncluded: true,
+        sqFtPerBox: 16,
+        piecesPerBox: 2,
+        pricePerBox: calcTilePricePerBox(52, 16),
+        weightPerBoxKg: 31,
+        stockBoxes: 310,
+        batchCode: "MRB-408",
+        shadeVariation: "V3",
+        flatImageUrl: "https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=80",
+        roomViewImageUrl: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80"
+      }
+    },
+    {
+      storeId: store3.id,
+      slug: "indian-marble-makrana-pure-white-lot",
+      sku: "IND-MKR-108",
+      deliveryEta: "1-2 days",
+      meta: {
+        _kind: "tiles_marbles",
+        productMode: "MARBLE",
+        brand: "Indian Marble",
+        designName: "Makrana Pure White Classic Slab",
+        bodyType: "Indian Marble",
+        application: "Floor & Wall",
+        finish: "Polished",
+        sizeMm: "2100x1200",
+        sizeFt: "Large Slabs",
+        thicknessMm: 18,
+        pricePerSqFt: 220,
+        gstIncluded: true,
+        lotNumber: "LOT-MK-108",
+        availableLotSqFt: 1850,
+        avgSlabSqFt: 48,
+        origin: "Indian",
+        flatImageUrl: "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=800&q=80",
+        roomViewImageUrl: "https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=800&q=80",
+        extraImages: [
+          "https://images.unsplash.com/photo-1600585152220-90363fe7e115?auto=format&fit=crop&w=800&q=80"
+        ]
+      }
+    },
+    {
+      storeId: store3.id,
+      slug: "italian-marble-statuario-venato-lot-402",
+      sku: "ITA-STAT-402",
+      deliveryEta: "1-2 days",
+      meta: {
+        _kind: "tiles_marbles",
+        productMode: "MARBLE",
+        brand: "Italian Marble",
+        designName: "Statuario White Bookmatch Lot",
+        bodyType: "Italian Marble",
+        application: "Floor & Wall",
+        finish: "Polished",
+        sizeMm: "2600x1600",
+        sizeFt: "Large Slabs",
+        thicknessMm: 18,
+        pricePerSqFt: 480,
+        gstIncluded: false,
+        lotNumber: "LOT-402",
+        availableLotSqFt: 1600,
+        avgSlabSqFt: 52,
+        origin: "Italian / Imported",
+        flatImageUrl: "https://images.unsplash.com/photo-1600585154526-990dced4db0d?auto=format&fit=crop&w=800&q=80",
+        roomViewImageUrl: "https://images.unsplash.com/photo-1600607687644-c7171b42498f?auto=format&fit=crop&w=800&q=80",
+        extraImages: [
+          "https://images.unsplash.com/photo-1600573472592-401b489a3cdc?auto=format&fit=crop&w=800&q=80"
+        ]
+      }
+    }
+  ];
+
+  for (const seed of tileMarbleSeeds) {
+    const { meta } = seed;
+    const isTile = meta.productMode === "TILE";
+    const productName = `${meta.brand} ${meta.designName}`;
+    const priceMinor = isTile
+      ? (meta.pricePerBox ?? calcTilePricePerBox(meta.pricePerSqFt, meta.sqFtPerBox ?? 16)) * 100
+      : Math.round(meta.pricePerSqFt * 100);
+    const stockQty = isTile ? (meta.stockBoxes ?? 0) : Math.round(meta.availableLotSqFt ?? 0);
+    const unit = isTile ? "box" : "sq. ft.";
+    const description = isTile
+      ? `${meta.brand} ${meta.designName} (${meta.bodyType}, ${meta.finish}, ${meta.sizeFt}). ${meta.sqFtPerBox} sq. ft./box.`
+      : `${meta.brand} ${meta.designName} (${meta.origin ?? "Natural"} Marble, ${meta.finish}, ${meta.thicknessMm} mm). Lot ${meta.lotNumber}.`;
+
+    const imageRows = [
+      { url: meta.flatImageUrl, altText: `${productName} Flat View`, sortOrder: 0 },
+      ...(meta.roomViewImageUrl
+        ? [{ url: meta.roomViewImageUrl, altText: `${productName} Room View`, sortOrder: 1 }]
+        : []),
+      ...(meta.extraImages ?? []).map((url, idx) => ({
+        url,
+        altText: `${productName} Bookmatch / Full Slab`,
+        sortOrder: 2 + idx
+      }))
+    ];
+
+    const parentProduct = await prisma.product.upsert({
+      where: { slug: seed.slug },
+      update: {
+        categoryId: tiles.id,
+        name: productName,
+        brand: meta.brand,
+        description,
+        unit,
+        tmtMetadata: meta as any,
+        tileProductMode: meta.productMode,
+        tileApplication: meta.application,
+        tileFinish: meta.finish,
+        tileSizeFt: meta.sizeFt,
+        tileConceptGroupId: meta.conceptGroupId ?? null,
+        tileMarbleAttributes: meta as any
+      },
+      create: {
+        categoryId: tiles.id,
+        name: productName,
+        slug: seed.slug,
+        brand: meta.brand,
+        description,
+        unit,
+        tmtMetadata: meta as any,
+        tileProductMode: meta.productMode,
+        tileApplication: meta.application,
+        tileFinish: meta.finish,
+        tileSizeFt: meta.sizeFt,
+        tileConceptGroupId: meta.conceptGroupId ?? null,
+        tileMarbleAttributes: meta as any,
+        images: {
+          create: imageRows
+        }
+      }
+    });
+
+    await prisma.storeProduct.upsert({
+      where: {
+        storeId_productId: {
+          storeId: seed.storeId,
+          productId: parentProduct.id
+        }
+      },
+      update: {
+        priceMinor,
+        taxRateBps: meta.gstIncluded ? 0 : 1800,
+        stockQuantity: stockQty,
+        deliveryEta: seed.deliveryEta,
+        isActive: true
+      },
+      create: {
+        storeId: seed.storeId,
+        productId: parentProduct.id,
+        sku: seed.sku,
+        priceMinor,
+        discountMinor: 0,
+        taxRateBps: meta.gstIncluded ? 0 : 1800,
+        stockQuantity: stockQty,
+        minOrderQuantity: 1,
+        deliveryEta: seed.deliveryEta,
         isActive: true
       }
     });

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, useParams, useNavigate } from "react-router-dom";
 import { useProduct, useProducts } from "../../hooks/useMarketplace";
 import { ProductDetailsView } from "./ProductDetailsView";
+import { TileMarbleDetailsView } from "../tiles/components/TileMarbleDetailsView";
 import { getSelectedAddress, ADDRESS_CHANGE_EVENT } from "../location/locationStore";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { getStoredUser } from "../../services/api";
@@ -76,6 +77,17 @@ function ProductDetailsPageContent() {
           &larr; Go Back
         </button>
       </div>
+    );
+  }
+
+  if (product.product.tileMarbleMetadata) {
+    return (
+      <TileMarbleDetailsView
+        product={product}
+        relatedProducts={relatedProducts}
+        onBack={() => navigate(-1)}
+        onSelectProduct={(newProduct) => navigate(`/product/${newProduct.id}`)}
+      />
     );
   }
 

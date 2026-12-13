@@ -233,17 +233,25 @@ model Product {
   crushingType        String?          @map("crushing_type")
   pricingUnit         String?          @map("pricing_unit")
   vehicleLoadPricing  Json?            @map("vehicle_load_pricing")
-  transitPassIncluded Boolean          @default(false) @map("transit_pass_included")
-  aggregateAttributes Json?            @map("aggregate_attributes")
-  images              ProductImage[]
-  variants            ProductVariant[]
-  listings            StoreProduct[]
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
+  transitPassIncluded  Boolean          @default(false) @map("transit_pass_included")
+  aggregateAttributes  Json?            @map("aggregate_attributes")
+  tileProductMode      String?          @map("tile_product_mode")
+  tileApplication      String?          @map("tile_application")
+  tileFinish           String?          @map("tile_finish")
+  tileSizeFt           String?          @map("tile_size_ft")
+  tileConceptGroupId   String?          @map("tile_concept_group_id")
+  tileMarbleAttributes Json?            @map("tile_marble_attributes")
+  images               ProductImage[]
+  variants             ProductVariant[]
+  listings             StoreProduct[]
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
 
   @@index([name])
   @@index([categoryId])
   @@index([aggregateSize])
+  @@index([tileProductMode])
+  @@index([tileConceptGroupId])
 }
 
 model ProductVariant {

@@ -83,6 +83,7 @@ const homeCategories: readonly HomeCategory[] = [
   {
     name: "Tiles/Marbles",
     slug: "tiles-flooring",
+    href: "/products/tiles-flooring",
     image: "/images/pngimages/tiles-flooring.webp",
     icon: TilesMarblesIcon,
     bg: "from-teal-50 to-emerald-100/70 border-teal-200/60",
