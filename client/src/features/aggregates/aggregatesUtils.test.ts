@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   buildAggregateQualityBadges,
+  estimateAggregateLoadForWork,
   matchesAggregateSizeChip,
   matchesAggregateVehicleChip,
+  suggestVehicleLoadPricesFromBaseRate,
   type AggregateMetadata
 } from "../../types/aggregates";
 
@@ -95,5 +97,31 @@ describe("aggregatesUtils", () => {
       "IS 383:2016",
       "Low Dust"
     ]);
+  });
+
+  it("suggests rounded vehicle load prices from per-tonne base rate", () => {
+    expect(suggestVehicleLoadPricesFromBaseRate(950, "tonne")).toEqual({
+      tractor_3_5t: 3300,
+      tipper_10t: 9500,
+      lorry_18t: 17100,
+      lorry_20t: 19000
+    });
+    expect(suggestVehicleLoadPricesFromBaseRate(0, "tonne")).toEqual({
+      tractor_3_5t: 0,
+      tipper_10t: 0,
+      lorry_18t: 0,
+      lorry_20t: 0
+    });
+  });
+
+  it("estimates stone size and truck type from plain work type and area", () => {
+    const smallRepair = estimateAggregateLoadForWork("flooring", 200);
+    expect(smallRepair.recommendedSize).toBe("12mm");
+    expect(smallRepair.recommendedVehicleChip).toBe("tractor_3_5t");
+
+    const houseSlab = estimateAggregateLoadForWork("slab", 1000);
+    expect(houseSlab.recommendedSize).toBe("20mm");
+    expect(houseSlab.estimatedTonnes).toBe(25);
+    expect(houseSlab.recommendedVehicleChip).toBe("lorry_18_20t");
   });
 });

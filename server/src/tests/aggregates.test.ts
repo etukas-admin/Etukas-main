@@ -196,28 +196,70 @@ describe("Crushed Stone / Aggregates API", () => {
     );
   });
 
-  it("rejects listing when transitPassIncluded is false or GSTIN/MDL is missing", async () => {
+  it("allows local sellers to list without GSTIN/MDL while rejecting malformed GSTIN or MDL inputs", async () => {
     const token = mockPartnerAuth();
 
-    const noTransitPassRes = await invokeApp(app, {
-      method: "POST",
-      url: "/api/v1/seller/aggregate-products",
-      headers: { Authorization: `Bearer ${token}` },
-      body: {
-        aggregateSize: "20mm",
-        crushingType: "vsi_cubical",
-        is383Compliant: true,
-        pricingUnit: "tonne",
-        basePriceInr: 950,
-        gstin: "37AABCU9603R1ZM",
-        crusherOrMdlLicense: "MDL-AP-2026-8841",
-        transitPassIncluded: false,
-        inStock: true
-      }
-    });
-    expect(noTransitPassRes.status).toBe(400);
+    vi.spyOn(prisma.category, "upsert").mockResolvedValue({
+      id: "cat-agg",
+      name: "Stone / Aggregate",
+      slug: "stones-aggregates",
+      icon: "Mountain",
+      isActive: true
+    } as any);
 
-    const noMdlRes = await invokeApp(app, {
+    vi.spyOn(prisma.storeProduct, "create").mockImplementation((async (args: any) => ({
+      id: "sp-agg-local-1",
+      storeId: "store-agg-1",
+      productId: args.data.product.create.id,
+      sku: args.data.sku,
+      priceMinor: args.data.priceMinor,
+      discountMinor: 0,
+      stockQuantity: args.data.stockQuantity,
+      minOrderQuantity: args.data.minOrderQuantity,
+      deliveryEta: args.data.deliveryEta,
+      deliveryRadiusKm: args.data.deliveryRadiusKm,
+      isActive: args.data.isActive,
+      store: {
+        id: "store-agg-1",
+        name: "Sri Lakshmi Stone Crusher",
+        city: "Rajahmundry",
+        state: "Andhra Pradesh",
+        serviceRadiusKm: 40
+      },
+      product: {
+        id: args.data.product.create.id,
+        name: args.data.product.create.name,
+        description: args.data.product.create.description,
+        unit: args.data.product.create.unit,
+        tmtMetadata: args.data.product.create.tmtMetadata,
+        aggregateSize: args.data.product.create.aggregateSize,
+        crushingType: args.data.product.create.crushingType,
+        pricingUnit: args.data.product.create.pricingUnit,
+        vehicleLoadPricing: args.data.product.create.vehicleLoadPricing,
+        transitPassIncluded: args.data.product.create.transitPassIncluded,
+        aggregateAttributes: args.data.product.create.aggregateAttributes,
+        category: { id: "cat-agg", slug: "stones-aggregates", name: "Stone / Aggregate" },
+        images: []
+      }
+    })) as any);
+
+    const localYardRes = await invokeApp(app, {
+      method: "POST",
+      url: "/api/v1/seller/aggregate-products",
+      headers: { Authorization: `Bearer ${token}` },
+      body: {
+        aggregateSize: "20mm",
+        crushingType: "vsi_cubical",
+        is383Compliant: true,
+        pricingUnit: "tonne",
+        basePriceInr: 900,
+        inStock: true
+      }
+    });
+    expect(localYardRes.status).toBe(201);
+    expect(localYardRes.body.data.product.aggregateMetadata.gstin).toBeNull();
+
+    const badGstinRes = await invokeApp(app, {
       method: "POST",
       url: "/api/v1/seller/aggregate-products",
       headers: { Authorization: `Bearer ${token}` },
@@ -227,13 +269,29 @@ describe("Crushed Stone / Aggregates API", () => {
         is383Compliant: true,
         pricingUnit: "tonne",
         basePriceInr: 950,
-        gstin: "37AABCU9603R1ZM",
-        transitPassIncluded: true,
+        gstin: "123",
         inStock: true
       }
     });
-    expect(noMdlRes.status).toBe(400);
-    expect(noMdlRes.body.error.code).toBe("MDL_LICENSE_REQUIRED");
+    expect(badGstinRes.status).toBe(400);
+    expect(badGstinRes.body.error.code).toBe("INVALID_GSTIN");
+
+    const badMdlRes = await invokeApp(app, {
+      method: "POST",
+      url: "/api/v1/seller/aggregate-products",
+      headers: { Authorization: `Bearer ${token}` },
+      body: {
+        aggregateSize: "20mm",
+        crushingType: "vsi_cubical",
+        is383Compliant: true,
+        pricingUnit: "tonne",
+        basePriceInr: 950,
+        crusherOrMdlLicense: "AB",
+        inStock: true
+      }
+    });
+    expect(badMdlRes.status).toBe(400);
+    expect(badMdlRes.body.error.code).toBe("INVALID_MDL_LICENSE");
   });
 
   it("updates aggregate listing via PATCH /api/v1/seller/aggregate-products/:listingId", async () => {

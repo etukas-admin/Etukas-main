@@ -68,10 +68,10 @@ export function AggregateEmptyState({
       </div>
 
       <h3 className="mt-3 text-base font-black text-gray-900 sm:text-lg">
-        No Crushed Stone crushers delivering to {activeAddress.city || locationLabel}
+        No stone crushers found near {activeAddress.city || locationLabel}
       </h3>
       <p className="mx-auto mt-1.5 max-w-md text-xs text-gray-600 sm:text-sm">
-        Leave your details and our local crusher dispatch team will arrange delivery to your site.
+        Share your phone number and our local team will arrange crushed stone delivery to your site.
       </p>
 
       {submittedSuccess ? (
@@ -96,7 +96,7 @@ export function AggregateEmptyState({
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-etukas-red px-5 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-red-700 sm:w-auto sm:text-sm"
           >
             <PhoneCall size={15} />
-            <span>Request Callback / Pre-Book Aggregates</span>
+            <span>Request Callback / Pre-Book Stone</span>
           </button>
           <Link
             to="/location"
