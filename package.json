@@ -28,7 +28,8 @@
   },
   "devDependencies": {
     "concurrently": "^9.0.1",
-    "prettier": "^3.3.3"
+    "prettier": "^3.3.3",
+    "prisma": "^8.0.0-rc.43"
   },
   "engines": {
     "node": ">=20.11.0"

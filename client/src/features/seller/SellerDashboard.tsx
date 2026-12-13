@@ -2466,7 +2466,7 @@ function SellerDashboardContent() {
                           : newProdCategory === "stones"
                           ? "Crushed Stone / Aggregates Configurator"
                           : newProdCategory === "tiles"
-                          ? "Add Tile or Marble (3 Simple Steps)"
+                          ? "Tiles & Marbles Listing Configurator"
                           : "Add Material to Store Catalog"}
                       </h3>
                       {newProdCategory === "iron" ? (
