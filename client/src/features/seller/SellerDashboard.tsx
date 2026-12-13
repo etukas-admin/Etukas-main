@@ -43,11 +43,12 @@ import { marketplaceApi, API_BASE, getProductImageUrl as resolveApiImageUrl, get
 import type { SellerTmtListingInput, SellerTmtQuickRateInput } from "../../types/tmt";
 import type { SellerBricksListingInput } from "../../types/bricks";
 import type { SellerCementListingInput } from "../../types/cement";
-import type {
-  PublicRiverSandPartnerOffer,
-  RiverSandBookingRecord,
-  RiverSandTransportPartnerInput,
-  SellerSandProductInput
+import {
+  getStateSandPolicy,
+  type PublicRiverSandPartnerOffer,
+  type RiverSandBookingRecord,
+  type RiverSandTransportPartnerInput,
+  type SellerSandProductInput
 } from "../../types/sand";
 import { isAdminUser, isPartnerUser } from "../../lib/authRoles";
 import { queryKeys } from "../../lib/queryKeys";
@@ -2178,10 +2179,14 @@ function SellerDashboardContent() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-base font-extrabold text-gray-900">
-                      River Sand Transport Fleet (Mines-Registered Logistics)
+                      River Sand Transport &amp; State-Compliant Services
                     </h3>
                     <p className="text-xs text-gray-500">
-                      Sand material cost is ₹0 (AP Govt Free Sand). Customers pay only Loading + Transport.
+                      {getStateSandPolicy({
+                        state: primaryStore?.state,
+                        postalCode: primaryStore?.postalCode,
+                        city: primaryStore?.city
+                      }).partnerSandCostPolicyNote}
                     </p>
                   </div>
                   <Button
@@ -2206,7 +2211,7 @@ function SellerDashboardContent() {
                               {svc.vehicleLabel}
                             </span>
                             <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                              Sand Cost: ₹0
+                              {getStateSandPolicy({ state: svc.stockyardState }).sandCostShortBadge}
                             </span>
                             {svc.hasActiveGps && (
                               <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">
@@ -2456,6 +2461,7 @@ function SellerDashboardContent() {
                       <SandSellerConfigurator
                         storeCity={primaryStore?.city}
                         storeState={primaryStore?.state}
+                        storePostalCode={primaryStore?.postalCode}
                         isSaving={
                           createSandListingMutation.isPending ||
                           createRiverSandServiceMutation.isPending
@@ -2849,6 +2855,7 @@ function SellerDashboardContent() {
                       editingListing={editingSandListing}
                       storeCity={primaryStore?.city}
                       storeState={primaryStore?.state}
+                      storePostalCode={primaryStore?.postalCode}
                       isSaving={updateSandListingMutation.isPending}
                       errorMessage={sandError}
                       onCancel={() => {
@@ -2897,6 +2904,7 @@ function SellerDashboardContent() {
                       editingRiverService={editingRiverSandService}
                       storeCity={primaryStore?.city}
                       storeState={primaryStore?.state}
+                      storePostalCode={primaryStore?.postalCode}
                       isSaving={updateRiverSandServiceMutation.isPending}
                       errorMessage={sandError}
                       onCancel={() => {
@@ -3742,7 +3750,7 @@ function SellerDashboardContent() {
                     River Sand Transport &amp; Assisted Slot Bookings
                   </h3>
                   <p className="text-xs text-gray-500">
-                    Sand Cost is ₹0 (Govt Free Sand). Collect only approved Loading &amp; Transport Service Charges.
+                    Billing strictly shows Loading &amp; Transport Service Charges per state mines policy.
                   </p>
                 </div>
                 <div className="space-y-2.5">

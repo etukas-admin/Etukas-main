@@ -403,4 +403,79 @@ describe("Sand & Aggregates + River Sand Logistics API", () => {
     expect(res.body.data.phone).toBe("9848012345");
     expect(res.body.data.status).toBe("NEW");
   });
+
+  it("resolves state-specific policy via GET /api/v1/sand/policy and enforces Telangana TGMDC & PIN geo-fencing", async () => {
+    const tsPolicyRes = await invokeApp(app, {
+      method: "GET",
+      url: "/api/v1/sand/policy?state=Telangana&postalCode=500032"
+    });
+    expect(tsPolicyRes.status).toBe(200);
+    expect(tsPolicyRes.body.data.stateCode).toBe("TS");
+    expect(tsPolicyRes.body.data.policyModel).toBe("STATE_MONOPOLY_PORTAL");
+    expect(tsPolicyRes.body.data.requiresAis140GpsAndHsrp).toBe(true);
+    expect(tsPolicyRes.body.data.portalName).toContain("SSMMS");
+
+    const apPolicyRes = await invokeApp(app, {
+      method: "GET",
+      url: "/api/v1/sand/policy?postalCode=533462"
+    });
+    expect(apPolicyRes.status).toBe(200);
+    expect(apPolicyRes.body.data.stateCode).toBe("AP");
+    expect(apPolicyRes.body.data.isRiverSandFree).toBe(true);
+
+    // Block AP PIN 533462 when picking up from Telangana stockyard
+    const blockedApFromTs = await invokeApp(app, {
+      method: "POST",
+      url: "/api/v1/sand/river-bookings",
+      body: {
+        customerName: "Ramesh Goud",
+        customerPhone: "9848022334",
+        sandType: "tgmdc_sand_bazaar_graded",
+        vehicleType: "tipper_10t",
+        pickupStockyard: "Hyderabad Sand Bazaar",
+        pickupState: "TS",
+        deliveryAddress: "Karapa Village, Kakinada",
+        deliveryState: "Andhra Pradesh",
+        deliveryPin: "533462",
+        govtOrderId: "TGMDC-SSMMS-2026-4411",
+        isAssistedBooking: false
+      }
+    });
+    expect(blockedApFromTs.status).toBe(400);
+    expect(blockedApFromTs.body.error.code).toBe("GEO_FENCE_BLOCKED");
+
+    // Allow TS PIN 500032 from Telangana Sand Bazaar and emit TGMDC invoice
+    vi.spyOn(prisma.riverSandBooking, "create").mockImplementation((async (args: any) => ({
+      id: "rs-ts-booking-1",
+      ...args.data,
+      partner: null,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    })) as any);
+
+    const validTsBooking = await invokeApp(app, {
+      method: "POST",
+      url: "/api/v1/sand/river-bookings",
+      body: {
+        customerName: "Ramesh Goud",
+        customerPhone: "9848022334",
+        sandType: "tgmdc_sand_bazaar_graded",
+        vehicleType: "tipper_10t",
+        pickupStockyard: "Hyderabad Sand Bazaar",
+        pickupState: "TS",
+        deliveryAddress: "Gachibowli, Hyderabad",
+        deliveryCity: "Hyderabad",
+        deliveryState: "Telangana",
+        deliveryPin: "500032",
+        govtOrderId: "TGMDC-SSMMS-2026-4411",
+        isAssistedBooking: false
+      }
+    });
+    expect(validTsBooking.status).toBe(201);
+    expect(validTsBooking.body.data.pickupState).toBe("TS");
+    expect(validTsBooking.body.data.sandCostInr).toBe(0);
+    expect(validTsBooking.body.data.invoiceSummary.lineItems[0].label).toContain(
+      "TGMDC / SSMMS Portal"
+    );
+  });
 });

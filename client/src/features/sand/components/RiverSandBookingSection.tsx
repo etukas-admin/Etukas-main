@@ -14,13 +14,12 @@ import { marketplaceApi } from "../../../services/api";
 import {
   estimateRiverSandTransportCharges,
   RIVER_SAND_CUSTOMER_VEHICLES,
-  RIVER_SAND_STOCKYARDS,
-  RIVER_SAND_TYPES,
   validateRiverSandGeoFence,
   type PublicRiverSandPartnerOffer,
   type RiverSandBookingRecord,
   type RiverSandType,
-  type SandVehicleLoadKey
+  type SandVehicleLoadKey,
+  type StateSandPolicyConfig
 } from "../../../types/sand";
 import type { DeliveryAddress } from "../../location/locationStore";
 import { cn } from "../../../lib/utils";
@@ -30,6 +29,7 @@ import { SandEmptyState } from "./SandEmptyState";
 interface RiverSandBookingSectionProps {
   activeAddress: DeliveryAddress;
   locationLabel: string;
+  statePolicy: StateSandPolicyConfig;
   partners: PublicRiverSandPartnerOffer[];
   isLoadingPartners: boolean;
 }
@@ -37,13 +37,16 @@ interface RiverSandBookingSectionProps {
 export function RiverSandBookingSection({
   activeAddress,
   locationLabel,
+  statePolicy,
   partners,
   isLoadingPartners
 }: RiverSandBookingSectionProps) {
-  const [sandType, setSandType] = useState<RiverSandType>("godavari_coarse_concrete");
+  const [sandType, setSandType] = useState<RiverSandType>(
+    statePolicy.riverSandTypes[0]?.id ?? "godavari_coarse_concrete"
+  );
   const [vehicleType, setVehicleType] = useState<SandVehicleLoadKey>("tipper_10t");
   const [pickupStockyard, setPickupStockyard] = useState<string>(
-    RIVER_SAND_STOCKYARDS[0].name
+    statePolicy.stockyards[0]?.name ?? "Rajahmundry"
   );
   const [selectedPartnerId, setSelectedPartnerId] = useState<string>("");
   const [bookingMode, setBookingMode] = useState<"govt_order" | "assisted">("govt_order");
@@ -71,6 +74,13 @@ export function RiverSandBookingSection({
     );
     setDeliveryPin(activeAddress.postalCode || "");
   }, [activeAddress]);
+
+  useEffect(() => {
+    setSandType(statePolicy.riverSandTypes[0]?.id ?? "godavari_coarse_concrete");
+    setPickupStockyard(statePolicy.stockyards[0]?.name ?? "Rajahmundry");
+    setSelectedPartnerId("");
+    setErrorMessage(null);
+  }, [statePolicy.stateCode]);
 
   const matchingPartners = useMemo(() => {
     return partners.filter((p) => {
@@ -108,16 +118,22 @@ export function RiverSandBookingSection({
     });
   }, [activePartner, estimatedDistanceKm, vehicleDefaults]);
 
-  // Real-time AP/TS inter-state geo-fencing guardrail
+  // Real-time state-aware inter-state geo-fencing guardrail
   const geoFence = useMemo(() => {
     if (!deliveryPin.trim()) return null;
     return validateRiverSandGeoFence({
       pickupStockyard,
-      pickupState: activePartner?.stockyardState ?? "AP",
+      pickupState: activePartner?.stockyardState ?? statePolicy.stateCode,
       deliveryPin,
       deliveryState: activeAddress.state
     });
-  }, [activeAddress.state, activePartner?.stockyardState, deliveryPin, pickupStockyard]);
+  }, [
+    activeAddress.state,
+    activePartner?.stockyardState,
+    deliveryPin,
+    pickupStockyard,
+    statePolicy.stateCode
+  ]);
 
   const isGeoBlocked = geoFence !== null && !geoFence.allowed;
 
@@ -127,7 +143,7 @@ export function RiverSandBookingSection({
 
     const fenceCheck = validateRiverSandGeoFence({
       pickupStockyard,
-      pickupState: activePartner?.stockyardState ?? "AP",
+      pickupState: activePartner?.stockyardState ?? statePolicy.stateCode,
       deliveryPin,
       deliveryState: activeAddress.state
     });
@@ -139,7 +155,9 @@ export function RiverSandBookingSection({
     }
 
     if (bookingMode === "govt_order" && govtOrderId.trim().length < 4) {
-      setErrorMessage("Enter a valid sand.ap.gov.in Order ID (minimum 4 characters).");
+      setErrorMessage(
+        `Enter a valid ${statePolicy.orderIdLabel.replace(" *", "")} (minimum 4 characters).`
+      );
       return;
     }
 
@@ -152,12 +170,11 @@ export function RiverSandBookingSection({
         sandType,
         vehicleType,
         pickupStockyard,
-        pickupState: activePartner?.stockyardState ?? "AP",
+        pickupState: activePartner?.stockyardState ?? statePolicy.stateCode,
         deliveryAddress: deliveryAddressText.trim(),
         deliveryCity: activeAddress.city || undefined,
         deliveryDistrict: activeAddress.district || undefined,
-        deliveryState:
-          fenceCheck.pickupState === "TS" ? "Telangana" : "Andhra Pradesh",
+        deliveryState: activeAddress.state || statePolicy.stateName,
         deliveryPin: deliveryPin.trim(),
         estimatedDistanceKm,
         govtOrderId: bookingMode === "govt_order" ? govtOrderId.trim() : undefined,
@@ -175,7 +192,7 @@ export function RiverSandBookingSection({
 
   return (
     <div className="space-y-5">
-      {/* Compliance Info Banner */}
+      {/* State-Specific Compliance Info Banner */}
       <div className="rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-amber-50 p-4 shadow-xs">
         <div className="flex items-start gap-3">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white shadow-xs">
@@ -184,17 +201,25 @@ export function RiverSandBookingSection({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-800">
-                Logistics-Only Service • AP &amp; TS Compliant
+                {statePolicy.complianceBadge}
               </span>
               <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-900">
-                Sand Cost: ₹0
+                {statePolicy.sandCostShortBadge}
               </span>
+              {statePolicy.requiresAis140GpsAndHsrp && (
+                <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-black text-blue-900">
+                  AIS-140 GPS &amp; HSRP Mandatory
+                </span>
+              )}
             </div>
             <p className="mt-1.5 text-xs font-extrabold text-gray-900 sm:text-sm">
-              AP Govt Free Sand (₹0). Pay only for Loading &amp; Transport within DLSC limits.
+              {statePolicy.complianceBannerTitle}
             </p>
             <p className="mt-0.5 text-[11px] text-gray-600">
-              All billing strictly covers Mines-registered vehicle loading &amp; transport. Inter-state river sand transport is blocked automatically.
+              {statePolicy.complianceBannerBody}
+            </p>
+            <p className="mt-1 text-[10px] font-medium text-gray-500">
+              {statePolicy.monsoonBaselineNote}
             </p>
           </div>
         </div>
@@ -207,10 +232,10 @@ export function RiverSandBookingSection({
       >
         <div className="border-b border-gray-100 bg-gray-50/70 px-4 py-3.5 sm:px-6">
           <h2 className="text-base font-black text-gray-900 sm:text-lg">
-            Book River Sand Transport &amp; Slot Assistance
+            {statePolicy.riverTabTitle} — Transport &amp; Booking ({statePolicy.stateName})
           </h2>
           <p className="text-xs text-gray-500">
-            Select your river sand grade, vehicle capacity, and stockyard pickup within Andhra Pradesh DLSC limits.
+            Authority: <strong>{statePolicy.authorityName}</strong> • Portal: {statePolicy.portalName}
           </p>
         </div>
 
@@ -220,10 +245,10 @@ export function RiverSandBookingSection({
             {/* Sand Type */}
             <div>
               <label className="block text-xs font-black uppercase tracking-wide text-gray-700">
-                1. Sand Type (Govt Free Stockyard Material)
+                1. Sand Type ({statePolicy.stateName} Stockyard / Reach)
               </label>
               <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {RIVER_SAND_TYPES.map((type) => (
+                {statePolicy.riverSandTypes.map((type) => (
                   <button
                     key={type.id}
                     type="button"
@@ -283,7 +308,7 @@ export function RiverSandBookingSection({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-bold text-gray-700">
-                  Pickup Stockyard (AP DLSC)
+                  Pickup Stockyard / Reach ({statePolicy.stateCode})
                 </label>
                 <select
                   value={pickupStockyard}
@@ -293,7 +318,7 @@ export function RiverSandBookingSection({
                   }}
                   className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-xs font-bold text-gray-900 focus:border-etukas-red focus:outline-none"
                 >
-                  {RIVER_SAND_STOCKYARDS.map((sy) => (
+                  {statePolicy.stockyards.map((sy) => (
                     <option key={sy.name} value={sy.name}>
                       {sy.name} ({sy.district})
                     </option>
@@ -440,15 +465,15 @@ export function RiverSandBookingSection({
                 Upfront Price Breakdown
               </h3>
               <div className="mt-3 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2">
                   <div>
-                    <p className="font-extrabold text-emerald-900">Sand Cost</p>
+                    <p className="font-extrabold text-emerald-900">Sand Mineral Cost</p>
                     <p className="text-[10px] font-semibold text-emerald-700">
-                      Govt Free Sand
+                      {statePolicy.authorityName}
                     </p>
                   </div>
-                  <span className="text-sm font-black text-emerald-700">
-                    ₹0 (Govt Free Sand)
+                  <span className="text-right text-xs font-black text-emerald-700 sm:text-sm">
+                    {statePolicy.sandCostDisplayLabel}
                   </span>
                 </div>
 
@@ -522,13 +547,13 @@ export function RiverSandBookingSection({
                 <div className="mt-3.5 space-y-3">
                   <div>
                     <label className="block text-xs font-bold text-gray-700">
-                      sand.ap.gov.in Order ID *
+                      {statePolicy.orderIdLabel}
                     </label>
                     <input
                       type="text"
                       value={govtOrderId}
                       onChange={(e) => setGovtOrderId(e.target.value)}
-                      placeholder="e.g. APSAND-2026-84920"
+                      placeholder={statePolicy.orderIdPlaceholder}
                       className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 font-mono text-xs font-bold text-gray-900 focus:border-etukas-red focus:outline-none"
                     />
                   </div>
@@ -538,7 +563,11 @@ export function RiverSandBookingSection({
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-etukas-red px-4 py-3 text-xs font-black text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
                   >
                     <Truck size={16} />
-                    <span>{submitting ? "Booking Transport..." : "Book Transport"}</span>
+                    <span>
+                      {submitting
+                        ? "Booking Transport..."
+                        : statePolicy.primaryFlowButtonLabel}
+                    </span>
                   </button>
                 </div>
               ) : (
@@ -547,7 +576,8 @@ export function RiverSandBookingSection({
                     <div className="flex items-start gap-2">
                       <Clock size={15} className="mt-0.5 shrink-0 text-amber-700" />
                       <p>
-                        <strong>Assisted 12:00 PM Slot Booking:</strong> Our team / verified transport partner will call you to assist with your <strong>12:00 PM sand.ap.gov.in</strong> portal booking using your preferred sand type and vehicle size.
+                        <strong>{statePolicy.assistedFlowTitle}:</strong>{" "}
+                        {statePolicy.assistedFlowDescription}
                       </p>
                     </div>
                   </div>
@@ -560,7 +590,7 @@ export function RiverSandBookingSection({
                     <span>
                       {submitting
                         ? "Submitting Request..."
-                        : "Request Assisted Booking"}
+                        : statePolicy.assistedFlowButtonLabel}
                     </span>
                   </button>
                 </div>
@@ -568,7 +598,7 @@ export function RiverSandBookingSection({
 
               <p className="mt-2.5 flex items-center gap-1 text-[10px] font-medium text-gray-500">
                 <Info size={12} className="shrink-0 text-gray-400" />
-                Digital invoice lists Sand Cost: ₹0 and Loading &amp; Transport Service Charges only.
+                {statePolicy.sandCostInvoiceNote}
               </p>
             </div>
           </div>
@@ -581,6 +611,7 @@ export function RiverSandBookingSection({
           sandTab="river_sand"
           activeAddress={activeAddress}
           locationLabel={locationLabel}
+          statePolicy={statePolicy}
         />
       )}
 

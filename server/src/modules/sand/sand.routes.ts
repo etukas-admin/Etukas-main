@@ -3,7 +3,9 @@ import jwt from "jsonwebtoken";
 import { z } from "zod";
 import {
   createRiverSandBookingSchema,
-  createSandCallbackSchema
+  createSandCallbackSchema,
+  getStateSandPolicy,
+  NATIONAL_SAND_BASELINE_NOTE
 } from "@etukas/shared";
 import { env } from "../../config/env.js";
 import { requireAuth, type AuthUser } from "../../middleware/auth.js";
@@ -43,6 +45,21 @@ const riverPartnersQuerySchema = z.object({
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
   distanceKm: z.coerce.number().min(1).max(500).optional()
+});
+
+sandRouter.get("/policy", (req, res) => {
+  const state = typeof req.query.state === "string" ? req.query.state : undefined;
+  const postalCode =
+    typeof req.query.postalCode === "string" ? req.query.postalCode : undefined;
+  const city = typeof req.query.city === "string" ? req.query.city : undefined;
+  const district =
+    typeof req.query.district === "string" ? req.query.district : undefined;
+
+  const policy = getStateSandPolicy({ state, postalCode, city, district });
+  return sendOk(res, {
+    ...policy,
+    nationalBaselineNote: NATIONAL_SAND_BASELINE_NOTE
+  });
 });
 
 sandRouter.get("/river-partners", async (req, res, next) => {

@@ -6,13 +6,16 @@ import {
   buildRiverSandInvoiceSummary,
   estimateRiverSandTransportCharges,
   getSandVehicleLabel,
+  getStateSandPolicy,
+  INDIAN_STATE_SAND_POLICIES,
+  resolveIndianStateCode,
   resolveStockyardState,
   RIVER_SAND_CUSTOMER_VEHICLES,
-  RIVER_SAND_STOCKYARDS,
   SAND_CATEGORY_SLUG,
   validateRiverSandGeoFence,
   type CreateRiverSandBookingInput,
   type CreateSandCallbackInput,
+  type IndianStateCode,
   type PublicRiverSandPartnerOffer,
   type RiverSandBookingRecord,
   type RiverSandInvoiceSummary,
@@ -68,7 +71,7 @@ export interface StoredRiverSandPartner {
   storeLng: number | null;
   partnerUserId?: string | null;
   operatingStockyards: string[];
-  stockyardState: "AP" | "TS";
+  stockyardState: IndianStateCode;
   vehicleType: SandVehicleLoadKey;
   vehicleCapacityTonnes: number;
   vehicleRcNumber: string;
@@ -98,6 +101,9 @@ function ensureDataDir(filePath: string) {
 }
 
 function writeJsonSafe(filePath: string, data: unknown) {
+  if (process.env.VITEST === "true" || process.env.NODE_ENV === "test") {
+    return;
+  }
   try {
     ensureDataDir(filePath);
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
@@ -205,7 +211,7 @@ function mapDbPartner(row: any): StoredRiverSandPartner {
     storeLng: parseCoordinate(row.store?.longitude),
     partnerUserId: row.sellerProfile?.userId ?? null,
     operatingStockyards: Array.isArray(row.operatingStockyards) ? row.operatingStockyards : [],
-    stockyardState: (row.stockyardState === "TS" ? "TS" : "AP") as "AP" | "TS",
+    stockyardState: resolveIndianStateCode({ state: row.stockyardState }),
     vehicleType: row.vehicleType as SandVehicleLoadKey,
     vehicleCapacityTonnes: Number(row.vehicleCapacityTonnes ?? 10),
     vehicleRcNumber: row.vehicleRcNumber,
@@ -227,6 +233,7 @@ function computeDistanceFromStockyardOrStore(params: {
   customerLat?: number;
   customerLng?: number;
   stockyard?: string;
+  stockyardState?: IndianStateCode;
   operatingStockyards: string[];
   storeLat: number | null;
   storeLng: number | null;
@@ -234,16 +241,27 @@ function computeDistanceFromStockyardOrStore(params: {
   if (params.customerLat == null || params.customerLng == null) return null;
 
   const targetStockyard = params.stockyard || params.operatingStockyards[0] || "";
-  const stockyardMeta = RIVER_SAND_STOCKYARDS.find(
-    (s) => s.name.toLowerCase() === targetStockyard.trim().toLowerCase() && s.name !== "Other"
-  );
-  if (stockyardMeta) {
-    return calculateDistanceKm(
-      params.customerLat,
-      params.customerLng,
-      stockyardMeta.latitude,
-      stockyardMeta.longitude
-    );
+  const targetLower = targetStockyard.trim().toLowerCase();
+  if (targetLower && targetLower !== "other") {
+    const policiesToSearch = params.stockyardState
+      ? [INDIAN_STATE_SAND_POLICIES[params.stockyardState], ...Object.values(INDIAN_STATE_SAND_POLICIES)]
+      : Object.values(INDIAN_STATE_SAND_POLICIES);
+    for (const cfg of policiesToSearch) {
+      const sy = cfg.stockyards.find(
+        (s) =>
+          s.name.toLowerCase() === targetLower &&
+          s.latitude !== undefined &&
+          s.longitude !== undefined
+      );
+      if (sy && sy.latitude !== undefined && sy.longitude !== undefined) {
+        return calculateDistanceKm(
+          params.customerLat,
+          params.customerLng,
+          sy.latitude,
+          sy.longitude
+        );
+      }
+    }
   }
   if (params.storeLat !== null && params.storeLng !== null) {
     return calculateDistanceKm(
@@ -304,15 +322,16 @@ export async function listPublicRiverSandPartners(filters: {
   const normalizedDistrict = filters.district?.trim().toLowerCase();
   const normalizedStockyard = filters.stockyard?.trim().toLowerCase();
   const normalizedVehicle = filters.vehicleType?.trim().toLowerCase();
-  const normalizedState = filters.state?.trim().toLowerCase();
+  const requestedStateCode = filters.state?.trim()
+    ? resolveIndianStateCode({ state: filters.state })
+    : null;
 
   const filtered = partners.filter((partner) => {
-    if (normalizedState) {
-      const stateMatch =
-        partner.serviceableState.toLowerCase().includes(normalizedState) ||
-        (normalizedState.includes("andhra") && partner.stockyardState === "AP") ||
-        (normalizedState.includes("telangana") && partner.stockyardState === "TS");
-      if (!stateMatch) return false;
+    if (requestedStateCode) {
+      const partnerStateCode = resolveIndianStateCode({
+        state: partner.stockyardState || partner.serviceableState
+      });
+      if (partnerStateCode !== requestedStateCode) return false;
     }
     if (normalizedVehicle && partner.vehicleType.toLowerCase() !== normalizedVehicle) {
       return false;
@@ -341,6 +360,7 @@ export async function listPublicRiverSandPartners(filters: {
       customerLat: filters.latitude,
       customerLng: filters.longitude,
       stockyard: filters.stockyard,
+      stockyardState: partner.stockyardState,
       operatingStockyards: partner.operatingStockyards,
       storeLat: partner.storeLat,
       storeLng: partner.storeLng
@@ -416,8 +436,8 @@ export async function createSellerRiverSandPartner(
   },
   input: RiverSandTransportPartnerInput
 ): Promise<StoredRiverSandPartner> {
-  const normalizedServiceableState =
-    input.stockyardState === "TS" ? "Telangana" : "Andhra Pradesh";
+  const stateCode = resolveIndianStateCode({ state: input.stockyardState || store.state });
+  const normalizedServiceableState = getStateSandPolicy(stateCode).stateName;
   const nowIso = new Date().toISOString();
 
   try {
@@ -426,7 +446,7 @@ export async function createSellerRiverSandPartner(
         sellerProfileId,
         storeId: store.id,
         operatingStockyards: input.operatingStockyards,
-        stockyardState: input.stockyardState,
+        stockyardState: stateCode,
         vehicleType: input.vehicleType,
         vehicleCapacityTonnes: input.vehicleCapacityTonnes,
         vehicleRcNumber: input.vehicleRcNumber,
@@ -457,7 +477,7 @@ export async function createSellerRiverSandPartner(
       storeLat: parseCoordinate(store.latitude),
       storeLng: parseCoordinate(store.longitude),
       operatingStockyards: input.operatingStockyards,
-      stockyardState: input.stockyardState,
+      stockyardState: stateCode,
       vehicleType: input.vehicleType,
       vehicleCapacityTonnes: input.vehicleCapacityTonnes,
       vehicleRcNumber: input.vehicleRcNumber,
@@ -490,7 +510,10 @@ export async function updateSellerRiverSandPartner(
     if (!existing) {
       throw new HttpError(404, "RIVER_PARTNER_NOT_FOUND", "River sand transport service not found");
     }
-    const nextStockyardState = input.stockyardState ?? existing.stockyardState;
+    const nextStockyardState = resolveIndianStateCode({
+      state: input.stockyardState ?? existing.stockyardState
+    });
+    const nextStateName = getStateSandPolicy(nextStockyardState).stateName;
     const updated = await prisma.riverSandTransportPartner.update({
       where: { id },
       data: {
@@ -503,7 +526,7 @@ export async function updateSellerRiverSandPartner(
         hasActiveGps: input.hasActiveGps ?? existing.hasActiveGps,
         baseLoadingChargeInr: input.baseLoadingChargeInr ?? existing.baseLoadingChargeInr,
         perKmTransportRateInr: input.perKmTransportRateInr ?? existing.perKmTransportRateInr,
-        serviceableState: nextStockyardState === "TS" ? "Telangana" : "Andhra Pradesh",
+        serviceableState: nextStateName,
         serviceableDistricts: input.serviceableDistricts ?? existing.serviceableDistricts,
         serviceableMandals: input.serviceableMandals ?? existing.serviceableMandals,
         supportsAssistedBooking:
@@ -523,12 +546,14 @@ export async function updateSellerRiverSandPartner(
     if (!current) {
       throw new HttpError(404, "RIVER_PARTNER_NOT_FOUND", "River sand transport service not found");
     }
-    const nextStockyardState = (input.stockyardState ?? current.stockyardState) as "AP" | "TS";
+    const nextStockyardState = resolveIndianStateCode({
+      state: input.stockyardState ?? current.stockyardState
+    });
     const next: StoredRiverSandPartner = {
       ...current,
       ...input,
       stockyardState: nextStockyardState,
-      serviceableState: nextStockyardState === "TS" ? "Telangana" : "Andhra Pradesh",
+      serviceableState: getStateSandPolicy(nextStockyardState).stateName,
       updatedAt: new Date().toISOString()
     };
     saveFallbackRiverPartner(next);
@@ -585,6 +610,7 @@ function mapDbBooking(row: any): RiverSandBookingRecord {
       isAssistedBooking: Boolean(row.isAssistedBooking),
       govtOrderId: row.govtOrderId,
       pickupStockyard: row.pickupStockyard,
+      pickupState: row.pickupState,
       sandType: row.sandType,
       vehicleType: row.vehicleType,
       vehicleRcNumber: row.partner?.vehicleRcNumber ?? null,
@@ -690,11 +716,14 @@ export async function createRiverSandBooking(
 
   const bookingNumber = generateRiverBookingNumber();
   const status = input.isAssistedBooking ? "PENDING_ASSISTANCE" : "CONFIRMED";
+  const effectivePolicy = getStateSandPolicy(effectivePickupState);
+  const resolvedDeliveryState = input.deliveryState?.trim() || effectivePolicy.stateName;
   const invoiceSummary = buildRiverSandInvoiceSummary({
     bookingNumber,
     isAssistedBooking: input.isAssistedBooking,
     govtOrderId: input.govtOrderId,
     pickupStockyard: input.pickupStockyard,
+    pickupState: effectivePickupState,
     sandType: input.sandType,
     vehicleType: input.vehicleType,
     vehicleRcNumber: partner?.vehicleRcNumber ?? null,
@@ -720,7 +749,7 @@ export async function createRiverSandBooking(
         deliveryAddress: input.deliveryAddress,
         deliveryCity: input.deliveryCity,
         deliveryDistrict: input.deliveryDistrict,
-        deliveryState: input.deliveryState,
+        deliveryState: resolvedDeliveryState,
         deliveryPin: input.deliveryPin,
         estimatedDistanceKm: estimate.distanceKm,
         govtOrderId: input.isAssistedBooking ? null : input.govtOrderId?.trim() || null,

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { MapPin, Mountain, ShieldCheck, Truck } from "lucide-react";
+import { Crosshair, MapPin, Mountain, ShieldCheck, Truck } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Skeleton } from "../../../components/ui/Skeleton";
 import { marketplaceApi } from "../../../services/api";
 import {
+  getStateSandPolicy,
   SAND_CATEGORIES,
   SAND_CATEGORY_SLUG,
   type SandMetadata
@@ -14,6 +15,7 @@ import {
   getDeliveryLabel,
   getSelectedAddress
 } from "../../location/locationStore";
+import { detectCurrentGpsLocation } from "../../location/gpsLocation";
 import { cn } from "../../../lib/utils";
 import { SandProductCard } from "../components/SandProductCard";
 import { SandEmptyState } from "../components/SandEmptyState";
@@ -49,7 +51,43 @@ export function SandHubPage() {
   const [selectedChip, setSelectedChip] = useState<SandFilterChipId>("all");
   const [activeAddress, setActiveAddress] = useState(getSelectedAddress);
   const [deliveryLabel, setDeliveryLabel] = useState(getDeliveryLabel);
+  const [isDetectingGps, setIsDetectingGps] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const statePolicy = useMemo(
+    () =>
+      getStateSandPolicy({
+        state: activeAddress?.state,
+        postalCode: activeAddress?.postalCode,
+        city: activeAddress?.city,
+        district: activeAddress?.district
+      }),
+    [activeAddress]
+  );
+
+  const handleDetectGps = async () => {
+    setIsDetectingGps(true);
+    try {
+      const result = await detectCurrentGpsLocation();
+      if (result.ok) {
+        setActiveAddress(result.address);
+        setDeliveryLabel(getDeliveryLabel());
+        const resolved = getStateSandPolicy({
+          state: result.address.state,
+          postalCode: result.address.postalCode,
+          city: result.address.city,
+          district: result.address.district
+        });
+        showToast(
+          `Location updated: ${result.address.city}, ${resolved.stateName} (${resolved.riverTabBadge})`
+        );
+      } else {
+        showToast("Unable to access GPS. Please select your location manually.");
+      }
+    } finally {
+      setIsDetectingGps(false);
+    }
+  };
 
   useEffect(() => {
     const paramTab = searchParams.get("tab") === "river-sand" ? "river-sand" : "m-sand";
@@ -115,7 +153,7 @@ export function SandHubPage() {
   const riverPartnersQuery = useQuery({
     queryKey: [
       "river-sand-partners",
-      activeAddress?.state ?? "",
+      statePolicy.stateCode,
       activeAddress?.district ?? activeAddress?.city ?? "",
       activeAddress?.latitude ?? null,
       activeAddress?.longitude ?? null
@@ -123,7 +161,7 @@ export function SandHubPage() {
     queryFn: ({ signal }) =>
       marketplaceApi.riverSandPartners(
         {
-          state: activeAddress?.state,
+          state: statePolicy.stateCode,
           district: activeAddress?.district || activeAddress?.city,
           latitude: activeAddress?.latitude,
           longitude: activeAddress?.longitude
@@ -182,10 +220,10 @@ export function SandHubPage() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-etukas-red">
-                <Mountain size={12} /> Verified Sand &amp; Aggregates
+                <Mountain size={12} /> {statePolicy.stateName} Sand Hub
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                <ShieldCheck size={11} /> IS 383 &amp; AP Govt Free Sand Compliant
+                <ShieldCheck size={11} /> {statePolicy.complianceBadge}
               </span>
             </div>
             <h1 className="mt-1.5 text-xl font-black tracking-tight text-gray-900 sm:text-2xl">
@@ -198,23 +236,33 @@ export function SandHubPage() {
                 <strong className="font-extrabold text-gray-900">
                   {deliveryLabel}
                 </strong>
-                {activeAddress?.district && (
-                  <span className="text-gray-500">
-                    {" "}
-                    ({activeAddress.district}, {activeAddress.state || "AP"})
-                  </span>
-                )}
+                <span className="text-gray-500">
+                  {" "}
+                  ({activeAddress?.district ? `${activeAddress.district}, ` : ""}
+                  {statePolicy.stateName})
+                </span>
               </span>
             </p>
           </div>
 
-          <Link
-            to="/location"
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-gray-300 bg-white px-4 py-2 text-xs font-extrabold text-gray-800 transition hover:border-etukas-red/40 hover:text-etukas-red"
-          >
-            <MapPin size={14} className="text-etukas-red" />
-            <span>Change Location</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDetectGps}
+              disabled={isDetectingGps}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-60"
+            >
+              <Crosshair size={14} className={isDetectingGps ? "animate-spin" : ""} />
+              <span>{isDetectingGps ? "Detecting..." : "Detect State (GPS)"}</span>
+            </button>
+            <Link
+              to="/location"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-gray-300 bg-white px-4 py-2 text-xs font-extrabold text-gray-800 transition hover:border-etukas-red/40 hover:text-etukas-red"
+            >
+              <MapPin size={14} className="text-etukas-red" />
+              <span>Change Location</span>
+            </Link>
+          </div>
         </div>
 
         {/* 2-Tab Switcher */}
@@ -263,7 +311,7 @@ export function SandHubPage() {
             )}
           >
             <span className="text-xs font-black sm:text-sm">
-              River Sand Delivery
+              {statePolicy.riverTabTitle}
             </span>
             <span
               className={cn(
@@ -273,7 +321,7 @@ export function SandHubPage() {
                   : "bg-gray-200/80 text-gray-600"
               )}
             >
-              Govt Assisted
+              {statePolicy.riverTabBadge}
             </span>
           </button>
         </div>
@@ -282,6 +330,16 @@ export function SandHubPage() {
       {/* Tab 1: M-Sand & P-Sand (Direct Buy) */}
       {activeTab === "m-sand" ? (
         <section className="mt-5 space-y-4">
+          {/* State M-Sand Policy Highlight */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-950">
+            <span className="font-bold">
+              {statePolicy.stateName} Policy: <strong>{statePolicy.mSandHighlightBadge}</strong>
+            </span>
+            <span className="text-[11px] text-amber-800">
+              100% Legal Commercial E-Commerce Across All 28 States &amp; UTs
+            </span>
+          </div>
+
           {/* Horizontal Filter Chips */}
           <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
             {FILTER_CHIPS.map((chip) => {
@@ -330,6 +388,7 @@ export function SandHubPage() {
                   sandTab="m_sand"
                   activeAddress={activeAddress}
                   locationLabel={deliveryLabel}
+                  statePolicy={statePolicy}
                 />
               )}
             </div>
@@ -368,10 +427,10 @@ export function SandHubPage() {
             <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
               <div>
                 <p className="text-xs font-black uppercase tracking-wider text-emerald-700">
-                  AP Govt Free Sand Policy
+                  {statePolicy.complianceBadge}
                 </p>
                 <p className="mt-0.5 text-sm font-extrabold text-gray-900">
-                  Looking for River Sand? Book only Loading &amp; Transport (Sand Cost ₹0)
+                  Looking for River Sand in {statePolicy.stateName}? {statePolicy.complianceBannerTitle}
                 </p>
               </div>
               <button
@@ -379,7 +438,7 @@ export function SandHubPage() {
                 onClick={() => switchTab("river-sand")}
                 className="shrink-0 rounded-xl border border-etukas-red px-4 py-2 text-xs font-black text-etukas-red transition hover:bg-etukas-red hover:text-white"
               >
-                Switch to River Sand Delivery →
+                Open {statePolicy.riverTabTitle} →
               </button>
             </div>
           </div>
@@ -409,11 +468,12 @@ export function SandHubPage() {
           </div>
         </section>
       ) : (
-        /* Tab 2: River Sand Delivery (Govt Assisted) */
+        /* Tab 2: State-Specific River Sand Model */
         <section className="mt-5">
           <RiverSandBookingSection
             activeAddress={activeAddress}
             locationLabel={deliveryLabel}
+            statePolicy={statePolicy}
             partners={riverPartnersQuery.data ?? []}
             isLoadingPartners={riverPartnersQuery.isLoading}
           />
