@@ -28,6 +28,8 @@ import type {
   SellerCementListingInput,
   SandMetadata,
   SellerSandProductInput,
+  AggregateMetadata,
+  SellerAggregateProductInput,
   RiverSandTransportPartnerInput,
   PublicRiverSandPartnerOffer,
   CreateRiverSandBookingInput,
@@ -371,6 +373,7 @@ export type ProductListParams = {
   category?: string;
   subCategory?: string;
   sandCategory?: string;
+  aggregateSize?: string;
   vehicleLoad?: string;
   brand?: string;
   storeId?: string;
@@ -388,6 +391,7 @@ function buildProductsQueryString(params?: ProductListParams): string {
   if (params?.category) query.set("category", params.category);
   if (params?.subCategory) query.set("subCategory", params.subCategory);
   if (params?.sandCategory) query.set("sandCategory", params.sandCategory);
+  if (params?.aggregateSize) query.set("aggregateSize", params.aggregateSize);
   if (params?.vehicleLoad) query.set("vehicleLoad", params.vehicleLoad);
   if (params?.brand) query.set("brand", params.brand);
   if (params?.storeId) query.set("storeId", params.storeId);
@@ -825,6 +829,16 @@ export const marketplaceApi = {
       method: "PATCH",
       body: JSON.stringify(body)
     }),
+  sellerCreateAggregateListing: (body: SellerAggregateProductInput) =>
+    api<SellerProductListing>("/seller/aggregate-products", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  sellerUpdateAggregateListing: (listingId: string, body: SellerAggregateProductInput) =>
+    api<SellerProductListing>(`/seller/aggregate-products/${encodeURIComponent(listingId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body)
+    }),
   sellerRiverSandServices: (options?: RequestOptions) =>
     api<PublicRiverSandPartnerOffer[]>("/seller/river-sand-services", { signal: options?.signal }),
   sellerCreateRiverSandService: (body: RiverSandTransportPartnerInput) =>
@@ -1094,6 +1108,12 @@ export type StoreProduct = {
   deliveryRadiusKm?: number;
   distanceKm?: number | null;
   isDeliverable?: boolean;
+  alsoSuppliesSand?: boolean;
+  sellerCompliance?: {
+    verifiedCrusherOrMdl: boolean;
+    hasMdlLicense: boolean;
+    hasGstin: boolean;
+  };
   updatedAt?: string;
   store: Store;
   product: {
@@ -1106,6 +1126,7 @@ export type StoreProduct = {
     bricksMetadata?: BricksMetadata | null;
     cementMetadata?: CementMetadata | null;
     sandMetadata?: SandMetadata | null;
+    aggregateMetadata?: AggregateMetadata | null;
     tmtMetadata?: unknown;
     images: { id?: string; productId?: string; url: string; altText: string }[];
     category: Category;
@@ -1262,6 +1283,7 @@ export type SellerProfileFull = {
   businessName: string;
   businessType: string;
   gstin?: string | null;
+  crusherOrMdlLicense?: string | null;
   verificationStatus: string;
   rejectionReason?: string | null;
   registrationStep: number;
@@ -1305,6 +1327,7 @@ export type SellerProductListing = {
     bricksMetadata?: BricksMetadata | null;
     cementMetadata?: CementMetadata | null;
     sandMetadata?: SandMetadata | null;
+    aggregateMetadata?: AggregateMetadata | null;
     variants?: TmtVariant[];
     images: { id: string; url: string; altText: string; sortOrder: number; metadata?: { imageData?: string; mimeType?: string; sizeBytes?: number } | null }[];
     category: Category;

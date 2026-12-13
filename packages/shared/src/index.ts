@@ -8,3 +8,4 @@ export * from "./tmt.js";
 export * from "./bricks.js";
 export * from "./cement.js";
 export * from "./sand.js";
+export * from "./aggregates.js";

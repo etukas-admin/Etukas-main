@@ -226,6 +226,9 @@ export function ProductsPage() {
   if (category === "sand-aggregates" && !q && !storeId) {
     return <Navigate to="/products/sand-aggregates" replace />;
   }
+  if (category === "stones-aggregates" && !q && !storeId) {
+    return <Navigate to="/products/stones-aggregates" replace />;
+  }
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 lg:px-6">

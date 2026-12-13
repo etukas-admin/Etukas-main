@@ -41,6 +41,11 @@ import {
   type SandVehicleLoadKey
 } from "../../types/sand";
 import {
+  AGGREGATE_VEHICLE_LOADS,
+  type AggregateMetadata,
+  type AggregateVehicleLoadKey
+} from "../../types/aggregates";
+import {
   buildBricksCheckoutFields,
   resolveBricksMetaFromStoreProduct
 } from "../bricks/bricksCheckoutHelper";
@@ -139,6 +144,30 @@ export function ProductDetailsView({
     return null;
   }, [product.product.cementMetadata, product.product.tmtMetadata]);
 
+  const aggregateMeta: AggregateMetadata | null = useMemo(() => {
+    const direct = product.product.aggregateMetadata;
+    if (direct && direct.aggregate_size) return direct;
+    const raw = product.product.tmtMetadata as (AggregateMetadata & { _kind?: string }) | undefined;
+    if (raw && (raw._kind === "aggregates" || raw.aggregate_size)) return raw;
+    return null;
+  }, [product.product.aggregateMetadata, product.product.tmtMetadata]);
+
+  const enabledAggregateVehicleLoads = useMemo(() => {
+    if (!aggregateMeta?.vehicle_load_pricing) return [];
+    return AGGREGATE_VEHICLE_LOADS.filter((v) => {
+      const entry = aggregateMeta.vehicle_load_pricing[v.key];
+      return Boolean(entry?.enabled && entry.price_inr > 0);
+    }).map((v) => ({
+      key: v.key,
+      label: v.label,
+      priceInr: aggregateMeta.vehicle_load_pricing[v.key]!.price_inr
+    }));
+  }, [aggregateMeta]);
+
+  const [selectedAggregateLoad, setSelectedAggregateLoad] = useState<
+    AggregateVehicleLoadKey | "unit"
+  >("unit");
+
   const sandMeta: SandMetadata | null = useMemo(() => {
     const direct = product.product.sandMetadata;
     if (direct && direct.sand_category) return direct;
@@ -236,6 +265,14 @@ export function ProductDetailsView({
   const unitBasePriceMinor = product.priceMinor;
 
   const adjustedUnitBasePrice = useMemo(() => {
+    if (aggregateMeta && selectedAggregateLoad !== "unit") {
+      const matchedLoad = enabledAggregateVehicleLoads.find(
+        (l) => l.key === selectedAggregateLoad
+      );
+      if (matchedLoad) {
+        return Math.max(100, Math.round(matchedLoad.priceInr * 100));
+      }
+    }
     if (sandMeta && selectedSandLoad !== "unit") {
       const matchedLoad = enabledSandVehicleLoads.find((l) => l.key === selectedSandLoad);
       if (matchedLoad) {
@@ -257,10 +294,13 @@ export function ProductDetailsView({
     }
     return unitBasePriceMinor;
   }, [
+    aggregateMeta,
+    enabledAggregateVehicleLoads,
     enabledSandVehicleLoads,
     isCement,
     isIronBar,
     sandMeta,
+    selectedAggregateLoad,
     selectedCementVariant,
     selectedGrade,
     selectedIronSize,
@@ -478,6 +518,20 @@ export function ProductDetailsView({
       storeId: product.store.id,
       storeName: product.store.name || "Etukas Verified Partner Store",
       ...buildBricksCheckoutFields(product, activeAddress),
+      ...(aggregateMeta && selectedAggregateLoad !== "unit"
+        ? (() => {
+            const matchedLoad = enabledAggregateVehicleLoads.find(
+              (l) => l.key === selectedAggregateLoad
+            );
+            return matchedLoad
+              ? {
+                  variantId: matchedLoad.key,
+                  variantLabel: matchedLoad.label,
+                  unit: "Load"
+                }
+              : {};
+          })()
+        : {}),
       ...(sandMeta && selectedSandLoad !== "unit"
         ? (() => {
             const matchedLoad = enabledSandVehicleLoads.find(
@@ -808,6 +862,74 @@ export function ProductDetailsView({
                           </label>
                         );
                       })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Crushed Stone / Aggregates Vehicle Load & Quality Section */}
+              {aggregateMeta && (
+                <div className="mt-5 rounded-xl border border-stone-200 bg-stone-50/60 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-gray-900">
+                      Aggregate Size &amp; Vehicle Load Options
+                    </span>
+                    <span className="rounded-full bg-etukas-red px-2.5 py-0.5 text-[11px] font-black text-white">
+                      {aggregateMeta.size_badge}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {aggregateMeta.quality_badges.map((badge) => (
+                      <span
+                        key={badge}
+                        className="rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[10px] font-bold text-gray-700"
+                      >
+                        {badge}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs font-semibold text-gray-700">
+                    Transport Charges:{" "}
+                    {aggregateMeta.transport_charge_mode === "extra_per_km" &&
+                    aggregateMeta.transport_rate_per_km_inr > 0
+                      ? `Extra ₹${aggregateMeta.transport_rate_per_km_inr}/km from crusher`
+                      : "Included in price"}{" "}
+                    • Delivery radius: {aggregateMeta.delivery_radius_km} km
+                  </p>
+                  {aggregateMeta.transit_pass_included && (
+                    <p className="mt-1 text-[11px] font-bold text-emerald-700">
+                      ✓ Valid Transit Pass / Waybill &amp; GST Invoice included with every load
+                    </p>
+                  )}
+                  {enabledAggregateVehicleLoads.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {aggregateMeta.pricing_unit !== "vehicle_load" && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedAggregateLoad("unit")}
+                          className={`rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                            selectedAggregateLoad === "unit"
+                              ? "border-etukas-red bg-white text-etukas-red ring-2 ring-etukas-red"
+                              : "border-gray-200 bg-white text-gray-700"
+                          }`}
+                        >
+                          Base Rate ({formatMoney(unitBasePriceMinor)}/{product.product.unit})
+                        </button>
+                      )}
+                      {enabledAggregateVehicleLoads.map((load) => (
+                        <button
+                          key={load.key}
+                          type="button"
+                          onClick={() => setSelectedAggregateLoad(load.key)}
+                          className={`rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                            selectedAggregateLoad === load.key
+                              ? "border-etukas-red bg-white text-etukas-red ring-2 ring-etukas-red"
+                              : "border-gray-200 bg-white text-gray-700"
+                          }`}
+                        >
+                          {load.label} • ₹{load.priceInr.toLocaleString("en-IN")}
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>

@@ -11,10 +11,16 @@ import {
   type OrderRecord
 } from "../orders/orders.routes.js";
 import {
+  AGGREGATE_VEHICLE_LOADS,
+  AGGREGATES_CATEGORY_SLUG,
   BRICKS_BREAKAGE_NOTE,
   BRICKS_CATEGORY_SLUG,
+  buildAggregateQualityBadges,
   calcWeightPerMeterKg,
   CEMENT_CATEGORY_SLUG,
+  getAggregatePricingUnitShort,
+  getAggregateSizeBadge,
+  getAggregateSizeLabel,
   getSandCategoryLabel,
   getSandQualityBadge,
   isBatchDateFresh,
@@ -23,12 +29,14 @@ import {
   riverSandTransportPartnerSchema,
   SAND_CATEGORY_SLUG,
   SAND_VEHICLE_LOADS,
+  sellerAggregateProductSchema,
   sellerBricksListingSchema,
   sellerCementListingSchema,
   sellerSandProductSchema,
   sellerTmtListingSchema,
   sellerTmtQuickRateSchema,
   TMT_CATEGORY_SLUG,
+  type AggregateMetadata,
   type BricksMetadata,
   type BricksVariant,
   type CementMetadata,
@@ -71,6 +79,11 @@ import {
   updateRiverSandBookingStatus,
   updateSellerRiverSandPartner
 } from "../sand/sand.store.js";
+import {
+  getFallbackAggregateListingById,
+  isMissingAggregatesSchemaError,
+  saveFallbackAggregateListing
+} from "../aggregates/aggregates.store.js";
 
 export const sellerRouter = Router();
 sellerRouter.use(requireAuth, requireRole(Role.SELLER, Role.MANUFACTURER, Role.ADMIN));
@@ -113,21 +126,47 @@ const categoryInfo: Record<z.infer<typeof newMaterialSchema>["category"], { name
 
 async function sellerProfile(userId: string, email?: string) {
   let profile: any = null;
+  const profileWhere = {
+    OR: [
+      { userId },
+      { id: userId },
+      ...(email ? [{ user: { email: { equals: email, mode: "insensitive" as const } } }] : [])
+    ]
+  };
   try {
     profile = await prisma.sellerProfile.findFirst({
-      where: {
-        OR: [
-          { userId },
-          { id: userId },
-          ...(email ? [{ user: { email: { equals: email, mode: "insensitive" as const } } }] : [])
-        ]
-      },
+      where: profileWhere,
       include: {
         user: { select: { name: true, email: true, mobile: true } },
         stores: true
       }
     });
-  } catch {
+  } catch (err) {
+    if (isMissingAggregatesSchemaError(err)) {
+      try {
+        profile = await prisma.sellerProfile.findFirst({
+          where: profileWhere,
+          select: {
+            id: true,
+            sellerId: true,
+            userId: true,
+            contactPerson: true,
+            businessName: true,
+            businessType: true,
+            gstin: true,
+            verificationStatus: true,
+            rejectionReason: true,
+            registrationStep: true,
+            createdAt: true,
+            updatedAt: true,
+            user: { select: { name: true, email: true, mobile: true } },
+            stores: true
+          }
+        });
+      } catch {
+        // DB offline, fall through
+      }
+    }
     // DB offline, fall through
   }
 
@@ -372,22 +411,30 @@ function formatSellerListing(listing: any) {
   const fallbackBricks = getFallbackBricksListingById(listing.id);
   const fallbackCement = getFallbackCementListingById(listing.id);
   const fallbackSand = getFallbackSandListingById(listing.id);
+  const fallbackAggregate = getFallbackAggregateListingById(listing.id);
   const rawMeta = listing.product?.tmtMetadata as Record<string, any> | null | undefined;
   const rawSandAttr = listing.product?.sandAttributes as Record<string, any> | null | undefined;
+  const rawAggAttr = listing.product?.aggregateAttributes as Record<string, any> | null | undefined;
   const catSlug = listing.product?.category?.slug;
   const isBricks = rawMeta?._kind === "bricks" || catSlug === BRICKS_CATEGORY_SLUG;
   const isCement = rawMeta?._kind === "cement" || catSlug === CEMENT_CATEGORY_SLUG;
+  const isAggregates =
+    rawAggAttr?._kind === "aggregates" ||
+    Boolean(listing.product?.aggregateSize) ||
+    rawMeta?._kind === "aggregates" ||
+    catSlug === AGGREGATES_CATEGORY_SLUG;
   const isSand =
-    rawSandAttr?._kind === "sand" ||
-    rawMeta?._kind === "sand" ||
-    catSlug === SAND_CATEGORY_SLUG;
+    !isAggregates &&
+    (rawSandAttr?._kind === "sand" ||
+      rawMeta?._kind === "sand" ||
+      catSlug === SAND_CATEGORY_SLUG);
 
-  const mappedVariants = !isBricks && !isCement && !isSand
+  const mappedVariants = !isBricks && !isCement && !isSand && !isAggregates
     ? mapDbVariantsToTmt(listing.product?.variants) ?? fallbackTmt?.variants
     : undefined;
 
   const resolvedTmtMetadata =
-    isBricks || isCement || isSand
+    isBricks || isCement || isSand || isAggregates
       ? null
       : (rawMeta as TmtMetadata | null | undefined) ?? fallbackTmt?.metadata ?? null;
   const resolvedBricksMetadata = isBricks
@@ -398,6 +445,12 @@ function formatSellerListing(listing: any) {
   const resolvedCementMetadata = isCement
     ? ((rawMeta?._kind === "cement" ? (rawMeta as CementMetadata) : null) ??
         fallbackCement?.metadata ??
+        null)
+    : null;
+  const resolvedAggregateMetadata = isAggregates
+    ? ((rawAggAttr as AggregateMetadata | null | undefined) ??
+        (rawMeta?._kind === "aggregates" ? (rawMeta as AggregateMetadata) : null) ??
+        fallbackAggregate?.metadata ??
         null)
     : null;
   const resolvedSandMetadata = isSand
@@ -416,6 +469,7 @@ function formatSellerListing(listing: any) {
       bricksMetadata: resolvedBricksMetadata,
       cementMetadata: resolvedCementMetadata,
       sandMetadata: resolvedSandMetadata,
+      aggregateMetadata: resolvedAggregateMetadata,
       ...(mappedVariants ? { variants: mappedVariants } : {}),
       images: (listing.product?.images ?? []).map((img: any) => ({
         id: img.id,
@@ -441,7 +495,7 @@ sellerRouter.get("/products", async (req, res, next) => {
         orderBy: { updatedAt: "desc" }
       });
     } catch (err) {
-      if (isMissingTmtSchemaError(err)) {
+      if (isMissingTmtSchemaError(err) || isMissingAggregatesSchemaError(err)) {
         try {
           listings = await prisma.storeProduct.findMany({
             where: { store: { sellerProfileId: profile.id } },
@@ -449,7 +503,7 @@ sellerRouter.get("/products", async (req, res, next) => {
             orderBy: { updatedAt: "desc" }
           });
         } catch (err2) {
-          if (!isMissingColumnError(err2, "deliveryRadiusKm")) throw err2;
+          if (!isMissingColumnError(err2, "deliveryRadiusKm") && !isMissingAggregatesSchemaError(err2)) throw err2;
           listings = await prisma.storeProduct.findMany({
             where: { store: { sellerProfileId: profile.id } },
             select: SELLER_LISTING_LEGACY_SELECT,
@@ -669,6 +723,15 @@ sellerRouter.patch("/products/:id", async (req, res, next) => {
         ...fallbackCement,
         isActive: updated.isActive,
         deliveryRadiusKm: updated.deliveryRadiusKm ?? fallbackCement.deliveryRadiusKm,
+        updatedAt: new Date().toISOString()
+      });
+    }
+    const fallbackAggregate = getFallbackAggregateListingById(listing.id);
+    if (fallbackAggregate) {
+      saveFallbackAggregateListing({
+        ...fallbackAggregate,
+        isActive: updated.isActive,
+        deliveryRadiusKm: updated.deliveryRadiusKm ?? fallbackAggregate.deliveryRadiusKm,
         updatedAt: new Date().toISOString()
       });
     }
@@ -2344,6 +2407,422 @@ sellerRouter.patch("/sand-products/:listingId", async (req, res, next) => {
       deliveryRadiusKm: resolvedRadiusKm,
       isActive: updated.isActive,
       metadata: sandMetadata,
+      updatedAt: new Date().toISOString()
+    });
+
+    return sendOk(res, formatSellerListing(updated));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ─── Crushed Stone / Aggregates Seller Configurator Endpoints ─────────────────
+
+function buildAggregateMetadataFromInput(
+  input: ReturnType<typeof sellerAggregateProductSchema.parse>,
+  resolvedGstin: string,
+  resolvedMdlLicense: string
+): AggregateMetadata {
+  const vehicleLoadPricing: AggregateMetadata["vehicle_load_pricing"] = {};
+  for (const loadDef of AGGREGATE_VEHICLE_LOADS) {
+    const incoming = input.vehicleLoads?.[loadDef.key];
+    if (incoming && incoming.enabled && incoming.priceInr > 0) {
+      vehicleLoadPricing[loadDef.key] = {
+        enabled: true,
+        price_inr: Math.round(incoming.priceInr),
+        capacity_tonnes: loadDef.capacityTonnes,
+        label: loadDef.label
+      };
+    }
+  }
+
+  return {
+    _kind: "aggregates",
+    aggregate_size: input.aggregateSize,
+    size_badge: getAggregateSizeBadge(input.aggregateSize),
+    crushing_type: input.crushingType,
+    is_383_compliant: input.is383Compliant,
+    quality_badges: buildAggregateQualityBadges(input.crushingType, input.is383Compliant),
+    pricing_unit: input.pricingUnit,
+    base_price_inr: Math.round(input.basePriceInr),
+    vehicle_load_pricing: vehicleLoadPricing,
+    transport_charge_mode: input.transportChargeMode,
+    transport_rate_per_km_inr:
+      input.transportChargeMode === "extra_per_km"
+        ? Math.max(0, Math.round(input.transportRatePerKmInr))
+        : 0,
+    delivery_radius_km: input.deliveryRadiusKm,
+    moq_value: Math.max(1, Math.round(input.moqValue)),
+    moq_unit: input.moqUnit,
+    transit_pass_included: input.transitPassIncluded,
+    crusher_or_mdl_license: resolvedMdlLicense || null,
+    gstin: resolvedGstin || null,
+    in_stock: input.inStock,
+    updated_at: new Date().toISOString()
+  };
+}
+
+async function resolveAndPersistAggregateCompliance(
+  profile: any,
+  input: { gstin?: string; crusherOrMdlLicense?: string }
+): Promise<{ resolvedGstin: string; resolvedMdlLicense: string }> {
+  const incomingGstin = input.gstin?.trim().toUpperCase() || "";
+  const incomingMdl = input.crusherOrMdlLicense?.trim().toUpperCase() || "";
+
+  if (incomingGstin && incomingGstin.length < 10) {
+    throw new HttpError(
+      400,
+      "INVALID_GSTIN",
+      "Partner GSTIN must be at least 10 characters if provided."
+    );
+  }
+  if (incomingMdl && incomingMdl.length < 4) {
+    throw new HttpError(
+      400,
+      "INVALID_MDL_LICENSE",
+      "Crusher Permit / MDL Number must be at least 4 characters if provided."
+    );
+  }
+
+  const resolvedGstin = incomingGstin || (profile.gstin?.trim() || "").toUpperCase();
+  const resolvedMdlLicense =
+    incomingMdl || ((profile as any).crusherOrMdlLicense?.trim() || "").toUpperCase();
+
+  const shouldSaveGstin = Boolean(
+    resolvedGstin && resolvedGstin !== (profile.gstin ?? "").toUpperCase()
+  );
+  const shouldSaveMdl = Boolean(
+    resolvedMdlLicense &&
+      resolvedMdlLicense !== ((profile as any).crusherOrMdlLicense ?? "").toUpperCase()
+  );
+
+  if (shouldSaveGstin || shouldSaveMdl) {
+    try {
+      await prisma.sellerProfile.update({
+        where: { id: profile.id },
+        data: {
+          ...(shouldSaveGstin ? { gstin: resolvedGstin } : {}),
+          ...(shouldSaveMdl ? { crusherOrMdlLicense: resolvedMdlLicense } : {})
+        }
+      });
+    } catch (err) {
+      if (!isMissingAggregatesSchemaError(err)) throw err;
+      if (shouldSaveGstin) {
+        await prisma.sellerProfile.update({
+          where: { id: profile.id },
+          data: { gstin: resolvedGstin }
+        });
+      }
+    }
+  }
+
+  return { resolvedGstin, resolvedMdlLicense };
+}
+
+function resolveAggregateStorePriceMinor(meta: AggregateMetadata): number {
+  if (meta.base_price_inr > 0) {
+    return Math.round(meta.base_price_inr * 100);
+  }
+  const enabledPrices = Object.values(meta.vehicle_load_pricing ?? {})
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry?.enabled && entry.price_inr > 0))
+    .map((entry) => entry.price_inr);
+  if (enabledPrices.length > 0) {
+    return Math.round(Math.min(...enabledPrices) * 100);
+  }
+  return 100;
+}
+
+sellerRouter.post("/aggregate-products", async (req, res, next) => {
+  try {
+    const input = sellerAggregateProductSchema.parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const profileStores = Array.isArray((profile as any).stores) ? (profile as any).stores : [];
+    const store =
+      profileStores[0] ??
+      (await prisma.store.findFirst({
+        where: { sellerProfileId: profile.id },
+        orderBy: { createdAt: "asc" }
+      }));
+    if (!store) throw new HttpError(404, "STORE_NOT_FOUND", "Store not found");
+
+    const approved = profile.verificationStatus === VerificationStatus.APPROVED;
+    if (approved && !store.isActive) {
+      throw new HttpError(
+        409,
+        "STORE_INACTIVE",
+        "Your partner account is approved, but the store is inactive. Contact Etukas support."
+      );
+    }
+
+    const { resolvedGstin, resolvedMdlLicense } =
+      await resolveAndPersistAggregateCompliance(profile, input);
+
+    const parsedImage = parseSellerBase64Image(input.imageBase64);
+    const dbCategory = await prisma.category.upsert({
+      where: { slug: AGGREGATES_CATEGORY_SLUG },
+      update: { isActive: true },
+      create: {
+        name: "Stone / Aggregate",
+        slug: AGGREGATES_CATEGORY_SLUG,
+        icon: "Mountain",
+        isActive: true
+      }
+    });
+
+    const aggregateMetadata = buildAggregateMetadataFromInput(
+      input,
+      resolvedGstin,
+      resolvedMdlLicense
+    );
+    const sizeLabel = getAggregateSizeLabel(input.aggregateSize);
+    const productName = input.title?.trim() || `Crushed Stone ${sizeLabel}`;
+    const productId = randomUUID();
+    const imageId = parsedImage ? randomUUID() : undefined;
+    const sku = `AGG-${input.aggregateSize.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6)}-${randomUUID().slice(0, 5).toUpperCase()}`;
+    const productSlug = `crushed-stone-${input.aggregateSize.replace(/_/g, "-")}-${randomUUID().slice(0, 8)}`;
+    const priceMinor = resolveAggregateStorePriceMinor(aggregateMetadata);
+    const unitText = getAggregatePricingUnitShort(input.pricingUnit);
+    const descriptionText =
+      input.description?.trim() ||
+      `${aggregateMetadata.quality_badges.join(" • ")} • MOQ ${aggregateMetadata.moq_value} ${aggregateMetadata.moq_unit} • ${
+        aggregateMetadata.transport_charge_mode === "included"
+          ? "Transport included"
+          : `Transport ₹${aggregateMetadata.transport_rate_per_km_inr}/km extra`
+      }`;
+
+    const imageCreateBlock =
+      parsedImage && imageId
+        ? {
+            images: {
+              create: {
+                id: imageId,
+                url: `/api/v1/products/${productId}/images/${imageId}`,
+                altText: productName,
+                sortOrder: 0,
+                metadata: {
+                  imageData: parsedImage.buffer.toString("base64"),
+                  mimeType: parsedImage.mimeType,
+                  sizeBytes: parsedImage.sizeBytes
+                }
+              }
+            }
+          }
+        : {};
+
+    const stockQty = input.inStock ? Math.max(500, aggregateMetadata.moq_value * 25) : 0;
+    const resolvedRadiusKm = input.deliveryRadiusKm ?? store.serviceRadiusKm ?? 30;
+
+    let listing: any;
+    try {
+      listing = await prisma.storeProduct.create({
+        data: {
+          sku,
+          priceMinor,
+          discountMinor: 0,
+          stockQuantity: stockQty,
+          minOrderQuantity: aggregateMetadata.moq_value,
+          deliveryEta: input.deliveryEta,
+          deliveryRadiusKm: resolvedRadiusKm,
+          isActive: approved && input.inStock,
+          store: { connect: { id: store.id } },
+          product: {
+            create: {
+              id: productId,
+              categoryId: dbCategory.id,
+              name: productName,
+              slug: productSlug,
+              brand: store.name,
+              description: descriptionText,
+              unit: unitText,
+              tmtMetadata: aggregateMetadata as any,
+              aggregateSize: input.aggregateSize,
+              crushingType: input.crushingType,
+              pricingUnit: input.pricingUnit,
+              vehicleLoadPricing: aggregateMetadata.vehicle_load_pricing as any,
+              transitPassIncluded: input.transitPassIncluded,
+              aggregateAttributes: aggregateMetadata as any,
+              ...imageCreateBlock
+            }
+          }
+        },
+        include: SELLER_LISTING_INCLUDE
+      });
+    } catch (err) {
+      if (
+        !isMissingAggregatesSchemaError(err) &&
+        !isMissingTmtSchemaError(err) &&
+        !isMissingColumnError(err, "deliveryRadiusKm")
+      ) {
+        throw err;
+      }
+      listing = await prisma.storeProduct.create({
+        data: {
+          sku,
+          priceMinor,
+          discountMinor: 0,
+          stockQuantity: stockQty,
+          minOrderQuantity: aggregateMetadata.moq_value,
+          deliveryEta: input.deliveryEta,
+          isActive: approved && input.inStock,
+          store: { connect: { id: store.id } },
+          product: {
+            create: {
+              id: productId,
+              categoryId: dbCategory.id,
+              name: productName,
+              slug: productSlug,
+              brand: store.name,
+              description: descriptionText,
+              unit: unitText,
+              tmtMetadata: aggregateMetadata as any,
+              ...imageCreateBlock
+            }
+          }
+        },
+        select: SELLER_LISTING_LEGACY_SELECT
+      });
+    }
+
+    saveFallbackAggregateListing({
+      listingId: listing.id,
+      productId: listing.productId,
+      sellerProfileId: profile.id,
+      storeId: store.id,
+      title: productName,
+      description: descriptionText,
+      priceMinor,
+      deliveryRadiusKm: resolvedRadiusKm,
+      isActive: listing.isActive,
+      metadata: aggregateMetadata,
+      updatedAt: new Date().toISOString()
+    });
+
+    return sendCreated(res, formatSellerListing(listing));
+  } catch (error) {
+    next(error);
+  }
+});
+
+sellerRouter.patch("/aggregate-products/:listingId", async (req, res, next) => {
+  try {
+    const input = sellerAggregateProductSchema.parse(req.body);
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const listing = await prisma.storeProduct.findFirst({
+      where: { id: req.params.listingId, store: { sellerProfileId: profile.id } },
+      include: { store: true, product: { include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } } } }
+    });
+    if (!listing) throw new HttpError(404, "LISTING_NOT_FOUND", "Aggregate listing not found");
+
+    const { resolvedGstin, resolvedMdlLicense } =
+      await resolveAndPersistAggregateCompliance(profile, input);
+
+    const aggregateMetadata = buildAggregateMetadataFromInput(
+      input,
+      resolvedGstin,
+      resolvedMdlLicense
+    );
+    const sizeLabel = getAggregateSizeLabel(input.aggregateSize);
+    const productName = input.title?.trim() || `Crushed Stone ${sizeLabel}`;
+    const priceMinor = resolveAggregateStorePriceMinor(aggregateMetadata);
+    const unitText = getAggregatePricingUnitShort(input.pricingUnit);
+    const descriptionText =
+      input.description?.trim() ||
+      `${aggregateMetadata.quality_badges.join(" • ")} • MOQ ${aggregateMetadata.moq_value} ${aggregateMetadata.moq_unit}`;
+    const parsedImage = parseSellerBase64Image(input.imageBase64);
+    const approved = profile.verificationStatus === VerificationStatus.APPROVED;
+    const stockQty = input.inStock ? Math.max(500, aggregateMetadata.moq_value * 25) : 0;
+    const resolvedRadiusKm = input.deliveryRadiusKm ?? listing.deliveryRadiusKm ?? 30;
+
+    if (parsedImage) {
+      const imageId = randomUUID();
+      await prisma.productImage.deleteMany({ where: { productId: listing.productId } });
+      await prisma.productImage.create({
+        data: {
+          id: imageId,
+          productId: listing.productId,
+          url: `/api/v1/products/${listing.productId}/images/${imageId}`,
+          altText: productName,
+          sortOrder: 0,
+          metadata: {
+            imageData: parsedImage.buffer.toString("base64"),
+            mimeType: parsedImage.mimeType,
+            sizeBytes: parsedImage.sizeBytes
+          }
+        }
+      });
+    }
+
+    try {
+      await prisma.product.update({
+        where: { id: listing.productId },
+        data: {
+          name: productName,
+          description: descriptionText,
+          unit: unitText,
+          tmtMetadata: aggregateMetadata as any,
+          aggregateSize: input.aggregateSize,
+          crushingType: input.crushingType,
+          pricingUnit: input.pricingUnit,
+          vehicleLoadPricing: aggregateMetadata.vehicle_load_pricing as any,
+          transitPassIncluded: input.transitPassIncluded,
+          aggregateAttributes: aggregateMetadata as any
+        }
+      });
+    } catch (err) {
+      if (!isMissingAggregatesSchemaError(err) && !isMissingTmtSchemaError(err)) throw err;
+      await prisma.product.update({
+        where: { id: listing.productId },
+        data: {
+          name: productName,
+          description: descriptionText,
+          unit: unitText,
+          tmtMetadata: aggregateMetadata as any
+        }
+      });
+    }
+
+    let updated: any;
+    try {
+      updated = await prisma.storeProduct.update({
+        where: { id: listing.id },
+        data: {
+          priceMinor,
+          stockQuantity: stockQty,
+          minOrderQuantity: aggregateMetadata.moq_value,
+          deliveryEta: input.deliveryEta,
+          deliveryRadiusKm: resolvedRadiusKm,
+          isActive: approved && input.inStock
+        },
+        include: SELLER_LISTING_INCLUDE
+      });
+    } catch (err) {
+      if (!isMissingAggregatesSchemaError(err) && !isMissingColumnError(err, "deliveryRadiusKm")) {
+        throw err;
+      }
+      updated = await prisma.storeProduct.update({
+        where: { id: listing.id },
+        data: {
+          priceMinor,
+          stockQuantity: stockQty,
+          minOrderQuantity: aggregateMetadata.moq_value,
+          deliveryEta: input.deliveryEta,
+          isActive: approved && input.inStock
+        },
+        select: SELLER_LISTING_LEGACY_SELECT
+      });
+    }
+
+    saveFallbackAggregateListing({
+      listingId: listing.id,
+      productId: listing.productId,
+      sellerProfileId: profile.id,
+      storeId: listing.storeId,
+      title: productName,
+      description: descriptionText,
+      priceMinor,
+      deliveryRadiusKm: resolvedRadiusKm,
+      isActive: updated.isActive,
+      metadata: aggregateMetadata,
       updatedAt: new Date().toISOString()
     });
 

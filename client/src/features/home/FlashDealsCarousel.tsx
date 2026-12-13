@@ -30,6 +30,7 @@ export function FlashDealsCarousel({ products, isLoading, locationCity, onProduc
       slug === "steel-iron-bars" ||
       slug === "bricks-blocks" ||
       slug === "sand-aggregates" ||
+      slug === "stones-aggregates" ||
       (item.discountMinor && item.discountMinor > 0)
     );
   }) ?? products ?? [];

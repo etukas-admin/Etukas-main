@@ -67,6 +67,7 @@ import {
 import { TMT_MASTER_BRANDS } from "../../types/tmt";
 import { BRICKS_SUBCATEGORIES } from "../../types/bricks";
 import { CEMENT_MASTER_BRANDS } from "../../types/cement";
+import { AGGREGATE_BUYER_SIZE_CHIPS } from "../../types/aggregates";
 
 function CategoryThumbnail({
   category,
@@ -1260,6 +1261,8 @@ export function CategoriesPage() {
                         ? "/products/cement"
                         : activeMaterialCategory.slug === "sand-aggregates"
                         ? "/products/sand-aggregates"
+                        : activeMaterialCategory.slug === "stones-aggregates"
+                        ? "/products/stones-aggregates"
                         : `/products?category=${encodeURIComponent(activeMaterialCategory.slug)}`
                     }
                     className="focus-ring inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-xl bg-etukas-red px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 sm:self-auto"
@@ -1272,10 +1275,46 @@ export function CategoriesPage() {
                       ? "Cement Brands & Order"
                       : activeMaterialCategory.slug === "sand-aggregates"
                       ? "Sand & River Sand Hub"
+                      : activeMaterialCategory.slug === "stones-aggregates"
+                      ? "Crushed Stone Hub"
                       : "View All"}{" "}
                     <ArrowRight size={14} />
                   </Link>
                 </div>
+
+                {activeMaterialCategory.slug === "stones-aggregates" ? (
+                  <div className="rounded-2xl border border-etukas-red/20 bg-white p-4 shadow-xs space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-etukas-black">
+                          Crushed Stone &amp; Aggregates — Shop by Size
+                        </h3>
+                        <p className="text-[11px] text-gray-500">
+                          20mm RCC Metal, 12mm Baby Chips, 40mm Foundation, 6mm Chips, GSB &amp; Stone Dust
+                        </p>
+                      </div>
+                      <Link
+                        to="/products/stones-aggregates"
+                        className="text-xs font-extrabold text-etukas-red hover:underline"
+                      >
+                        Open Crushed Stone Hub &rarr;
+                      </Link>
+                    </div>
+                    <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                      {AGGREGATE_BUYER_SIZE_CHIPS.filter((c) => c.id !== "all").map((chip) => (
+                        <Link
+                          key={chip.id}
+                          to={`/products/stones-aggregates?size=${encodeURIComponent(chip.id)}`}
+                          className="shrink-0 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-left transition hover:border-etukas-red hover:bg-etukas-pink/50"
+                        >
+                          <span className="block text-xs font-extrabold text-etukas-black">
+                            {chip.label}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
 
                 {activeMaterialCategory.slug === "cement" ? (
                   <div className="rounded-2xl border border-etukas-red/20 bg-white p-4 shadow-xs space-y-3">
