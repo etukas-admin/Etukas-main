@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
+import {
+  formatAdminBannerSlotLabel,
+  getAdBannerPageConfig,
+  getAdBannerSectionsForPage,
+  isValidAdBannerSectionForPage
+} from "@etukas/shared";
 import type { AdBannerImage } from "../../services/api";
 import {
   computeBannerAspectRatio,
   DEFAULT_BANNER_ASPECT_RATIO,
+  evaluateSwipeDirection,
   getSafeSlideIndex,
   MAX_BANNER_ASPECT_RATIO,
   MIN_BANNER_ASPECT_RATIO,
+  resolveAdBannerHref,
+  resolveStableBannerAspectRatio,
+  sanitizeAdBannerLink,
   sortAdBanners
 } from "./adBannerUtils";
 
@@ -59,5 +69,82 @@ describe("adBannerUtils", () => {
     expect(getSafeSlideIndex(3, 3)).toBe(0);
     expect(getSafeSlideIndex(-1, 3)).toBe(2);
     expect(getSafeSlideIndex(5, 3)).toBe(2);
+  });
+
+  it("only treats deliberate horizontal gestures as swipes so vertical scrolling does not change slides", () => {
+    expect(evaluateSwipeDirection(-60, 10)).toBe("next");
+    expect(evaluateSwipeDirection(60, -8)).toBe("prev");
+    expect(evaluateSwipeDirection(-25, 0)).toBeNull();
+    expect(evaluateSwipeDirection(-50, 90)).toBeNull();
+    expect(evaluateSwipeDirection(45, 45)).toBeNull();
+  });
+
+  it("stabilizes aspect ratio to the first available loaded banner in sorted order", () => {
+    const banners = [
+      makeBanner({ id: "b1", bannerNumber: 1 }),
+      makeBanner({ id: "b2", bannerNumber: 2 })
+    ];
+
+    expect(resolveStableBannerAspectRatio(banners, {})).toBeCloseTo(
+      DEFAULT_BANNER_ASPECT_RATIO
+    );
+    expect(resolveStableBannerAspectRatio(banners, { b2: 2.5 })).toBe(2.5);
+    expect(resolveStableBannerAspectRatio(banners, { b1: 1.8, b2: 3.2 })).toBe(1.8);
+  });
+
+  it("sanitizes ad banner links and falls back safely to /products", () => {
+    expect(sanitizeAdBannerLink(" /products/cement ")).toBe("/products/cement");
+    expect(sanitizeAdBannerLink("https://etukas.com/offers?ref=ad")).toBe(
+      "https://etukas.com/offers?ref=ad"
+    );
+    expect(sanitizeAdBannerLink("//evil.com/phish")).toBeNull();
+    expect(sanitizeAdBannerLink("javascript:alert(1)")).toBeNull();
+    expect(sanitizeAdBannerLink("http://insecure.example.com")).toBeNull();
+
+    expect(resolveAdBannerHref(null)).toEqual({ href: "/products", isExternal: false });
+    expect(resolveAdBannerHref("javascript:alert(1)")).toEqual({
+      href: "/products",
+      isExternal: false
+    });
+    expect(resolveAdBannerHref("/products/cement")).toEqual({
+      href: "/products/cement",
+      isExternal: false
+    });
+    expect(resolveAdBannerHref("https://partner.example.com/promo")).toEqual({
+      href: "https://partner.example.com/promo",
+      isExternal: true
+    });
+  });
+
+  it("provides page-specific banner configs, valid section checks, and admin nickname formatting", () => {
+    expect(getAdBannerPageConfig("bricks-blocks")).toMatchObject({
+      key: "bricks-blocks",
+      label: "Bricks Page Banners",
+      defaultLink: "/products/bricks-blocks"
+    });
+    expect(getAdBannerPageConfig("unknown-page").key).toBe("home");
+
+    expect(getAdBannerSectionsForPage("home")).toHaveLength(3);
+    expect(getAdBannerSectionsForPage("cement")).toHaveLength(1);
+    expect(isValidAdBannerSectionForPage("home", 2)).toBe(true);
+    expect(isValidAdBannerSectionForPage("bricks-blocks", 1)).toBe(true);
+    expect(isValidAdBannerSectionForPage("bricks-blocks", 3)).toBe(false);
+
+    expect(formatAdminBannerSlotLabel(1, "Monsoon Offer")).toBe("Banner 1 (Monsoon Offer)");
+    expect(formatAdminBannerSlotLabel(2, "   ")).toBe("Banner 2");
+    expect(formatAdminBannerSlotLabel(3)).toBe("Banner 3");
+
+    expect(getAdBannerPageConfig("partner-hub")).toMatchObject({
+      key: "partner-hub",
+      audience: "partner",
+      defaultLink: "/partner-hub"
+    });
+    expect(getAdBannerPageConfig("partner-dashboard")).toMatchObject({
+      key: "partner-dashboard",
+      audience: "partner",
+      defaultLink: "/partner-dashboard"
+    });
+    expect(getAdBannerSectionsForPage("partner-hub")).toHaveLength(1);
+    expect(getAdBannerSectionsForPage("partner-dashboard")).toHaveLength(1);
   });
 });

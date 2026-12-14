@@ -542,8 +542,12 @@ model HomepageBanner {
 
 model AdBannerImage {
   id           String   @id @default(cuid())
+  pageKey      String   @default("home")
   section      Int
   bannerNumber Int
+  nickname     String?
+  title        String?
+  linkUrl      String?
   imageUrl     String?
   imageData    Bytes?
   contentType  String
@@ -553,6 +557,7 @@ model AdBannerImage {
   updatedAt    DateTime @updatedAt
 
   @@index([section, bannerNumber, isCurrent, createdAt])
+  @@index([pageKey, section, bannerNumber, isCurrent, createdAt])
 }
 
 model AuditLog {

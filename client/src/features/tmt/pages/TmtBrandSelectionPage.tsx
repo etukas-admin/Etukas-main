@@ -21,6 +21,7 @@ import {
 import { useTmtBrands } from "../useTmtCatalog";
 import { TmtBrandBadge } from "../components/TmtBrandBadge";
 import { TmtBuyerGuideDrawer } from "../components/TmtBuyerGuideDrawer";
+import { TmtPageBanners } from "../../banners";
 import type { TmtBrandTier, TmtGrade } from "../../../types/tmt";
 import { cn } from "../../../lib/utils";
 
@@ -76,6 +77,7 @@ export function TmtBrandSelectionPage() {
 
   return (
     <main className="min-h-screen bg-gray-50/60 pb-20 md:pb-12">
+      <TmtPageBanners className="mx-auto max-w-7xl px-4 pt-3 pb-2 lg:px-6" />
       {/* Compact Crimson-Red Hero Banner */}
       <section className="bg-gradient-to-r from-[#9e141a] via-[#C52228] to-[#dc3545] text-white shadow-sm">
         <div className="mx-auto max-w-7xl px-4 py-5 sm:py-7 lg:px-6">

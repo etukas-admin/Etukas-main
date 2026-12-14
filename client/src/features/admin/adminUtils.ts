@@ -1,4 +1,18 @@
-import type { AdBannerImage, AdminSeller, OrderRecord, SellerEnquiry } from "../../services/api";
+import {
+  AD_BANNER_PAGES,
+  DEFAULT_AD_BANNER_PAGE_KEY,
+  getAdBannerPageConfig,
+  type AdBannerPageConfig,
+  type AdBannerPageKey,
+  type AdBannerSectionDefinition,
+  type AdBannerSectionId
+} from "@etukas/shared";
+import type {
+  AdminAdBannerImage,
+  AdminSeller,
+  OrderRecord,
+  SellerEnquiry
+} from "../../services/api";
 import { formatDeliveryStatusLabel, isOrderTrackingTerminal } from "../checkout/DeliveryStepsTracker";
 
 export type AdminSellerStatusFilter = "ALL" | "PENDING" | "APPROVED" | "REJECTED";
@@ -446,11 +460,16 @@ export function validateOrderTrackingForm(input: {
 }
 
 export function filterAdminAdBanners(
-  banners: readonly AdBannerImage[],
-  sectionFilter: "ALL" | 1 | 2 | 3,
-  currentOnly: boolean
-): AdBannerImage[] {
+  banners: readonly AdminAdBannerImage[],
+  sectionFilter: "ALL" | AdBannerSectionId,
+  currentOnly: boolean,
+  pageFilter: "ALL" | AdBannerPageKey = "ALL"
+): AdminAdBannerImage[] {
   return banners.filter((banner) => {
+    const pageKey = banner.pageKey ?? DEFAULT_AD_BANNER_PAGE_KEY;
+    if (pageFilter !== "ALL" && pageKey !== pageFilter) {
+      return false;
+    }
     if (sectionFilter !== "ALL" && banner.section !== sectionFilter) {
       return false;
     }
@@ -458,6 +477,83 @@ export function filterAdminAdBanners(
       return false;
     }
     return true;
+  });
+}
+
+export type AdminBannerSectionGroup = {
+  section: AdBannerSectionDefinition;
+  banners: AdminAdBannerImage[];
+};
+
+export type AdminBannerPageGroup = {
+  page: AdBannerPageConfig;
+  sections: AdminBannerSectionGroup[];
+};
+
+/**
+ * Organizes uploaded ad banners into the hierarchical Admin tree:
+ * Page Banners -> Section (e.g. Top Side Banners) -> Banner 1..N (sorted live-first).
+ */
+export function groupAdminAdBannersByPageAndSection(
+  banners: readonly AdminAdBannerImage[]
+): AdminBannerPageGroup[] {
+  const byPage = new Map<AdBannerPageKey, Map<number, AdminAdBannerImage[]>>();
+
+  for (const banner of banners) {
+    const pageKey = getAdBannerPageConfig(banner.pageKey).key;
+    let sectionsMap = byPage.get(pageKey);
+    if (!sectionsMap) {
+      sectionsMap = new Map<number, AdminAdBannerImage[]>();
+      byPage.set(pageKey, sectionsMap);
+    }
+    const list = sectionsMap.get(banner.section) ?? [];
+    list.push(banner);
+    sectionsMap.set(banner.section, list);
+  }
+
+  const groups: AdminBannerPageGroup[] = [];
+
+  for (const page of AD_BANNER_PAGES) {
+    const sectionsMap = byPage.get(page.key);
+    if (!sectionsMap || sectionsMap.size === 0) {
+      continue;
+    }
+
+    const sectionGroups: AdminBannerSectionGroup[] = [];
+    for (const sectionDef of page.sections) {
+      const items = sectionsMap.get(sectionDef.id);
+      if (!items || items.length === 0) continue;
+      const sorted = [...items].sort((a, b) => {
+        if (a.bannerNumber !== b.bannerNumber) {
+          return a.bannerNumber - b.bannerNumber;
+        }
+        if (a.isCurrent !== b.isCurrent) {
+          return a.isCurrent ? -1 : 1;
+        }
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+      sectionGroups.push({ section: sectionDef, banners: sorted });
+    }
+
+    if (sectionGroups.length > 0) {
+      groups.push({ page, sections: sectionGroups });
+    }
+  }
+
+  return groups;
+}
+
+export function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result);
+      const delimiter = result.indexOf(",");
+      if (delimiter < 0) reject(new Error("Could not read the selected image."));
+      else resolve(result.slice(delimiter + 1));
+    };
+    reader.onerror = () => reject(new Error("Could not read the selected image."));
+    reader.readAsDataURL(file);
   });
 }
 

@@ -1,4 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import {
+  DEFAULT_AD_BANNER_PAGE_KEY,
+  type AdBannerPageKey
+} from "@etukas/shared";
 import { marketplaceApi } from "../services/api";
 import { queryKeys } from "../lib/queryKeys";
 
@@ -64,11 +68,26 @@ export function usePublicBanners() {
   });
 }
 
-export function usePublicAdBanners() {
+/**
+ * Fetches live ad banners once per page/app load or browser refresh
+ * (no background polling, keeping Vercel Hobby function invocations minimal).
+ */
+export function usePublicAdBanners(pageKey?: AdBannerPageKey) {
   return useQuery({
     queryKey: queryKeys.banners.publicAds(),
     queryFn: ({ signal }) => marketplaceApi.publicAdBanners({ signal }),
-    staleTime: 10 * 60 * 1000 // 10 minutes
+    select: pageKey
+      ? (banners) =>
+          banners.filter(
+            (banner) => (banner.pageKey ?? DEFAULT_AD_BANNER_PAGE_KEY) === pageKey
+          )
+      : undefined,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: false
   });
 }
 

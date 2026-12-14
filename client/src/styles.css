@@ -393,6 +393,22 @@ textarea {
   animation: gps-modal-pop-in 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes etukas-banner-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.etukas-banner-progress-fill {
+  transform-origin: left center;
+  animation-name: etukas-banner-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .brand-loader,
   .brand-loader__symbol,
@@ -408,6 +424,11 @@ textarea {
     animation-duration: 1ms;
     animation-delay: 0ms;
     transition-duration: 1ms;
+  }
+
+  .etukas-banner-progress-fill {
+    animation: none;
+    transform: scaleX(1);
   }
 }
 
@@ -426,7 +447,8 @@ textarea {
 .admin-dark .bg-gray-50,
 .admin-dark .bg-gray-50\/80,
 .admin-dark .bg-gray-50\/70,
-.admin-dark .bg-gray-50\/50 {
+.admin-dark .bg-gray-50\/50,
+.admin-dark .bg-gray-50\/40 {
   background-color: #0f172a;
 }
 
@@ -467,9 +489,26 @@ textarea {
   background-color: rgba(16, 185, 129, 0.14);
 }
 
+.admin-dark .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.2);
+}
+
+.admin-dark .bg-indigo-50 {
+  background-color: rgba(99, 102, 241, 0.16);
+}
+
 .admin-dark .bg-orange-50\/50,
+.admin-dark .bg-orange-50\/70,
 .admin-dark .bg-amber-50 {
   background-color: rgba(245, 158, 11, 0.14);
+}
+
+.admin-dark .bg-orange-200\/70 {
+  background-color: rgba(245, 158, 11, 0.28);
+}
+
+.admin-dark .hover\:bg-orange-50:hover {
+  background-color: rgba(245, 158, 11, 0.22);
 }
 
 .admin-dark .hover\:bg-gray-50:hover,
@@ -512,6 +551,14 @@ textarea {
   color: #fed7aa;
 }
 
+.admin-dark .text-orange-700 {
+  color: #fdba74;
+}
+
+.admin-dark .text-indigo-700 {
+  color: #a5b4fc;
+}
+
 .admin-dark .text-red-900,
 .admin-dark .text-red-800,
 .admin-dark .text-red-700 {
@@ -519,6 +566,7 @@ textarea {
 }
 
 .admin-dark .text-emerald-900,
+.admin-dark .text-emerald-800,
 .admin-dark .text-emerald-700 {
   color: #6ee7b7;
 }
@@ -551,6 +599,10 @@ textarea {
 
 .admin-dark .border-emerald-200 {
   border-color: rgba(52, 211, 153, 0.35);
+}
+
+.admin-dark .border-indigo-200 {
+  border-color: rgba(129, 140, 248, 0.35);
 }
 
 .admin-dark .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {

@@ -12,6 +12,14 @@ import { LocationRefreshingOverlay } from "../location/LocationRefreshingOverlay
 import { TMT_MASTER_BRANDS } from "../../types/tmt";
 import { BRICKS_SUBCATEGORIES } from "../../types/bricks";
 import { CEMENT_MASTER_BRANDS, findMasterCementBrandBySlug } from "../../types/cement";
+import { AD_BANNER_PAGE_KEYS, type AdBannerPageKey } from "@etukas/shared";
+import {
+  CategoryPageBanners,
+  CementArticlesPageBanners,
+  ElectricalsPageBanners,
+  PaintsPageBanners,
+  PlumbingPageBanners
+} from "../banners";
 
 const cementBrands = [
   {
@@ -235,6 +243,17 @@ export function ProductsPage() {
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 lg:px-6">
+      {category === "paints" ? (
+        <PaintsPageBanners className="mb-6" />
+      ) : category === "plumbing" ? (
+        <PlumbingPageBanners className="mb-6" />
+      ) : category === "electrical-materials" ? (
+        <ElectricalsPageBanners className="mb-6" />
+      ) : category === "cement-poles" ? (
+        <CementArticlesPageBanners className="mb-6" />
+      ) : category && (AD_BANNER_PAGE_KEYS as readonly string[]).includes(category) ? (
+        <CategoryPageBanners pageKey={category as AdBannerPageKey} className="mb-6" />
+      ) : null}
       {category === "cement" ? <CementBrandGrid /> : null}
       {category === "steel-iron-bars" ? <TmtSteelSpotlightBanner /> : null}
       {category === "bricks-blocks" ? <BricksSpotlightBanner /> : null}

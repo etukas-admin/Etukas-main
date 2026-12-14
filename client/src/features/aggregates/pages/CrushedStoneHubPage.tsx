@@ -31,6 +31,7 @@ import { cn } from "../../../lib/utils";
 import { AggregateProductCard } from "../components/AggregateProductCard";
 import { AggregateEmptyState } from "../components/AggregateEmptyState";
 import { AggregateLoadHelperModal } from "../components/AggregateLoadHelperModal";
+import { StoneAggregatesPageBanners } from "../../banners";
 
 const VALID_SIZE_CHIPS = new Set<string>(
   AGGREGATE_BUYER_SIZE_TABS.map((c) => c.id)
@@ -143,6 +144,7 @@ export function CrushedStoneHubPage() {
       )}
 
       <div className="mx-auto max-w-7xl space-y-4 px-4 pt-4 pb-5 lg:px-6">
+        <StoneAggregatesPageBanners />
         {/* Verified Location Strip (Bricks/Cement style) */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">

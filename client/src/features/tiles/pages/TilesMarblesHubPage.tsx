@@ -36,6 +36,7 @@ import {
 } from "../../location/locationStore";
 import { cn } from "../../../lib/utils";
 import { TileMarbleProductCard } from "../components/TileMarbleProductCard";
+import { TilesMarblesPageBanners } from "../../banners";
 
 type ModeTab = "ALL" | TileMarbleProductMode;
 type FacetDrawer = "size" | "finish" | "brand" | "sort" | null;
@@ -214,6 +215,7 @@ export function TilesMarblesHubPage() {
   return (
     <main className="min-h-screen bg-gray-50/60 pb-20 md:pb-12">
       <div className="mx-auto max-w-7xl space-y-4 px-4 pt-4 pb-6 lg:px-6">
+        <TilesMarblesPageBanners />
         {/* Verified Partner Listings & Location Strip (Bricks / Cement Style) */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">

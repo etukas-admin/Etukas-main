@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AdBannerImage, AdminSeller, OrderRecord } from "../../services/api";
+import type { AdminAdBannerImage, AdminSeller, OrderRecord } from "../../services/api";
 import { buildSpreadsheetCsv, escapeCsvCell } from "../../lib/exportSpreadsheet";
 import {
   buildOrdersExportData,
@@ -10,6 +10,7 @@ import {
   filterAdminOrders,
   filterAdminSellers,
   formatChatTimestamp,
+  groupAdminAdBannersByPageAndSection,
   normalizeAdminOrderStatus,
   ORDERS_PAGE_SIZE,
   paginateItems,
@@ -181,7 +182,7 @@ describe("adminUtils", () => {
   });
 
   it("filters AdBanners by section/live status and formats chat timestamps cleanly", () => {
-    const banners: AdBannerImage[] = [
+    const banners: AdminAdBannerImage[] = [
       {
         id: "a1",
         section: 1,
@@ -381,5 +382,57 @@ describe("adminUtils", () => {
     expect(csv.startsWith("\uFEFF")).toBe(true);
     expect(csv).toContain('"Raju, ""Builder"""');
     expect(csv).toContain("'=SUM(A1:A2)");
+  });
+
+  it("filters and groups page-specific Admin ad banners with nicknames cleanly", () => {
+    const banners: AdminAdBannerImage[] = [
+      {
+        id: "b-bricks-2",
+        pageKey: "bricks-blocks",
+        section: 1,
+        bannerNumber: 2,
+        nickname: "AAC Deal",
+        imageUrl: "/bricks2.png",
+        contentType: "image/png",
+        sizeBytes: 1200,
+        isCurrent: true,
+        createdAt: "2026-12-02T10:00:00.000Z",
+        updatedAt: "2026-12-02T10:00:00.000Z"
+      },
+      {
+        id: "b-bricks-1",
+        pageKey: "bricks-blocks",
+        section: 1,
+        bannerNumber: 1,
+        nickname: "Red Clay Offer",
+        imageUrl: "/bricks1.png",
+        contentType: "image/png",
+        sizeBytes: 1200,
+        isCurrent: true,
+        createdAt: "2026-12-01T10:00:00.000Z",
+        updatedAt: "2026-12-01T10:00:00.000Z"
+      },
+      {
+        id: "b-home-1",
+        pageKey: "home",
+        section: 1,
+        bannerNumber: 1,
+        imageUrl: "/home1.png",
+        contentType: "image/png",
+        sizeBytes: 1200,
+        isCurrent: true,
+        createdAt: "2026-12-01T10:00:00.000Z",
+        updatedAt: "2026-12-01T10:00:00.000Z"
+      }
+    ];
+
+    expect(filterAdminAdBanners(banners, "ALL", true, "bricks-blocks")).toHaveLength(2);
+    expect(filterAdminAdBanners(banners, "ALL", true, "cement")).toHaveLength(0);
+
+    const grouped = groupAdminAdBannersByPageAndSection(banners);
+    expect(grouped.map((g) => g.page.key)).toEqual(["home", "bricks-blocks"]);
+    expect(grouped[1].sections[0].section.label).toBe("Top Side Banners");
+    expect(grouped[1].sections[0].banners.map((b) => b.bannerNumber)).toEqual([1, 2]);
+    expect(grouped[1].sections[0].banners[0].nickname).toBe("Red Clay Offer");
   });
 });

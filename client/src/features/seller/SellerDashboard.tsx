@@ -77,6 +77,7 @@ import { PartnerPwaInstallPrompt } from "./PartnerPwaInstallPrompt";
 import { PartnerStandaloneLoginView } from "../../components/auth/PartnerStandaloneLoginView";
 import { isPartnerStandalonePwa } from "../../lib/partnerPwa";
 import { SellerTrackingShareButton } from "../tracking/SellerTrackingShareButton";
+import { PartnerDashboardPageBanners } from "../banners";
 
 // Available construction categories as specified: Cement, Iron, Electricals, Bricks, Sand, Stones, Tiles, etc.
 const MATERIAL_CATEGORIES = [
@@ -1078,6 +1079,8 @@ function SellerDashboardContent() {
           </div>
         </div>
 
+        <PartnerDashboardPageBanners className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8" />
+
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
           {/* Status Alert Banner */}
           {!isApproved && (
@@ -1642,6 +1645,8 @@ function SellerDashboardContent() {
           </nav>
         </div>
       </div>
+
+      <PartnerDashboardPageBanners className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8" />
 
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         {/* OVERVIEW TAB */}

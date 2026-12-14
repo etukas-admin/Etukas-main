@@ -36,6 +36,7 @@ import {
   type User
 } from "../../services/api";
 import { queryKeys } from "../../lib/queryKeys";
+import { AdminAdBannersManager } from "./AdminAdBannersManager";
 import {
   DeliveryStepsTracker,
   formatDeliveryStatusLabel,
@@ -50,7 +51,6 @@ import { AdminPartnersTable } from "./AdminPartnersTable";
 import { AdminProfileCard } from "./AdminProfileCard";
 import {
   computeAdminOverviewMetrics,
-  filterAdminAdBanners,
   filterAdminEnquiries,
   normalizeAdminOrderStatus,
   validateOrderTrackingForm,
@@ -230,23 +230,13 @@ export function AdminDashboard() {
   const [rejectTargetSeller, setRejectTargetSeller] = useState<AdminSeller | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState("");
 
-  // Banner & AdBanner state
+  // Banner state
   const [draft, setDraft] = useState<HomepageBannerInput>(emptyBanner);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [promoBannerFileError, setPromoBannerFileError] = useState<string | null>(null);
   const [promoBannerPreview, setPromoBannerPreview] = useState<string | null>(null);
   const promoBannerInputRef = useRef<HTMLInputElement>(null);
-
-  const [adBannerSection, setAdBannerSection] = useState(1);
-  const [adBannerNumber, setAdBannerNumber] = useState(1);
-  const [adBannerFile, setAdBannerFile] = useState<File | null>(null);
-  const [adBannerFileError, setAdBannerFileError] = useState<string | null>(null);
-  const [adBannerPreview, setAdBannerPreview] = useState<string | null>(null);
-  const adBannerInputRef = useRef<HTMLInputElement>(null);
-  const [adSectionFilter, setAdSectionFilter] = useState<"ALL" | 1 | 2 | 3>("ALL");
-  const [adCurrentOnly, setAdCurrentOnly] = useState(false);
-  const [confirmDeleteAdId, setConfirmDeleteAdId] = useState<string | null>(null);
   const [confirmDeleteBannerId, setConfirmDeleteBannerId] = useState<string | null>(null);
 
   // Enquiries & chat state
@@ -329,11 +319,6 @@ export function AdminDashboard() {
     queryFn: ({ signal }) => marketplaceApi.adminBanners({ signal }),
     enabled: isAdmin
   });
-  const adBanners = useQuery({
-    queryKey: ["admin", "ad-banners"],
-    queryFn: ({ signal }) => marketplaceApi.adminAdBanners({ signal }),
-    enabled: isAdmin
-  });
   const enquiries = useQuery({
     queryKey: ["admin", "seller-enquiries"],
     queryFn: ({ signal }) => marketplaceApi.adminSellerEnquiries({ signal }),
@@ -350,16 +335,6 @@ export function AdminDashboard() {
     queryFn: ({ signal }) => marketplaceApi.adminSellerEnquiry(selectedEnquiryId!, { signal }),
     enabled: Boolean(isAdmin && selectedEnquiryId)
   });
-
-  useEffect(() => {
-    if (!adBannerFile) {
-      setAdBannerPreview(null);
-      return;
-    }
-    const previewUrl = URL.createObjectURL(adBannerFile);
-    setAdBannerPreview(previewUrl);
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [adBannerFile]);
 
   useEffect(() => {
     if (!imageFile) {
@@ -599,61 +574,18 @@ export function AdminDashboard() {
     }
   });
 
-  const saveAdBanner = useMutation({
-    mutationFn: async () => {
-      if (!adBannerFile) throw new Error("Choose an image to upload.");
-      if (adBannerFile.size > 500 * 1024) {
-        throw new Error("Choose an image that is 500 KB or smaller.");
-      }
-      return marketplaceApi.adminCreateAdBanner({
-        section: adBannerSection,
-        bannerNumber: adBannerNumber,
-        contentType: adBannerFile.type,
-        imageData: await imageToBase64(adBannerFile)
-      });
-    },
-    onSuccess: (created) => {
-      setAdBannerFile(null);
-      setAdBannerFileError(null);
-      if (adBannerInputRef.current) adBannerInputRef.current.value = "";
-      void queryClient.invalidateQueries({ queryKey: ["admin", "ad-banners"] });
-      void queryClient.invalidateQueries({ queryKey: ["home", "ad-banners"] });
-      showToast(
-        "success",
-        `Uploaded Section ${created.section} · Banner ${created.bannerNumber}.`
-      );
-    }
-  });
-
-  const deleteAdBanner = useMutation({
-    mutationFn: marketplaceApi.adminDeleteAdBanner,
-    onSuccess: () => {
-      setConfirmDeleteAdId(null);
-      void queryClient.invalidateQueries({ queryKey: ["admin", "ad-banners"] });
-      void queryClient.invalidateQueries({ queryKey: ["home", "ad-banners"] });
-      showToast("success", "Ad banner deleted.");
-    }
-  });
-
   const resetSellerStatus = sellerStatus.reset;
   const resetSaveBanner = saveBanner.reset;
   const resetDeleteBanner = deleteBanner.reset;
-  const resetSaveAdBanner = saveAdBanner.reset;
-  const resetDeleteAdBanner = deleteAdBanner.reset;
 
   useEffect(() => {
     resetSellerStatus();
     resetSaveBanner();
     resetDeleteBanner();
-    resetSaveAdBanner();
-    resetDeleteAdBanner();
     setPromoBannerFileError(null);
-    setAdBannerFileError(null);
   }, [
     activeSection,
-    resetDeleteAdBanner,
     resetDeleteBanner,
-    resetSaveAdBanner,
     resetSaveBanner,
     resetSellerStatus
   ]);
@@ -662,7 +594,6 @@ export function AdminDashboard() {
   const orderList = adminOrders.data ?? [];
   const chatList = chatSessions.data ?? [];
   const enquiryList = enquiries.data ?? [];
-  const adBannerList = adBanners.data ?? [];
 
   const openChatCount = useMemo(
     () => chatList.filter((s) => s.status === "OPEN").length,
@@ -672,11 +603,6 @@ export function AdminDashboard() {
   const metrics = useMemo(
     () => computeAdminOverviewMetrics(sellerList, orderList, openChatCount, enquiryList.length),
     [sellerList, orderList, openChatCount, enquiryList.length]
-  );
-
-  const filteredAdBanners = useMemo(
-    () => filterAdminAdBanners(adBannerList, adSectionFilter, adCurrentOnly),
-    [adBannerList, adSectionFilter, adCurrentOnly]
   );
 
   const filteredEnquiries = useMemo(
@@ -1221,213 +1147,7 @@ export function AdminDashboard() {
                 Homepage banners and AdBanners
               </h2>
 
-              <div className="mt-4 rounded-lg border border-gray-200 p-4 sm:p-5">
-                <div>
-                  <h3 className="text-lg font-bold">AdBanners</h3>
-                  <p className="mt-1 text-sm text-gray-600">
-                    Choose one of the three homepage sections and one of its three banner slots.
-                    Replacing a slot keeps its previous image in history.
-                  </p>
-                </div>
-                <div className="mt-3 rounded-md border border-blue-100 bg-blue-50 p-3 text-sm text-blue-950">
-                  <strong>Image requirements:</strong> JPEG, PNG, or WebP; maximum 500 KB;
-                  recommended dimensions 1600 × 900 px.
-                </div>
-
-                <form
-                  className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    saveAdBanner.mutate();
-                  }}
-                >
-                  <label className="text-sm font-semibold">
-                    Homepage section
-                    <select
-                      value={adBannerSection}
-                      onChange={(event) => setAdBannerSection(Number(event.target.value))}
-                      className="mt-1 w-full rounded border border-gray-300 px-3 py-2 font-normal"
-                    >
-                      <option value={1}>Section 1 · First banner</option>
-                      <option value={2}>Section 2 · Second banner</option>
-                      <option value={3}>Section 3 · Third banner</option>
-                    </select>
-                  </label>
-                  <label className="text-sm font-semibold">
-                    Banner slot
-                    <select
-                      value={adBannerNumber}
-                      onChange={(event) => setAdBannerNumber(Number(event.target.value))}
-                      className="mt-1 w-full rounded border border-gray-300 px-3 py-2 font-normal"
-                    >
-                      <option value={1}>Banner 1</option>
-                      <option value={2}>Banner 2</option>
-                      <option value={3}>Banner 3</option>
-                    </select>
-                  </label>
-                  <label className="text-sm font-semibold sm:col-span-2">
-                    Banner image
-                    <input
-                      ref={adBannerInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={(event) => {
-                        const file = event.currentTarget.files?.[0] ?? null;
-                        if (file && file.size > 500 * 1024) {
-                          setAdBannerFile(null);
-                          setAdBannerFileError(
-                            "This image is larger than 500 KB. Choose a smaller image."
-                          );
-                          event.currentTarget.value = "";
-                          return;
-                        }
-                        if (file && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-                          setAdBannerFile(null);
-                          setAdBannerFileError("Choose a JPEG, PNG, or WebP image.");
-                          event.currentTarget.value = "";
-                          return;
-                        }
-                        setAdBannerFile(file);
-                        setAdBannerFileError(null);
-                      }}
-                      className="mt-1 block w-full rounded border border-gray-300 px-3 py-2 font-normal"
-                    />
-                  </label>
-                  {adBannerPreview ? (
-                    <img
-                      src={adBannerPreview}
-                      alt="Selected ad banner preview"
-                      className="aspect-[16/9] w-full max-w-md rounded border border-gray-200 bg-gray-50 object-cover object-center sm:col-span-2 lg:col-span-4"
-                    />
-                  ) : null}
-                  {adBannerFileError || saveAdBanner.error ? (
-                    <p role="alert" className="text-sm text-red-700 sm:col-span-2 lg:col-span-4">
-                      {adBannerFileError ?? saveAdBanner.error?.message}
-                    </p>
-                  ) : null}
-                  <button
-                    type="submit"
-                    disabled={!adBannerFile || saveAdBanner.isPending}
-                    className="inline-flex w-fit items-center gap-2 rounded-md bg-etukas-red px-4 py-2 text-sm font-bold text-white disabled:opacity-50 sm:col-span-2 lg:col-span-4"
-                  >
-                    <ImagePlus size={16} />{" "}
-                    {saveAdBanner.isPending ? "Uploading..." : "Upload AdBanner"}
-                  </button>
-                </form>
-
-                {/* AdBanner Filters */}
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
-                    {(
-                      [
-                        ["ALL", "All Sections"],
-                        [1, "Section 1"],
-                        [2, "Section 2"],
-                        [3, "Section 3"]
-                      ] as const
-                    ).map(([key, label]) => (
-                      <button
-                        key={String(key)}
-                        type="button"
-                        onClick={() => setAdSectionFilter(key)}
-                        className={`rounded-lg px-3 py-1.5 transition ${
-                          adSectionFilter === key
-                            ? "bg-etukas-red text-white"
-                            : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-gray-700">
-                    <input
-                      type="checkbox"
-                      checked={adCurrentOnly}
-                      onChange={(e) => setAdCurrentOnly(e.target.checked)}
-                      className="rounded border-gray-300"
-                    />
-                    <span>Show current live only</span>
-                  </label>
-                </div>
-
-                {adBanners.error || deleteAdBanner.error ? (
-                  <p role="alert" className="mt-3 text-sm text-red-700">
-                    {adBanners.error?.message ?? deleteAdBanner.error?.message}
-                  </p>
-                ) : null}
-                {adBanners.isLoading ? (
-                  <p className="mt-4 text-sm text-gray-500">Loading uploaded ad banners...</p>
-                ) : null}
-
-                <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {filteredAdBanners.map((image) => (
-                    <article key={image.id} className="overflow-hidden rounded-lg border border-gray-200">
-                      <img
-                        src={image.imageUrl}
-                        alt={`Section ${image.section}, banner ${image.bannerNumber}`}
-                        className="aspect-[16/9] w-full bg-gray-50 object-cover object-center"
-                      />
-                      <div className="flex items-center justify-between gap-2 p-3">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <p className="text-sm font-bold">
-                              Section {image.section} · Banner {image.bannerNumber}
-                            </p>
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                                image.isCurrent
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-gray-100 text-gray-600"
-                              }`}
-                            >
-                              {image.isCurrent ? "Live" : "History"}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xs text-gray-500">
-                            {(image.sizeBytes / 1024).toFixed(0)} KB ·{" "}
-                            {new Date(image.createdAt).toLocaleDateString()}
-                          </p>
-                        </div>
-
-                        {confirmDeleteAdId === image.id ? (
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={deleteAdBanner.isPending}
-                              onClick={() => deleteAdBanner.mutate(image.id)}
-                              className="rounded bg-red-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
-                            >
-                              {deleteAdBanner.isPending ? "Deleting..." : "Confirm"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteAdId(null)}
-                              className="rounded border border-gray-300 px-2 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={deleteAdBanner.isPending}
-                            onClick={() => setConfirmDeleteAdId(image.id)}
-                            className="inline-flex shrink-0 items-center gap-1 rounded border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                          >
-                            <Trash2 size={13} /> Delete
-                          </button>
-                        )}
-                      </div>
-                    </article>
-                  ))}
-                </div>
-                {!adBanners.isLoading && filteredAdBanners.length === 0 ? (
-                  <p className="mt-4 text-sm text-gray-500">
-                    No ad banner images match the selected filter.
-                  </p>
-                ) : null}
-              </div>
+              <AdminAdBannersManager isAdmin={isAdmin} showToast={showToast} />
 
               <h3 className="mt-6 text-lg font-bold">Homepage promotions</h3>
               <p className="mt-1 text-sm text-gray-600">

@@ -1,17 +1,94 @@
 import { Router } from "express";
+import {
+  AD_BANNER_PAGE_KEYS,
+  DEFAULT_AD_BANNER_PAGE_KEY,
+  type AdBannerPageKey
+} from "@etukas/shared";
 import { prisma } from "../../config/prisma.js";
 import { HttpError, sendOk } from "../../utils/http.js";
 
 export const bannersRouter = Router();
 
-bannersRouter.get("/ad-banners", async (_req, res, next) => {
+const AD_BANNER_PUBLIC_SELECT = {
+  id: true,
+  pageKey: true,
+  section: true,
+  bannerNumber: true,
+  title: true,
+  linkUrl: true,
+  imageUrl: true,
+  contentType: true,
+  sizeBytes: true,
+  isCurrent: true,
+  createdAt: true,
+  updatedAt: true
+} as const;
+
+const AD_BANNER_LEGACY_SELECT = {
+  id: true,
+  section: true,
+  bannerNumber: true,
+  imageUrl: true,
+  contentType: true,
+  sizeBytes: true,
+  isCurrent: true,
+  createdAt: true,
+  updatedAt: true
+} as const;
+
+function isMissingColumnError(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === "P2022";
+}
+
+function parsePageKeyQuery(raw: unknown): AdBannerPageKey | null | "INVALID" {
+  if (typeof raw !== "string" || !raw.trim()) {
+    return null;
+  }
+  const normalized = raw.trim();
+  return (AD_BANNER_PAGE_KEYS as readonly string[]).includes(normalized)
+    ? (normalized as AdBannerPageKey)
+    : "INVALID";
+}
+
+bannersRouter.get("/ad-banners", async (req, res, next) => {
   try {
-    const images = await prisma.adBannerImage.findMany({
-      where: { isCurrent: true },
-      select: { id: true, section: true, bannerNumber: true, imageUrl: true, contentType: true, sizeBytes: true, isCurrent: true, createdAt: true, updatedAt: true },
-      orderBy: [{ section: "asc" }, { bannerNumber: "asc" }]
-    });
-    return sendOk(res, images);
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    const requestedPageKey = parsePageKeyQuery(req.query.pageKey);
+    if (requestedPageKey === "INVALID") {
+      return sendOk(res, []);
+    }
+
+    try {
+      const images = await prisma.adBannerImage.findMany({
+        where: requestedPageKey
+          ? { isCurrent: true, pageKey: requestedPageKey }
+          : { isCurrent: true },
+        select: AD_BANNER_PUBLIC_SELECT,
+        orderBy: [{ pageKey: "asc" }, { section: "asc" }, { bannerNumber: "asc" }]
+      });
+      return sendOk(res, images);
+    } catch (error) {
+      if (!isMissingColumnError(error)) {
+        throw error;
+      }
+      if (requestedPageKey && requestedPageKey !== DEFAULT_AD_BANNER_PAGE_KEY) {
+        return sendOk(res, []);
+      }
+      const legacyImages = await prisma.adBannerImage.findMany({
+        where: { isCurrent: true },
+        select: AD_BANNER_LEGACY_SELECT,
+        orderBy: [{ section: "asc" }, { bannerNumber: "asc" }]
+      });
+      return sendOk(
+        res,
+        legacyImages.map((image) => ({
+          ...image,
+          pageKey: DEFAULT_AD_BANNER_PAGE_KEY,
+          title: null,
+          linkUrl: null
+        }))
+      );
+    }
   } catch (error) {
     next(error);
   }

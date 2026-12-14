@@ -20,6 +20,7 @@ import { cn } from "../../../lib/utils";
 import { SandProductCard } from "../components/SandProductCard";
 import { SandEmptyState } from "../components/SandEmptyState";
 import { RiverSandBookingSection } from "../components/RiverSandBookingSection";
+import { SandPageBanners } from "../../banners";
 
 type SandHubTab = "m-sand" | "river-sand";
 
@@ -208,6 +209,7 @@ export function SandHubPage() {
 
   return (
     <main className="mx-auto max-w-7xl px-3 py-5 sm:px-4 lg:px-6 lg:py-7">
+      <SandPageBanners className="mb-4" />
       {toastMessage && (
         <div className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-gray-900/95 px-4 py-2 text-xs font-bold text-white shadow-lg">
           {toastMessage}

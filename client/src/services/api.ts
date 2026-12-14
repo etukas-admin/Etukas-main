@@ -1,4 +1,8 @@
-import type { ApiResponse } from "@etukas/shared";
+import {
+  DEFAULT_AD_BANNER_PAGE_KEY,
+  type AdBannerPageKey,
+  type ApiResponse
+} from "@etukas/shared";
 import type {
   SellerEnquiryInput,
   Technician,
@@ -525,17 +529,29 @@ export const marketplaceApi = {
       body: JSON.stringify({ status, rejectionReason })
     }),
   publicBanners: (options?: RequestOptions) => api<HomepageBanner[]>("/banners", { signal: options?.signal }),
-  publicAdBanners: async (options?: RequestOptions) => (await api<AdBannerImage[]>("/banners/ad-banners", { signal: options?.signal })).map((image) => ({
-    ...image,
-    imageUrl: image.imageUrl || `${API_BASE}/banners/ad-banners/${encodeURIComponent(image.id)}/image`
-  })),
+  publicAdBanners: async (options?: RequestOptions) =>
+    (await api<AdBannerImage[]>("/banners/ad-banners", { signal: options?.signal })).map((image) => ({
+      ...image,
+      pageKey: image.pageKey ?? DEFAULT_AD_BANNER_PAGE_KEY,
+      imageUrl: image.imageUrl || `${API_BASE}/banners/ad-banners/${encodeURIComponent(image.id)}/image`
+    })),
   adminBanners: (options?: RequestOptions) => api<HomepageBanner[]>("/admin/banners", { signal: options?.signal }),
-  adminAdBanners: async (options?: RequestOptions) => (await api<AdBannerImage[]>("/admin/ad-banners", { signal: options?.signal })).map((image) => ({
-    ...image,
-    imageUrl: image.imageUrl || `${API_BASE}/banners/ad-banners/${encodeURIComponent(image.id)}/image`
-  })),
-  adminCreateAdBanner: (body: { section: number; bannerNumber: number; contentType: string; imageData: string }) =>
-    api<AdBannerImage>("/admin/ad-banners", { method: "POST", body: JSON.stringify(body) }),
+  adminAdBanners: async (options?: RequestOptions) =>
+    (await api<AdminAdBannerImage[]>("/admin/ad-banners", { signal: options?.signal })).map((image) => ({
+      ...image,
+      pageKey: image.pageKey ?? DEFAULT_AD_BANNER_PAGE_KEY,
+      imageUrl: image.imageUrl || `${API_BASE}/banners/ad-banners/${encodeURIComponent(image.id)}/image`
+    })),
+  adminCreateAdBanner: (body: {
+    pageKey?: AdBannerPageKey;
+    section: number;
+    bannerNumber: number;
+    contentType: string;
+    imageData: string;
+    nickname?: string | null;
+    title?: string | null;
+    linkUrl?: string | null;
+  }) => api<AdminAdBannerImage>("/admin/ad-banners", { method: "POST", body: JSON.stringify(body) }),
   adminDeleteAdBanner: (id: string) =>
     api<{ id: string }>(`/admin/ad-banners/${encodeURIComponent(id)}`, { method: "DELETE" }),
   adminUploadBannerImage: (body: { contentType: string; imageData: string }) =>
@@ -1270,14 +1286,21 @@ export type HomepageBannerInput = Omit<HomepageBanner, "id" | "createdAt" | "upd
 
 export type AdBannerImage = {
   id: string;
+  pageKey?: AdBannerPageKey;
   section: number;
   bannerNumber: number;
+  title?: string | null;
+  linkUrl?: string | null;
   imageUrl: string;
   contentType: string;
   sizeBytes: number;
   isCurrent: boolean;
   createdAt: string;
   updatedAt: string;
+};
+
+export type AdminAdBannerImage = AdBannerImage & {
+  nickname?: string | null;
 };
 
 export type Cart = {

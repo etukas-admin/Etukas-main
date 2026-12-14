@@ -7,7 +7,23 @@ import {
   updateOrderTracking,
   type OrderRecord
 } from "../orders/orders.routes.js";
-import { orderTrackingUpdateSchema } from "@etukas/shared";
+import {
+  AD_BANNER_ALLOWED_MIME_TYPES,
+  AD_BANNER_MAX_BYTES,
+  AD_BANNER_MAX_KB,
+  AD_BANNER_MAX_LINK_LENGTH,
+  AD_BANNER_MAX_NICKNAME_LENGTH,
+  AD_BANNER_MAX_SECTION,
+  AD_BANNER_MAX_SLOTS,
+  AD_BANNER_MAX_TITLE_LENGTH,
+  AD_BANNER_MIN_SECTION,
+  AD_BANNER_MIN_SLOT,
+  AD_BANNER_PAGE_KEYS,
+  DEFAULT_AD_BANNER_PAGE_KEY,
+  isValidAdBannerSectionForPage,
+  orderTrackingUpdateSchema,
+  sanitizeAdBannerLink
+} from "@etukas/shared";
 import { randomUUID } from "node:crypto";
 import { del, put } from "@vercel/blob";
 import { Router } from "express";
@@ -138,23 +154,84 @@ adminRouter.get("/banners", async (_req, res, next) => {
   }
 });
 
+const AD_BANNER_ADMIN_SELECT = {
+  id: true,
+  pageKey: true,
+  section: true,
+  bannerNumber: true,
+  nickname: true,
+  title: true,
+  linkUrl: true,
+  imageUrl: true,
+  contentType: true,
+  sizeBytes: true,
+  isCurrent: true,
+  createdAt: true,
+  updatedAt: true
+} as const;
+
+const AD_BANNER_ADMIN_LEGACY_SELECT = {
+  id: true,
+  section: true,
+  bannerNumber: true,
+  imageUrl: true,
+  contentType: true,
+  sizeBytes: true,
+  isCurrent: true,
+  createdAt: true,
+  updatedAt: true
+} as const;
+
+function isMissingColumnError(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === "P2022";
+}
+
 adminRouter.get("/ad-banners", async (_req, res, next) => {
   try {
-    const images = await prisma.adBannerImage.findMany({
-      select: { id: true, section: true, bannerNumber: true, imageUrl: true, contentType: true, sizeBytes: true, isCurrent: true, createdAt: true, updatedAt: true },
-      orderBy: [{ section: "asc" }, { bannerNumber: "asc" }, { createdAt: "desc" }]
-    });
-    return sendOk(res, images);
+    try {
+      const images = await prisma.adBannerImage.findMany({
+        select: AD_BANNER_ADMIN_SELECT,
+        orderBy: [
+          { pageKey: "asc" },
+          { section: "asc" },
+          { bannerNumber: "asc" },
+          { createdAt: "desc" }
+        ]
+      });
+      return sendOk(res, images);
+    } catch (error) {
+      if (!isMissingColumnError(error)) {
+        throw error;
+      }
+      const legacyImages = await prisma.adBannerImage.findMany({
+        select: AD_BANNER_ADMIN_LEGACY_SELECT,
+        orderBy: [{ section: "asc" }, { bannerNumber: "asc" }, { createdAt: "desc" }]
+      });
+      return sendOk(
+        res,
+        legacyImages.map((image) => ({
+          ...image,
+          pageKey: DEFAULT_AD_BANNER_PAGE_KEY,
+          nickname: null,
+          title: null,
+          linkUrl: null
+        }))
+      );
+    }
   } catch (error) {
     next(error);
   }
 });
 
 const adBannerImageSchema = z.object({
-  section: z.number().int().min(1).max(3),
-  bannerNumber: z.number().int().min(1).max(3),
-  contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
-  imageData: z.string().min(1)
+  pageKey: z.enum(AD_BANNER_PAGE_KEYS).default(DEFAULT_AD_BANNER_PAGE_KEY),
+  section: z.number().int().min(AD_BANNER_MIN_SECTION).max(AD_BANNER_MAX_SECTION),
+  bannerNumber: z.number().int().min(AD_BANNER_MIN_SLOT).max(AD_BANNER_MAX_SLOTS),
+  contentType: z.enum(AD_BANNER_ALLOWED_MIME_TYPES),
+  imageData: z.string().min(1),
+  nickname: z.string().trim().max(AD_BANNER_MAX_NICKNAME_LENGTH).optional().nullable(),
+  title: z.string().trim().max(AD_BANNER_MAX_TITLE_LENGTH).optional().nullable(),
+  linkUrl: z.string().trim().max(AD_BANNER_MAX_LINK_LENGTH).optional().nullable()
 });
 
 const adBannerImageTypes = {
@@ -165,23 +242,119 @@ const adBannerImageTypes = {
 
 adminRouter.post("/ad-banners", async (req, res, next) => {
   try {
-    const { section, bannerNumber, contentType, imageData } = adBannerImageSchema.parse(req.body);
+    const {
+      pageKey,
+      section,
+      bannerNumber,
+      contentType,
+      imageData,
+      nickname,
+      title,
+      linkUrl
+    } = adBannerImageSchema.parse(req.body);
+
+    if (!isValidAdBannerSectionForPage(pageKey, section)) {
+      throw new HttpError(
+        400,
+        "INVALID_BANNER_SECTION",
+        `Section ${section} is not supported for the "${pageKey}" page.`
+      );
+    }
+
+    const trimmedLink = linkUrl?.trim() ?? "";
+    const sanitizedLink = trimmedLink ? sanitizeAdBannerLink(trimmedLink) : null;
+    if (trimmedLink && !sanitizedLink) {
+      throw new HttpError(
+        400,
+        "INVALID_LINK_URL",
+        "Target link must be a relative route starting with / or a valid https:// URL."
+      );
+    }
+    const normalizedNickname = nickname?.trim() || null;
+    const normalizedTitle = title?.trim() || null;
+
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(imageData)) {
       throw new HttpError(400, "INVALID_IMAGE", "Upload a JPEG, PNG, or WebP image.");
     }
     const imageBuffer = Buffer.from(imageData, "base64");
     const imageType = adBannerImageTypes[contentType];
-    if (imageBuffer.length === 0 || imageBuffer.length > 500 * 1024 || !imageType.signature(imageBuffer)) {
-      throw new HttpError(400, "INVALID_IMAGE", "The image is invalid or exceeds the 500 KB limit.");
+    if (
+      imageBuffer.length === 0 ||
+      imageBuffer.length > AD_BANNER_MAX_BYTES ||
+      !imageType.signature(imageBuffer)
+    ) {
+      throw new HttpError(
+        400,
+        "INVALID_IMAGE",
+        `The image is invalid or exceeds the ${AD_BANNER_MAX_KB} KB limit.`
+      );
     }
-    const image = await prisma.$transaction(async (tx) => {
-      await tx.adBannerImage.updateMany({ where: { section, bannerNumber, isCurrent: true }, data: { isCurrent: false } });
-      return tx.adBannerImage.create({
-        data: { section, bannerNumber, imageUrl: null, imageData: imageBuffer, contentType, sizeBytes: imageBuffer.length, isCurrent: true },
-        select: { id: true, section: true, bannerNumber: true, imageUrl: true, contentType: true, sizeBytes: true, isCurrent: true, createdAt: true, updatedAt: true }
+
+    let image;
+    try {
+      image = await prisma.$transaction(async (tx) => {
+        await tx.adBannerImage.updateMany({
+          where: { pageKey, section, bannerNumber, isCurrent: true },
+          data: { isCurrent: false }
+        });
+        return tx.adBannerImage.create({
+          data: {
+            pageKey,
+            section,
+            bannerNumber,
+            nickname: normalizedNickname,
+            title: normalizedTitle,
+            linkUrl: sanitizedLink,
+            imageUrl: null,
+            imageData: imageBuffer,
+            contentType,
+            sizeBytes: imageBuffer.length,
+            isCurrent: true
+          },
+          select: AD_BANNER_ADMIN_SELECT
+        });
       });
+    } catch (error) {
+      if (!isMissingColumnError(error)) {
+        throw error;
+      }
+      if (pageKey !== DEFAULT_AD_BANNER_PAGE_KEY) {
+        throw new HttpError(
+          503,
+          "MIGRATION_REQUIRED",
+          "Database migration required before uploading banners for non-home pages. Run Prisma migrations and retry."
+        );
+      }
+      const legacyImage = await prisma.$transaction(async (tx) => {
+        await tx.adBannerImage.updateMany({
+          where: { section, bannerNumber, isCurrent: true },
+          data: { isCurrent: false }
+        });
+        return tx.adBannerImage.create({
+          data: {
+            section,
+            bannerNumber,
+            imageUrl: null,
+            imageData: imageBuffer,
+            contentType,
+            sizeBytes: imageBuffer.length,
+            isCurrent: true
+          },
+          select: AD_BANNER_ADMIN_LEGACY_SELECT
+        });
+      });
+      image = {
+        ...legacyImage,
+        pageKey: DEFAULT_AD_BANNER_PAGE_KEY,
+        nickname: null,
+        title: null,
+        linkUrl: null
+      };
+    }
+
+    await prisma.auditLog.create({
+      data: { actorId: req.user!.id, action: "AD_BANNER_IMAGE_UPLOADED", target: image.id }
     });
-    await prisma.auditLog.create({ data: { actorId: req.user!.id, action: "AD_BANNER_IMAGE_UPLOADED", target: image.id } });
     return sendOk(res, image, 201);
   } catch (error) {
     next(error);
@@ -190,11 +363,16 @@ adminRouter.post("/ad-banners", async (req, res, next) => {
 
 adminRouter.delete("/ad-banners/:id", async (req, res, next) => {
   try {
-    const image = await prisma.adBannerImage.findUnique({ where: { id: req.params.id } });
+    const image = await prisma.adBannerImage.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, imageUrl: true }
+    });
     if (!image) throw new HttpError(404, "AD_BANNER_NOT_FOUND", "Ad banner image not found.");
     if (image.imageUrl) await deleteHomepageBannerBlob(image.imageUrl);
     await prisma.adBannerImage.delete({ where: { id: image.id } });
-    await prisma.auditLog.create({ data: { actorId: req.user!.id, action: "AD_BANNER_IMAGE_DELETED", target: image.id } });
+    await prisma.auditLog.create({
+      data: { actorId: req.user!.id, action: "AD_BANNER_IMAGE_DELETED", target: image.id }
+    });
     return sendOk(res, { id: image.id });
   } catch (error) {
     next(error);

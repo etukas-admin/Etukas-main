@@ -49,6 +49,7 @@ import type { SellerRegistrationResult } from "../../services/api";
 import { TechnicianRegistrationForm } from "../technicians/TechnicianRegistrationForm";
 import { PartnerRegistrationSuccessCard } from "./PartnerRegistrationSuccessCard";
 import { markPartnerAccountCreated } from "../../lib/partnerPwa";
+import { PartnerHubPageBanners } from "../banners";
 
 // ---------- step labels ----------
 
@@ -411,6 +412,7 @@ export function PartnerHubPage() {
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-gradient-to-br from-gray-50 via-white to-orange-50/30">
+      <PartnerHubPageBanners className="bg-slate-950/95 px-4 pt-4 pb-2 lg:px-6" />
       {/* Hero banner */}
       <section id="overview" className="relative overflow-hidden bg-gradient-to-r from-[#1a1a2e] via-[#16213e] to-[#0f3460] px-4 py-12 text-white md:py-20">
         <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 25% 50%, #e94560 0%, transparent 50%), radial-gradient(circle at 75% 50%, #f97316 0%, transparent 50%)" }} />

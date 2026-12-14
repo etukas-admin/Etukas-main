@@ -24,6 +24,7 @@ import {
 } from "../../../types/bricks";
 import { resolveBricksSubCategory } from "../bricksCheckoutHelper";
 import { WallAreaCalculatorModal } from "../components/WallAreaCalculatorModal";
+import { BricksPageBanners } from "../../banners";
 import { cn } from "../../../lib/utils";
 
 type SubCategoryTab = BricksSubCategory | "all";
@@ -155,6 +156,7 @@ export function BricksHubPage() {
   return (
     <main className="min-h-screen bg-gray-50/60 pb-20 md:pb-12">
       <div className="mx-auto max-w-7xl space-y-4 px-4 pt-4 pb-5 lg:px-6">
+        <BricksPageBanners />
         {/* Verified Partner Listings & Location Radius Strip */}
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-emerald-800">
