@@ -449,4 +449,124 @@ describe("Ad Banners API & Validation", () => {
     expect(response.body.error.code).toBe("MIGRATION_REQUIRED");
     expect(transactionSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("POST /api/v1/admin/ad-banners automatically upgrades legacy global slot unique index on P2002 and retries upload", async () => {
+    vi.spyOn(prisma.user, "findUnique").mockResolvedValue({
+      id: "admin-1",
+      email: "admin@etukas.com",
+      roles: [Role.ADMIN],
+      isActive: true
+    } as any);
+
+    const createdSandBanner = {
+      id: "ad-sand-slot-1",
+      pageKey: "sand-aggregates",
+      section: 1,
+      bannerNumber: 1,
+      nickname: "Sand Promo",
+      title: null,
+      linkUrl: null,
+      imageUrl: null,
+      contentType: "image/png",
+      sizeBytes: 33,
+      isCurrent: true,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+
+    const txMock = {
+      adBannerImage: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        create: vi.fn().mockResolvedValue(createdSandBanner)
+      }
+    };
+
+    const transactionSpy = vi
+      .spyOn(prisma, "$transaction")
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Unique constraint failed on AdBannerImage_one_current_slot_idx"), {
+          code: "P2002"
+        })
+      )
+      .mockImplementationOnce(async (cb: any) => cb(txMock));
+
+    const queryRawSpy = vi
+      .spyOn(prisma, "$queryRaw")
+      .mockResolvedValueOnce([
+        {
+          indexdef:
+            'CREATE UNIQUE INDEX "AdBannerImage_one_current_slot_idx" ON public."AdBannerImage" USING btree (section, "bannerNumber") WHERE ("isCurrent" = true)'
+        }
+      ]);
+
+    const executeRawSpy = vi
+      .spyOn(prisma, "$executeRawUnsafe")
+      .mockResolvedValue(0 as any);
+
+    vi.spyOn(prisma.auditLog, "create").mockResolvedValue({ id: "log-upgrade-1" } as any);
+
+    const response = await invokeApp(app, {
+      method: "POST",
+      url: "/api/v1/admin/ad-banners",
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        pageKey: "sand-aggregates",
+        section: 1,
+        bannerNumber: 1,
+        contentType: "image/png",
+        imageData: TINY_VALID_PNG_BASE64,
+        nickname: "Sand Promo"
+      }
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body.data).toMatchObject({
+      id: "ad-sand-slot-1",
+      pageKey: "sand-aggregates",
+      bannerNumber: 1
+    });
+    expect(transactionSpy).toHaveBeenCalledTimes(2);
+    expect(queryRawSpy).toHaveBeenCalledTimes(1);
+    expect(executeRawSpy).toHaveBeenCalledTimes(2);
+    expect(executeRawSpy.mock.calls[0]?.[0]).toContain("DROP INDEX IF EXISTS");
+    expect(executeRawSpy.mock.calls[1]?.[0]).toContain('("pageKey", "section", "bannerNumber")');
+  });
+
+  it("POST /api/v1/admin/ad-banners returns 503 MIGRATION_REQUIRED when legacy index upgrade fails on P2002", async () => {
+    vi.spyOn(prisma.user, "findUnique").mockResolvedValue({
+      id: "admin-1",
+      email: "admin@etukas.com",
+      roles: [Role.ADMIN],
+      isActive: true
+    } as any);
+
+    vi.spyOn(prisma, "$transaction").mockRejectedValueOnce(
+      Object.assign(new Error("Unique constraint failed"), { code: "P2002" })
+    );
+    vi.spyOn(prisma, "$queryRaw").mockResolvedValueOnce([
+      {
+        indexdef:
+          'CREATE UNIQUE INDEX "AdBannerImage_one_current_slot_idx" ON public."AdBannerImage" USING btree (section, "bannerNumber") WHERE ("isCurrent" = true)'
+      }
+    ]);
+    vi.spyOn(prisma, "$executeRawUnsafe").mockRejectedValueOnce(
+      new Error("permission denied for index AdBannerImage_one_current_slot_idx")
+    );
+
+    const response = await invokeApp(app, {
+      method: "POST",
+      url: "/api/v1/admin/ad-banners",
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        pageKey: "sand-aggregates",
+        section: 1,
+        bannerNumber: 1,
+        contentType: "image/png",
+        imageData: TINY_VALID_PNG_BASE64
+      }
+    });
+
+    expect(response.status).toBe(503);
+    expect(response.body.error.code).toBe("MIGRATION_REQUIRED");
+  });
 });

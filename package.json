@@ -27,6 +27,7 @@
     "mobile:ios": "npm --workspace client run cap:ios"
   },
   "devDependencies": {
+    "@prisma/prisma7": "^7.10.1",
     "concurrently": "^9.0.1",
     "prettier": "^3.3.3",
     "prisma": "^8.0.0-rc.43"

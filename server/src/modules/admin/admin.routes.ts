@@ -186,6 +186,37 @@ function isMissingColumnError(error: unknown): boolean {
   return (error as { code?: string } | null)?.code === "P2022";
 }
 
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "P2002"
+  );
+}
+
+async function upgradeLegacyAdBannerUniqueIndex(): Promise<boolean> {
+  const indexes = await prisma.$queryRaw<Array<{ indexdef: string }>>`
+    SELECT indexdef
+    FROM pg_indexes
+    WHERE schemaname = current_schema()
+      AND tablename = 'AdBannerImage'
+      AND indexname = 'AdBannerImage_one_current_slot_idx'
+  `;
+  const hasLegacyGlobalIndex = indexes.some(
+    (row) => typeof row.indexdef === "string" && !/pagekey/i.test(row.indexdef)
+  );
+  if (!hasLegacyGlobalIndex) {
+    return false;
+  }
+  await prisma.$executeRawUnsafe(
+    `DROP INDEX IF EXISTS "AdBannerImage_one_current_slot_idx"`
+  );
+  await prisma.$executeRawUnsafe(
+    `CREATE UNIQUE INDEX IF NOT EXISTS "AdBannerImage_one_current_slot_idx" ON "AdBannerImage"("pageKey", "section", "bannerNumber") WHERE "isCurrent" = true`
+  );
+  return true;
+}
+
 adminRouter.get("/ad-banners", async (_req, res, next) => {
   try {
     try {
@@ -290,9 +321,8 @@ adminRouter.post("/ad-banners", async (req, res, next) => {
       );
     }
 
-    let image;
-    try {
-      image = await prisma.$transaction(async (tx) => {
+    const createPageScopedBanner = () =>
+      prisma.$transaction(async (tx) => {
         await tx.adBannerImage.updateMany({
           where: { pageKey, section, bannerNumber, isCurrent: true },
           data: { isCurrent: false }
@@ -314,42 +344,63 @@ adminRouter.post("/ad-banners", async (req, res, next) => {
           select: AD_BANNER_ADMIN_SELECT
         });
       });
+
+    let image;
+    try {
+      image = await createPageScopedBanner();
     } catch (error) {
-      if (!isMissingColumnError(error)) {
+      if (isUniqueConstraintError(error)) {
+        let upgraded = false;
+        try {
+          upgraded = await upgradeLegacyAdBannerUniqueIndex();
+        } catch {
+          throw new HttpError(
+            503,
+            "MIGRATION_REQUIRED",
+            "Database index migration required so each category/page can independently use Banner 1–10. Run Prisma migrations and retry."
+          );
+        }
+        if (upgraded) {
+          image = await createPageScopedBanner();
+        } else {
+          throw error;
+        }
+      } else if (isMissingColumnError(error)) {
+        if (pageKey !== DEFAULT_AD_BANNER_PAGE_KEY) {
+          throw new HttpError(
+            503,
+            "MIGRATION_REQUIRED",
+            "Database migration required before uploading banners for non-home pages. Run Prisma migrations and retry."
+          );
+        }
+        const legacyImage = await prisma.$transaction(async (tx) => {
+          await tx.adBannerImage.updateMany({
+            where: { section, bannerNumber, isCurrent: true },
+            data: { isCurrent: false }
+          });
+          return tx.adBannerImage.create({
+            data: {
+              section,
+              bannerNumber,
+              imageUrl: null,
+              imageData: imageBuffer,
+              contentType,
+              sizeBytes: imageBuffer.length,
+              isCurrent: true
+            },
+            select: AD_BANNER_ADMIN_LEGACY_SELECT
+          });
+        });
+        image = {
+          ...legacyImage,
+          pageKey: DEFAULT_AD_BANNER_PAGE_KEY,
+          nickname: null,
+          title: null,
+          linkUrl: null
+        };
+      } else {
         throw error;
       }
-      if (pageKey !== DEFAULT_AD_BANNER_PAGE_KEY) {
-        throw new HttpError(
-          503,
-          "MIGRATION_REQUIRED",
-          "Database migration required before uploading banners for non-home pages. Run Prisma migrations and retry."
-        );
-      }
-      const legacyImage = await prisma.$transaction(async (tx) => {
-        await tx.adBannerImage.updateMany({
-          where: { section, bannerNumber, isCurrent: true },
-          data: { isCurrent: false }
-        });
-        return tx.adBannerImage.create({
-          data: {
-            section,
-            bannerNumber,
-            imageUrl: null,
-            imageData: imageBuffer,
-            contentType,
-            sizeBytes: imageBuffer.length,
-            isCurrent: true
-          },
-          select: AD_BANNER_ADMIN_LEGACY_SELECT
-        });
-      });
-      image = {
-        ...legacyImage,
-        pageKey: DEFAULT_AD_BANNER_PAGE_KEY,
-        nickname: null,
-        title: null,
-        linkUrl: null
-      };
     }
 
     await prisma.auditLog.create({
