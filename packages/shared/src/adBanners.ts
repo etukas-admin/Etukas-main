@@ -167,7 +167,8 @@ export const AD_BANNER_ALLOWED_MIME_TYPES = [
 export type AdBannerAllowedMimeType = (typeof AD_BANNER_ALLOWED_MIME_TYPES)[number];
 
 export const AD_BANNER_RECOMMENDED_WIDTH = 1600;
-export const AD_BANNER_RECOMMENDED_HEIGHT = 900;
+export const AD_BANNER_RECOMMENDED_HEIGHT = 780;
+export const AD_BANNER_ASPECT_RATIO = 3198 / 1560;
 
 export const AD_BANNER_DEFAULT_LINK = "/products";
 export const AD_BANNER_MAX_NICKNAME_LENGTH = 80;

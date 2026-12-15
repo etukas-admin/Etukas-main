@@ -353,7 +353,8 @@ export function AdminAdBannersManager({
       <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-blue-950 sm:text-sm">
         <strong>Image requirements:</strong> JPEG, PNG, or WebP; maximum {AD_BANNER_MAX_KB}{" "}
         KB; recommended dimensions {AD_BANNER_RECOMMENDED_WIDTH} ×{" "}
-        {AD_BANNER_RECOMMENDED_HEIGHT} px. Replacing a slot keeps its previous image in history.
+        {AD_BANNER_RECOMMENDED_HEIGHT} px (2.05:1 ratio, matching 3198 × 1560). Replacing a slot
+        keeps its previous image in history.
       </div>
 
       {/* Structured Upload Form */}
@@ -520,7 +521,7 @@ export function AdminAdBannersManager({
             <img
               src={previewUrl}
               alt="Selected banner preview"
-              className="aspect-[16/9] w-full max-w-md rounded-2xl border border-gray-200 bg-white object-cover object-center shadow-sm"
+              className="aspect-[3198/1560] w-full max-w-md rounded-2xl border border-gray-200 bg-white object-cover object-center shadow-sm"
             />
           </div>
         ) : null}
@@ -701,7 +702,7 @@ export function AdminAdBannersManager({
                         <img
                           src={image.imageUrl}
                           alt={`${page.shortLabel} banner ${image.bannerNumber}`}
-                          className="aspect-[16/9] w-full bg-gray-50 object-cover object-center"
+                          className="aspect-[3198/1560] w-full bg-gray-50 object-cover object-center"
                         />
                         <div className="space-y-2 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">

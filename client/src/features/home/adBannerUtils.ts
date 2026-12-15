@@ -1,7 +1,7 @@
-import { resolveAdBannerHref, sanitizeAdBannerLink } from "@etukas/shared";
+import { AD_BANNER_ASPECT_RATIO, resolveAdBannerHref, sanitizeAdBannerLink } from "@etukas/shared";
 import type { AdBannerImage } from "../../services/api";
 
-export const DEFAULT_BANNER_ASPECT_RATIO = 16 / 9;
+export const DEFAULT_BANNER_ASPECT_RATIO = AD_BANNER_ASPECT_RATIO;
 export const MIN_BANNER_ASPECT_RATIO = 1.5;
 export const MAX_BANNER_ASPECT_RATIO = 4;
 

@@ -53,6 +53,9 @@ describe("adBannerUtils", () => {
       DEFAULT_BANNER_ASPECT_RATIO
     );
     expect(computeBannerAspectRatio(0, 900)).toBeCloseTo(DEFAULT_BANNER_ASPECT_RATIO);
+    expect(DEFAULT_BANNER_ASPECT_RATIO).toBeCloseTo(3198 / 1560);
+    expect(computeBannerAspectRatio(3198, 1560)).toBeCloseTo(2.05);
+    expect(computeBannerAspectRatio(1600, 780)).toBeCloseTo(1600 / 780);
     expect(computeBannerAspectRatio(1600, 900)).toBeCloseTo(16 / 9);
     expect(computeBannerAspectRatio(2100, 700)).toBeCloseTo(3);
 
