@@ -1,5 +1,7 @@
 import {
+  AD_BANNER_MAX_BYTES,
   AD_BANNER_PAGES,
+  AD_BANNER_RECOMMENDED_WIDTH,
   DEFAULT_AD_BANNER_PAGE_KEY,
   getAdBannerPageConfig,
   type AdBannerPageConfig,
@@ -541,6 +543,182 @@ export function groupAdminAdBannersByPageAndSection(
   }
 
   return groups;
+}
+
+export const MAX_SOURCE_BANNER_BYTES = 10 * 1024 * 1024;
+
+export type ConvertedBannerImage = {
+  file: File;
+  originalBytes: number;
+  convertedBytes: number;
+  originalType: string;
+  width: number;
+  height: number;
+  converted: boolean;
+};
+
+/**
+ * Scales banner dimensions proportionally down to `maxWidth` without upscaling small images.
+ */
+export function computeScaledBannerDimensions(
+  width: number,
+  height: number,
+  maxWidth: number = AD_BANNER_RECOMMENDED_WIDTH
+): { width: number; height: number } {
+  const safeWidth = Number.isFinite(width) && width > 0 ? Math.round(width) : 1;
+  const safeHeight = Number.isFinite(height) && height > 0 ? Math.round(height) : 1;
+  const safeMaxWidth =
+    Number.isFinite(maxWidth) && maxWidth > 0 ? Math.round(maxWidth) : AD_BANNER_RECOMMENDED_WIDTH;
+
+  if (safeWidth <= safeMaxWidth) {
+    return { width: safeWidth, height: safeHeight };
+  }
+  return {
+    width: safeMaxWidth,
+    height: Math.max(1, Math.round((safeHeight * safeMaxWidth) / safeWidth))
+  };
+}
+
+export function formatFileSizeKb(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return "0 KB";
+  }
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function replaceExtensionWithWebp(filename: string): string {
+  const trimmed = filename.trim() || "banner";
+  const dotIndex = trimmed.lastIndexOf(".");
+  const base = dotIndex > 0 ? trimmed.slice(0, dotIndex) : trimmed;
+  return `${base}.webp`;
+}
+
+function loadImageDimensionsAndElement(file: File): Promise<{
+  image: HTMLImageElement;
+  cleanup: () => void;
+}> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      resolve({ image: img, cleanup: () => URL.revokeObjectURL(objectUrl) });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Could not decode the selected image."));
+    };
+    img.src = objectUrl;
+  });
+}
+
+function renderCanvasToWebpBlob(
+  image: HTMLImageElement,
+  width: number,
+  height: number,
+  quality: number
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      resolve(null);
+      return;
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(image, 0, 0, width, height);
+    canvas.toBlob((blob) => resolve(blob), "image/webp", quality);
+  });
+}
+
+/**
+ * Optimizes an uploaded banner image in the browser to WebP (`<= maxBytes`), scaling oversized
+ * artwork (e.g. 3198×1560) proportionally down to `maxWidth` (1600px) while keeping crisp quality.
+ */
+export async function convertBannerFileToWebP(
+  file: File,
+  options?: { maxWidth?: number; maxBytes?: number }
+): Promise<ConvertedBannerImage> {
+  const maxWidth = options?.maxWidth ?? AD_BANNER_RECOMMENDED_WIDTH;
+  const maxBytes = options?.maxBytes ?? AD_BANNER_MAX_BYTES;
+  const { image, cleanup } = await loadImageDimensionsAndElement(file);
+
+  try {
+    const naturalWidth = image.naturalWidth || maxWidth;
+    const naturalHeight = image.naturalHeight || Math.round(maxWidth / 2);
+
+    if (file.type === "image/webp" && file.size <= maxBytes && naturalWidth <= maxWidth) {
+      return {
+        file,
+        originalBytes: file.size,
+        convertedBytes: file.size,
+        originalType: file.type,
+        width: naturalWidth,
+        height: naturalHeight,
+        converted: false
+      };
+    }
+
+    const scaled = computeScaledBannerDimensions(naturalWidth, naturalHeight, maxWidth);
+    const passes: Array<{ width: number; height: number; qualities: number[] }> = [
+      { width: scaled.width, height: scaled.height, qualities: [0.86, 0.78, 0.7, 0.6, 0.5] },
+      {
+        width: Math.max(1, Math.round(scaled.width * 0.8)),
+        height: Math.max(1, Math.round(scaled.height * 0.8)),
+        qualities: [0.72, 0.58]
+      }
+    ];
+
+    let browserSupportsWebp = true;
+    for (const pass of passes) {
+      for (const quality of pass.qualities) {
+        const blob = await renderCanvasToWebpBlob(image, pass.width, pass.height, quality);
+        if (!blob || blob.type !== "image/webp") {
+          browserSupportsWebp = false;
+          break;
+        }
+        if (blob.size <= maxBytes) {
+          const webpFile = new File([blob], replaceExtensionWithWebp(file.name), {
+            type: "image/webp",
+            lastModified: Date.now()
+          });
+          return {
+            file: webpFile,
+            originalBytes: file.size,
+            convertedBytes: webpFile.size,
+            originalType: file.type,
+            width: pass.width,
+            height: pass.height,
+            converted: true
+          };
+        }
+      }
+      if (!browserSupportsWebp) break;
+    }
+
+    if (!browserSupportsWebp && file.size <= maxBytes) {
+      return {
+        file,
+        originalBytes: file.size,
+        convertedBytes: file.size,
+        originalType: file.type,
+        width: naturalWidth,
+        height: naturalHeight,
+        converted: false
+      };
+    }
+
+    throw new Error(
+      `Could not optimize this image under ${Math.round(maxBytes / 1024)} KB. Please export a smaller WebP or JPEG.`
+    );
+  } finally {
+    cleanup();
+  }
 }
 
 export function fileToBase64(file: File): Promise<string> {

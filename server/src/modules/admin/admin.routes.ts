@@ -19,10 +19,12 @@ import {
   AD_BANNER_MIN_SECTION,
   AD_BANNER_MIN_SLOT,
   AD_BANNER_PAGE_KEYS,
+  AD_BANNER_RECOMMENDED_WIDTH,
   DEFAULT_AD_BANNER_PAGE_KEY,
   isValidAdBannerSectionForPage,
   orderTrackingUpdateSchema,
-  sanitizeAdBannerLink
+  sanitizeAdBannerLink,
+  type AdBannerAllowedMimeType
 } from "@etukas/shared";
 import { randomUUID } from "node:crypto";
 import { del, put } from "@vercel/blob";
@@ -271,6 +273,38 @@ const adBannerImageTypes = {
   "image/webp": { extension: ".webp", signature: (bytes: Buffer) => bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP" }
 } as const;
 
+async function ensureWebpAdBanner(
+  buffer: Buffer,
+  contentType: AdBannerAllowedMimeType
+): Promise<{ buffer: Buffer; contentType: AdBannerAllowedMimeType }> {
+  if (contentType === "image/webp") {
+    return { buffer, contentType };
+  }
+
+  try {
+    const { default: sharp } = await import("sharp");
+    for (const quality of [82, 68]) {
+      const converted = await sharp(buffer)
+        .rotate()
+        .resize({ width: AD_BANNER_RECOMMENDED_WIDTH, withoutEnlargement: true })
+        .webp({ quality })
+        .toBuffer();
+
+      if (
+        converted.length > 0 &&
+        converted.length <= AD_BANNER_MAX_BYTES &&
+        adBannerImageTypes["image/webp"].signature(converted)
+      ) {
+        return { buffer: converted, contentType: "image/webp" };
+      }
+    }
+  } catch {
+    // Keep original validated image if sharp cannot decode minimal/test buffers or fails in runtime.
+  }
+
+  return { buffer, contentType };
+}
+
 adminRouter.post("/ad-banners", async (req, res, next) => {
   try {
     const {
@@ -321,6 +355,8 @@ adminRouter.post("/ad-banners", async (req, res, next) => {
       );
     }
 
+    const storedImage = await ensureWebpAdBanner(imageBuffer, contentType);
+
     const createPageScopedBanner = () =>
       prisma.$transaction(async (tx) => {
         await tx.adBannerImage.updateMany({
@@ -336,9 +372,9 @@ adminRouter.post("/ad-banners", async (req, res, next) => {
             title: normalizedTitle,
             linkUrl: sanitizedLink,
             imageUrl: null,
-            imageData: imageBuffer,
-            contentType,
-            sizeBytes: imageBuffer.length,
+            imageData: storedImage.buffer,
+            contentType: storedImage.contentType,
+            sizeBytes: storedImage.buffer.length,
             isCurrent: true
           },
           select: AD_BANNER_ADMIN_SELECT
@@ -383,9 +419,9 @@ adminRouter.post("/ad-banners", async (req, res, next) => {
               section,
               bannerNumber,
               imageUrl: null,
-              imageData: imageBuffer,
-              contentType,
-              sizeBytes: imageBuffer.length,
+              imageData: storedImage.buffer,
+              contentType: storedImage.contentType,
+              sizeBytes: storedImage.buffer.length,
               isCurrent: true
             },
             select: AD_BANNER_ADMIN_LEGACY_SELECT

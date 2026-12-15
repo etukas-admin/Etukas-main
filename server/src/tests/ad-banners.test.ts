@@ -569,4 +569,73 @@ describe("Ad Banners API & Validation", () => {
     expect(response.status).toBe(503);
     expect(response.body.error.code).toBe("MIGRATION_REQUIRED");
   });
+
+  it("POST /api/v1/admin/ad-banners converts valid PNG uploads to image/webp before storing in DB", async () => {
+    vi.spyOn(prisma.user, "findUnique").mockResolvedValue({
+      id: "admin-1",
+      email: "admin@etukas.com",
+      roles: [Role.ADMIN],
+      isActive: true
+    } as any);
+
+    const { default: sharp } = await import("sharp");
+    const realPngBuffer = await sharp({
+      create: {
+        width: 32,
+        height: 16,
+        channels: 3,
+        background: { r: 197, g: 34, b: 40 }
+      }
+    })
+      .png()
+      .toBuffer();
+
+    const createSpy = vi.fn().mockImplementation(async ({ data }: any) => ({
+      id: "ad-webp-converted",
+      pageKey: data.pageKey,
+      section: data.section,
+      bannerNumber: data.bannerNumber,
+      nickname: data.nickname,
+      title: data.title,
+      linkUrl: data.linkUrl,
+      imageUrl: null,
+      contentType: data.contentType,
+      sizeBytes: data.sizeBytes,
+      isCurrent: true,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    }));
+
+    vi.spyOn(prisma, "$transaction").mockImplementation(async (cb: any) =>
+      cb({
+        adBannerImage: {
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          create: createSpy
+        }
+      })
+    );
+    vi.spyOn(prisma.auditLog, "create").mockResolvedValue({ id: "log-webp-1" } as any);
+
+    const response = await invokeApp(app, {
+      method: "POST",
+      url: "/api/v1/admin/ad-banners",
+      headers: { authorization: `Bearer ${adminToken}` },
+      body: {
+        pageKey: "home",
+        section: 1,
+        bannerNumber: 1,
+        contentType: "image/png",
+        imageData: realPngBuffer.toString("base64")
+      }
+    });
+
+    expect(response.status).toBe(201);
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    const savedData = createSpy.mock.calls[0]?.[0]?.data;
+    expect(savedData.contentType).toBe("image/webp");
+    expect(Buffer.isBuffer(savedData.imageData)).toBe(true);
+    expect(savedData.imageData.toString("ascii", 0, 4)).toBe("RIFF");
+    expect(savedData.imageData.toString("ascii", 8, 12)).toBe("WEBP");
+    expect(response.body.data.contentType).toBe("image/webp");
+  });
 });

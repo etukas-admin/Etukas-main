@@ -6,10 +6,12 @@ import {
   buildPartnersExportData,
   classifyAdminPartnerCategory,
   computeAdminOverviewMetrics,
+  computeScaledBannerDimensions,
   filterAdminAdBanners,
   filterAdminOrders,
   filterAdminSellers,
   formatChatTimestamp,
+  formatFileSizeKb,
   groupAdminAdBannersByPageAndSection,
   normalizeAdminOrderStatus,
   ORDERS_PAGE_SIZE,
@@ -434,5 +436,24 @@ describe("adminUtils", () => {
     expect(grouped[1].sections[0].section.label).toBe("Top Side Banners");
     expect(grouped[1].sections[0].banners.map((b) => b.bannerNumber)).toEqual([1, 2]);
     expect(grouped[1].sections[0].banners[0].nickname).toBe("Red Clay Offer");
+  });
+
+  it("computes scaled banner dimensions without upscaling and formats file sizes", () => {
+    expect(computeScaledBannerDimensions(3198, 1560, 1600)).toEqual({
+      width: 1600,
+      height: 780
+    });
+    expect(computeScaledBannerDimensions(1600, 780, 1600)).toEqual({
+      width: 1600,
+      height: 780
+    });
+    expect(computeScaledBannerDimensions(1200, 600, 1600)).toEqual({
+      width: 1200,
+      height: 600
+    });
+
+    expect(formatFileSizeKb(512)).toBe("1 KB");
+    expect(formatFileSizeKb(130362)).toBe("127 KB");
+    expect(formatFileSizeKb(2.4 * 1024 * 1024)).toBe("2.4 MB");
   });
 });

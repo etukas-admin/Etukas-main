@@ -31,8 +31,11 @@ import {
 import { marketplaceApi, type AdminAdBannerImage } from "../../services/api";
 import { queryKeys } from "../../lib/queryKeys";
 import {
+  MAX_SOURCE_BANNER_BYTES,
+  convertBannerFileToWebP,
   fileToBase64,
   filterAdminAdBanners,
+  formatFileSizeKb,
   groupAdminAdBannersByPageAndSection
 } from "./adminUtils";
 import { cn } from "../../lib/utils";
@@ -49,6 +52,7 @@ export function AdminAdBannersManager({
   const queryClient = useQueryClient();
   const formRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const conversionRunIdRef = useRef(0);
 
   const [selectedPageKey, setSelectedPageKey] =
     useState<AdBannerPageKey>(DEFAULT_AD_BANNER_PAGE_KEY);
@@ -58,6 +62,8 @@ export function AdminAdBannersManager({
   const [bannerTitle, setBannerTitle] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [bannerFile, setBannerFile] = useState<File | null>(null);
+  const [isOptimizingImage, setIsOptimizingImage] = useState(false);
+  const [optimizationSummary, setOptimizationSummary] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
@@ -150,6 +156,7 @@ export function AdminAdBannersManager({
     },
     onSuccess: (created) => {
       setBannerFile(null);
+      setOptimizationSummary(null);
       setNickname("");
       setBannerTitle("");
       setLinkUrl("");
@@ -227,6 +234,11 @@ export function AdminAdBannersManager({
 
   const handleReplaceSlot = (banner: AdminAdBannerImage) => {
     saveAdBanner.reset();
+    conversionRunIdRef.current += 1;
+    setIsOptimizingImage(false);
+    setBannerFile(null);
+    setOptimizationSummary(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
     const targetPageKey = getAdBannerPageConfig(banner.pageKey).key;
     setSelectedPageKey(targetPageKey);
     setSelectedSection(banner.section as AdBannerSectionId);
@@ -351,10 +363,12 @@ export function AdminAdBannersManager({
 
       {/* Image Requirements Notice */}
       <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-blue-950 sm:text-sm">
-        <strong>Image requirements:</strong> JPEG, PNG, or WebP; maximum {AD_BANNER_MAX_KB}{" "}
-        KB; recommended dimensions {AD_BANNER_RECOMMENDED_WIDTH} ×{" "}
-        {AD_BANNER_RECOMMENDED_HEIGHT} px (2.05:1 ratio, matching 3198 × 1560). Replacing a slot
-        keeps its previous image in history.
+        <strong>Image optimization:</strong> Upload JPEG, PNG, or WebP (up to 10 MB) — images are
+        automatically scaled (max {AD_BANNER_RECOMMENDED_WIDTH} px wide) and converted to{" "}
+        <strong>WebP (&le; {AD_BANNER_MAX_KB} KB)</strong> before storing in the database. Recommended
+        ratio: <strong>2.05:1</strong> ({AD_BANNER_RECOMMENDED_WIDTH} ×{" "}
+        {AD_BANNER_RECOMMENDED_HEIGHT} px or 3198 × 1560 px). Replacing a slot keeps its previous
+        image in history.
       </div>
 
       {/* Structured Upload Form */}
@@ -459,30 +473,66 @@ export function AdminAdBannersManager({
             ref={fileInputRef}
             type="file"
             accept={AD_BANNER_ALLOWED_MIME_TYPES.join(",")}
-            onChange={(event) => {
+            onChange={async (event) => {
               saveAdBanner.reset();
-              const file = event.currentTarget.files?.[0] ?? null;
-              if (file && file.size > AD_BANNER_MAX_BYTES) {
+              const input = event.currentTarget;
+              const file = input.files?.[0] ?? null;
+              const runId = ++conversionRunIdRef.current;
+
+              if (!file) {
                 setBannerFile(null);
-                setFileError(
-                  `This image is larger than ${AD_BANNER_MAX_KB} KB. Choose a smaller image.`
-                );
-                event.currentTarget.value = "";
+                setOptimizationSummary(null);
+                setFileError(null);
+                setIsOptimizingImage(false);
                 return;
               }
               if (
-                file &&
                 !AD_BANNER_ALLOWED_MIME_TYPES.includes(
                   file.type as (typeof AD_BANNER_ALLOWED_MIME_TYPES)[number]
                 )
               ) {
                 setBannerFile(null);
+                setOptimizationSummary(null);
                 setFileError("Choose a JPEG, PNG, or WebP image.");
-                event.currentTarget.value = "";
+                setIsOptimizingImage(false);
+                input.value = "";
                 return;
               }
-              setBannerFile(file);
+              if (file.size > MAX_SOURCE_BANNER_BYTES) {
+                setBannerFile(null);
+                setOptimizationSummary(null);
+                setFileError("Source image must be 10 MB or smaller.");
+                setIsOptimizingImage(false);
+                input.value = "";
+                return;
+              }
+
+              setIsOptimizingImage(true);
               setFileError(null);
+              setOptimizationSummary(null);
+
+              try {
+                const result = await convertBannerFileToWebP(file);
+                if (runId !== conversionRunIdRef.current) return;
+                setBannerFile(result.file);
+                setOptimizationSummary(
+                  result.converted
+                    ? `Auto-converted to WebP · ${result.width} × ${result.height} px · ${formatFileSizeKb(result.originalBytes)} → ${formatFileSizeKb(result.convertedBytes)}`
+                    : `WebP ready · ${result.width} × ${result.height} px · ${formatFileSizeKb(result.convertedBytes)}`
+                );
+              } catch (error) {
+                if (runId !== conversionRunIdRef.current) return;
+                setBannerFile(null);
+                setOptimizationSummary(null);
+                setFileError(
+                  error instanceof Error ? error.message : "Could not process the selected image."
+                );
+                if (fileInputRef.current) fileInputRef.current.value = "";
+              } finally {
+                if (runId === conversionRunIdRef.current) {
+                  setIsOptimizingImage(false);
+                }
+              }
             }}
             className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 font-normal"
           />
@@ -512,6 +562,12 @@ export function AdminAdBannersManager({
           />
         </label>
 
+        {isOptimizingImage ? (
+          <p className="text-xs font-semibold text-gray-600 sm:col-span-2 lg:col-span-4">
+            Optimizing &amp; converting image to WebP...
+          </p>
+        ) : null}
+
         {previewUrl ? (
           <div className="sm:col-span-2 lg:col-span-4">
             <p className="mb-1.5 text-xs font-bold text-gray-600">
@@ -523,6 +579,11 @@ export function AdminAdBannersManager({
               alt="Selected banner preview"
               className="aspect-[3198/1560] w-full max-w-md rounded-2xl border border-gray-200 bg-white object-cover object-center shadow-sm"
             />
+            {optimizationSummary ? (
+              <p className="mt-1.5 inline-flex items-center rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                {optimizationSummary}
+              </p>
+            ) : null}
           </div>
         ) : null}
 
@@ -535,11 +596,13 @@ export function AdminAdBannersManager({
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
           <button
             type="submit"
-            disabled={!bannerFile || saveAdBanner.isPending}
+            disabled={!bannerFile || isOptimizingImage || saveAdBanner.isPending}
             className="inline-flex items-center gap-2 rounded-lg bg-etukas-red px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-red-700 disabled:opacity-50"
           >
             <ImagePlus size={16} />
-            {saveAdBanner.isPending
+            {isOptimizingImage
+              ? "Converting to WebP..."
+              : saveAdBanner.isPending
               ? "Uploading..."
               : `Upload ${pageConfig.shortLabel} · Banner ${selectedSlot}`}
           </button>
