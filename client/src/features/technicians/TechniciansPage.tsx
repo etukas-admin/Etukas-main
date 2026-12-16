@@ -1,10 +1,7 @@
-import { useState, useMemo, useEffect } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
-  ArrowLeft,
-  Search,
-  ShoppingCart,
   SlidersHorizontal,
   ChevronDown,
   Star,
@@ -12,30 +9,29 @@ import {
   BadgeCheck,
   MapPin,
   Clock,
-  Calendar,
   Phone,
-  ShieldCheck,
   CheckCircle2,
   X,
-  Sparkles,
-  Zap,
-  Filter,
-  ArrowUpDown
+  Filter
 } from "lucide-react";
 import { marketplaceApi, type Technician, type TechnicianBookingInput } from "../../services/api";
 import { getSelectedAddress, DEFAULT_CONSTRUCTION_SITE, ADDRESS_CHANGE_EVENT } from "../location/locationStore";
-import { AVAILABLE_SKILLS, DISTANCE_OPTIONS, TECHNICIAN_AVATARS } from "./technicianAvatars";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { createSafeImageHandler, FALLBACK_TECHNICIAN_IMAGE } from "../../utils/imageFallback";
-import { useDebounce } from "../../hooks/useDebounce";
 import { queryKeys } from "../../lib/queryKeys";
 import { TechniciansPageBanners } from "../banners";
 import { formatDistanceLabel } from "../home/homeUtils";
+import { TECHNICIAN_PROFESSIONS } from "../home/TechniciansGrid";
+import {
+  buildDynamicAvailabilityOptions,
+  buildDynamicChargeOptions,
+  buildDynamicDistanceOptions
+} from "./technicianFilterUtils";
 
 export function TechniciansPage() {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const filterBarRef = useRef<HTMLDivElement>(null);
 
   // Active customer location from locationStore with real-time updates
   const [userAddress, setUserAddress] = useState(() => getSelectedAddress() || DEFAULT_CONSTRUCTION_SITE);
@@ -53,16 +49,14 @@ export function TechniciansPage() {
   // Filter states
   const initialCategory = searchParams.get("category") || "all";
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory);
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const debouncedSearchQuery = useDebounce(searchQuery, 350);
   const [selectedMaxDistance, setSelectedMaxDistance] = useState<number | "all">("all");
   const [selectedTimeFilter, setSelectedTimeFilter] = useState<string>("all");
   const [selectedChargeFilter, setSelectedChargeFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"nearest" | "price_asc" | "price_desc" | "rating">("nearest");
   const [wishlist, setWishlist] = useState<Record<string, boolean>>({});
 
-  // Active dropdown menu state for mobile chips
-  const [openDropdown, setOpenDropdown] = useState<"category" | "distance" | "time" | "charge" | null>(null);
+  // Active dropdown popover state
+  const [openDropdown, setOpenDropdown] = useState<"distance" | "time" | "charge" | null>(null);
 
   // Selected technician for booking modal
   const [selectedTechnician, setSelectedTechnician] = useState<Technician | null>(null);
@@ -74,16 +68,38 @@ export function TechniciansPage() {
     setSelectedCategory(searchParams.get("category") || "all");
   }, [searchParams]);
 
+  // Close dropdown popover on outside click or Escape
+  useEffect(() => {
+    if (!openDropdown) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (filterBarRef.current && !filterBarRef.current.contains(event.target as Node)) {
+        setOpenDropdown(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenDropdown(null);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openDropdown]);
+
+  const urlSearchQuery = searchParams.get("q")?.trim() || undefined;
   const queryParams = {
     category: selectedCategory === "all" ? undefined : selectedCategory,
-    q: debouncedSearchQuery.trim() || undefined,
+    q: urlSearchQuery,
     lat: userLat,
     lng: userLng,
     sort: sortBy
   };
 
-  // Query technicians with debouncing and request cancellation
-  const { data: technicians = [], isLoading, refetch } = useQuery({
+  // Query technicians with request cancellation
+  const { data: technicians = [], isLoading } = useQuery({
     queryKey: queryKeys.technicians.list(queryParams),
     queryFn: async ({ signal }) => {
       const res = await marketplaceApi.getTechnicians(queryParams, { signal });
@@ -91,6 +107,14 @@ export function TechniciansPage() {
     },
     staleTime: 60 * 1000
   });
+
+  // Dynamic filter options derived from live fetched technicians
+  const distanceOptions = useMemo(() => buildDynamicDistanceOptions(technicians), [technicians]);
+  const availabilityOptions = useMemo(
+    () => buildDynamicAvailabilityOptions(technicians),
+    [technicians]
+  );
+  const chargeOptions = useMemo(() => buildDynamicChargeOptions(technicians), [technicians]);
 
   // Support ?techId=... parameter to automatically open booking for selected technician
   useEffect(() => {
@@ -103,16 +127,15 @@ export function TechniciansPage() {
     }
   }, [searchParams, technicians]);
 
-  // Calculate active filter count
+  // Calculate active secondary filter count
   const activeFilterCount = useMemo(() => {
     let count = 0;
-    if (selectedCategory !== "all") count++;
     if (selectedMaxDistance !== "all") count++;
     if (selectedTimeFilter !== "all") count++;
     if (selectedChargeFilter !== "all") count++;
     if (sortBy !== "nearest") count++;
     return count;
-  }, [selectedCategory, selectedMaxDistance, selectedTimeFilter, selectedChargeFilter, sortBy]);
+  }, [selectedMaxDistance, selectedTimeFilter, selectedChargeFilter, sortBy]);
 
   // Filter and sort locally for instant responsive experience
   const filteredTechnicians = useMemo(() => {
@@ -174,8 +197,20 @@ export function TechniciansPage() {
     setSelectedTimeFilter("all");
     setSelectedChargeFilter("all");
     setSortBy("nearest");
-    setSearchQuery("");
     setSearchParams({});
+    setOpenDropdown(null);
+  };
+
+  const selectCategoryChip = (slug: string) => {
+    setSelectedCategory(slug);
+    const next = new URLSearchParams(searchParams);
+    if (slug === "all") {
+      next.delete("category");
+    } else {
+      next.set("category", slug);
+    }
+    next.delete("techId");
+    setSearchParams(next);
     setOpenDropdown(null);
   };
 
@@ -191,371 +226,319 @@ export function TechniciansPage() {
 
   return (
     <div className="min-h-screen bg-[#f1f2f4] pb-16">
-      {/* ── Top App Bar (Flipkart Style matching Screenshot 1) ── */}
-      <header className="sticky top-0 z-40 bg-white shadow-xs">
-        <div className="mx-auto flex max-w-7xl items-center gap-2 px-3 py-2.5">
-          {/* Back button */}
+      {/* ── Main Content (Banners, Trade Strip, Dynamic Filters, 2-Column Grid) ── */}
+      <main className="mx-auto max-w-7xl px-2.5 py-3 sm:px-4">
+        <TechniciansPageBanners className="mb-3" />
+        <div
+          className="no-scrollbar mb-2.5 flex items-center gap-2 overflow-x-auto pb-1"
+          aria-label="Filter technicians by trade"
+        >
           <button
-            onClick={() => navigate(-1)}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-700 transition hover:bg-gray-100 active:scale-90"
-            aria-label="Back"
+            type="button"
+            onClick={() => selectCategoryChip("all")}
+            className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              selectedCategory === "all"
+                ? "bg-etukas-black text-white shadow-xs"
+                : "bg-white text-gray-700 ring-1 ring-gray-200/80 hover:bg-gray-50"
+            }`}
           >
-            <ArrowLeft size={22} />
+            All Technicians
           </button>
-
-          {/* Search bar */}
-          <div className="relative flex flex-1 items-center">
-            <Search size={18} className="absolute left-3.5 text-gray-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search Plumber, Electrician, Mason..."
-              className="h-10 w-full rounded-full border border-gray-300 bg-white pl-10 pr-9 text-sm text-gray-900 placeholder-gray-400 outline-none transition focus:border-etukas-red focus:ring-1 focus:ring-etukas-red"
-            />
-            {searchQuery && (
+          {TECHNICIAN_PROFESSIONS.map((pro) => {
+            const isActive = selectedCategory === pro.slug;
+            return (
               <button
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 flex h-5 w-5 items-center justify-center rounded-full bg-gray-200 text-gray-600 hover:bg-gray-300"
+                key={pro.slug}
+                type="button"
+                onClick={() => selectCategoryChip(pro.slug)}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  isActive
+                    ? "bg-etukas-red text-white shadow-xs"
+                    : "bg-white text-gray-700 ring-1 ring-gray-200/80 hover:bg-gray-50"
+                }`}
               >
-                <X size={12} />
+                {pro.name}
               </button>
-            )}
-          </div>
-
-          {/* Cart with badge */}
-          <Link
-            to="/cart"
-            className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-700 transition hover:bg-gray-100"
-            aria-label="Cart"
-          >
-            <ShoppingCart size={22} />
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-etukas-red px-1 text-[10px] font-bold text-white shadow-xs">
-              1
-            </span>
-          </Link>
+            );
+          })}
         </div>
 
-        {/* ── Filter Strip (Scrollable Chips Matching Screenshot 1) ── */}
-        <div className="border-t border-gray-100 bg-white px-3 py-2">
-          <div className="mx-auto flex max-w-7xl items-center gap-2 overflow-x-auto no-scrollbar">
-            {/* Filter Count Button [ 2 ⚙️ ] */}
-            <button
-              onClick={() => {
-                if (openDropdown) setOpenDropdown(null);
-                else setOpenDropdown("category");
-              }}
-              className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-all active:scale-95 ${
-                activeFilterCount > 0
-                  ? "border-etukas-red bg-red-50 text-etukas-red"
-                  : "border-gray-300 bg-white text-gray-700 hover:border-gray-400"
-              }`}
-            >
-              <SlidersHorizontal size={14} />
-              {activeFilterCount > 0 && (
-                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-etukas-red text-[10px] text-white">
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-
-            {/* Category Dropdown Chip */}
-            <div className="relative shrink-0">
+        {/* Dynamic Dropdown Filters Bar (outside overflow-x container so popovers never clip) */}
+        <div ref={filterBarRef} className="relative mb-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
               <button
-                onClick={() => setOpenDropdown(openDropdown === "category" ? null : "category")}
-                className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
-                  selectedCategory !== "all"
+                type="button"
+                aria-label="Toggle filters"
+                onClick={() => {
+                  if (openDropdown) setOpenDropdown(null);
+                  else if (distanceOptions.length > 0) setOpenDropdown("distance");
+                  else if (availabilityOptions.length > 0) setOpenDropdown("time");
+                  else setOpenDropdown("charge");
+                }}
+                className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                  activeFilterCount > 0
                     ? "border-etukas-red bg-red-50 text-etukas-red"
-                    : "border-gray-300 bg-white text-gray-700 hover:border-gray-400"
+                    : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
                 }`}
               >
-                <span>
-                  {selectedCategory === "all"
-                    ? "Category"
-                    : AVAILABLE_SKILLS.find(
-                        (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-") === selectedCategory
-                      ) || selectedCategory}
-                </span>
-                <ChevronDown size={14} className={openDropdown === "category" ? "rotate-180" : ""} />
+                <SlidersHorizontal size={13} />
+                {activeFilterCount > 0 && (
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-etukas-red text-[10px] font-bold text-white">
+                    {activeFilterCount}
+                  </span>
+                )}
               </button>
 
-              {openDropdown === "category" && (
-                <div className="absolute left-0 top-full z-50 mt-1 max-h-64 w-52 overflow-y-auto rounded-xl border border-gray-100 bg-white p-1.5 shadow-xl">
-                  <button
-                    onClick={() => {
-                      setSelectedCategory("all");
-                      setSearchParams({});
-                      setOpenDropdown(null);
-                    }}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-medium ${
-                      selectedCategory === "all"
-                        ? "bg-red-50 font-bold text-etukas-red"
-                        : "text-gray-700 hover:bg-gray-50"
-                    }`}
-                  >
-                    <span>All Categories</span>
-                    {selectedCategory === "all" && <CheckCircle2 size={14} />}
-                  </button>
-                  {AVAILABLE_SKILLS.map((skill) => {
-                    const slug = skill.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-                    const isSelected = selectedCategory === slug || selectedCategory === skill.toLowerCase();
-                    return (
-                      <button
-                        key={skill}
-                        onClick={() => {
-                          setSelectedCategory(slug);
-                          setSearchParams({ category: slug });
-                          setOpenDropdown(null);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-medium ${
-                          isSelected
-                            ? "bg-red-50 font-bold text-etukas-red"
-                            : "text-gray-700 hover:bg-gray-50"
-                        }`}
-                      >
-                        <span>{skill}</span>
-                        {isSelected && <CheckCircle2 size={14} />}
-                      </button>
-                    );
-                  })}
-                </div>
+              {(distanceOptions.length > 0 || selectedMaxDistance !== "all") && (
+                <button
+                  type="button"
+                  onClick={() => setOpenDropdown(openDropdown === "distance" ? null : "distance")}
+                  className={`flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                    selectedMaxDistance !== "all" || openDropdown === "distance"
+                      ? "border-etukas-red bg-red-50 text-etukas-red"
+                      : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
+                  }`}
+                >
+                  <span>
+                    {selectedMaxDistance === "all" ? "Distance" : `Within ${selectedMaxDistance} km`}
+                  </span>
+                  <ChevronDown
+                    size={13}
+                    className={openDropdown === "distance" ? "rotate-180 transition-transform" : "transition-transform"}
+                  />
+                </button>
               )}
-            </div>
 
-            {/* Distance Range Dropdown Chip (25km, 40km) */}
-            <div className="relative shrink-0">
-              <button
-                onClick={() => setOpenDropdown(openDropdown === "distance" ? null : "distance")}
-                className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
-                  selectedMaxDistance !== "all"
-                    ? "border-etukas-red bg-red-50 text-etukas-red"
-                    : "border-gray-300 bg-white text-gray-700 hover:border-gray-400"
-                }`}
-              >
-                <span>
-                  {selectedMaxDistance === "all" ? "Distance" : `Within ${selectedMaxDistance} km`}
-                </span>
-                <ChevronDown size={14} className={openDropdown === "distance" ? "rotate-180" : ""} />
-              </button>
-
-              {openDropdown === "distance" && (
-                <div className="absolute left-0 top-full z-50 mt-1 w-48 rounded-xl border border-gray-100 bg-white p-1.5 shadow-xl">
-                  <button
-                    onClick={() => {
-                      setSelectedMaxDistance("all");
-                      setOpenDropdown(null);
-                    }}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs ${
-                      selectedMaxDistance === "all"
-                        ? "bg-red-50 font-bold text-etukas-red"
-                        : "text-gray-700 hover:bg-gray-50"
-                    }`}
-                  >
-                    <span>All Distances</span>
-                    {selectedMaxDistance === "all" && <CheckCircle2 size={14} />}
-                  </button>
-                  {DISTANCE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      onClick={() => {
-                        setSelectedMaxDistance(opt.value);
-                        setOpenDropdown(null);
-                      }}
-                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs ${
-                        selectedMaxDistance === opt.value
-                          ? "bg-red-50 font-bold text-etukas-red"
-                          : "text-gray-700 hover:bg-gray-50"
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                      {selectedMaxDistance === opt.value && <CheckCircle2 size={14} />}
-                    </button>
-                  ))}
-                </div>
+              {(availabilityOptions.length > 0 || selectedTimeFilter !== "all") && (
+                <button
+                  type="button"
+                  onClick={() => setOpenDropdown(openDropdown === "time" ? null : "time")}
+                  className={`flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                    selectedTimeFilter !== "all" || openDropdown === "time"
+                      ? "border-etukas-red bg-red-50 text-etukas-red"
+                      : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
+                  }`}
+                >
+                  <span>
+                    {selectedTimeFilter === "all"
+                      ? "Time / Days"
+                      : availabilityOptions.find((o) => o.value === selectedTimeFilter)?.label ||
+                        selectedTimeFilter}
+                  </span>
+                  <ChevronDown
+                    size={13}
+                    className={openDropdown === "time" ? "rotate-180 transition-transform" : "transition-transform"}
+                  />
+                </button>
               )}
-            </div>
 
-            {/* Available Time / Days Dropdown Chip */}
-            <div className="relative shrink-0">
               <button
-                onClick={() => setOpenDropdown(openDropdown === "time" ? null : "time")}
-                className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
-                  selectedTimeFilter !== "all"
-                    ? "border-etukas-red bg-red-50 text-etukas-red"
-                    : "border-gray-300 bg-white text-gray-700 hover:border-gray-400"
-                }`}
-              >
-                <span>
-                  {selectedTimeFilter === "all"
-                    ? "Time / Days"
-                    : selectedTimeFilter === "today"
-                      ? "Available Today"
-                      : selectedTimeFilter === "mon-sat"
-                        ? "Mon - Sat"
-                        : "All 7 Days"}
-                </span>
-                <ChevronDown size={14} className={openDropdown === "time" ? "rotate-180" : ""} />
-              </button>
-
-              {openDropdown === "time" && (
-                <div className="absolute left-0 top-full z-50 mt-1 w-44 rounded-xl border border-gray-100 bg-white p-1.5 shadow-xl">
-                  {[
-                    { id: "all", label: "Any Day / Time" },
-                    { id: "today", label: "⚡ Available Today" },
-                    { id: "mon-sat", label: "Mon - Sat Working" },
-                    { id: "all-days", label: "All 7 Days (Incl Sun)" }
-                  ].map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setSelectedTimeFilter(t.id);
-                        setOpenDropdown(null);
-                      }}
-                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs ${
-                        selectedTimeFilter === t.id
-                          ? "bg-red-50 font-bold text-etukas-red"
-                          : "text-gray-700 hover:bg-gray-50"
-                      }`}
-                    >
-                      <span>{t.label}</span>
-                      {selectedTimeFilter === t.id && <CheckCircle2 size={14} />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Charge / Price Dropdown Chip */}
-            <div className="relative shrink-0">
-              <button
+                type="button"
                 onClick={() => setOpenDropdown(openDropdown === "charge" ? null : "charge")}
-                className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
-                  selectedChargeFilter !== "all" || sortBy !== "nearest"
+                className={`flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                  selectedChargeFilter !== "all" || sortBy !== "nearest" || openDropdown === "charge"
                     ? "border-etukas-red bg-red-50 text-etukas-red"
-                    : "border-gray-300 bg-white text-gray-700 hover:border-gray-400"
+                    : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
                 }`}
               >
                 <span>
                   {selectedChargeFilter !== "all"
-                    ? selectedChargeFilter === "under-350"
-                      ? "Under ₹350/hr"
-                      : selectedChargeFilter === "350-500"
-                        ? "₹350 - ₹500/hr"
-                        : "₹500+/hr"
+                    ? chargeOptions.find((c) => c.value === selectedChargeFilter)?.label || "Rate"
                     : sortBy !== "nearest"
                       ? sortBy === "price_asc"
-                        ? "Price: Low to High"
-                        : "Price: High to Low"
-                      : "Charge"}
+                        ? "Rate: Low to High"
+                        : sortBy === "price_desc"
+                          ? "Rate: High to Low"
+                          : "Top Rated"
+                      : "Rate & Sort"}
                 </span>
-                <ChevronDown size={14} className={openDropdown === "charge" ? "rotate-180" : ""} />
+                <ChevronDown
+                  size={13}
+                  className={openDropdown === "charge" ? "rotate-180 transition-transform" : "transition-transform"}
+                />
               </button>
 
-              {openDropdown === "charge" && (
-                <div className="absolute left-0 top-full z-50 mt-1 w-52 rounded-xl border border-gray-100 bg-white p-1.5 shadow-xl">
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMaxDistance("all");
+                    setSelectedTimeFilter("all");
+                    setSelectedChargeFilter("all");
+                    setSortBy("nearest");
+                    setOpenDropdown(null);
+                  }}
+                  className="shrink-0 rounded-lg px-2 py-1.5 text-xs font-semibold text-gray-500 hover:text-etukas-red"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            <span className="shrink-0 pb-1 text-[11px] font-medium text-gray-500 tabular-nums">
+              {filteredTechnicians.length} {filteredTechnicians.length === 1 ? "expert" : "experts"}
+            </span>
+          </div>
+
+          {/* Unclipped Dynamic Filter Popover */}
+          {openDropdown === "distance" && (
+            <div className="absolute left-0 top-full z-30 mt-1.5 w-full max-w-[260px] rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedMaxDistance("all");
+                  setOpenDropdown(null);
+                }}
+                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs ${
+                  selectedMaxDistance === "all"
+                    ? "bg-red-50 font-bold text-etukas-red"
+                    : "text-gray-700 hover:bg-gray-50"
+                }`}
+              >
+                <span>All Distances ({technicians.length})</span>
+                {selectedMaxDistance === "all" && <CheckCircle2 size={14} />}
+              </button>
+              {distanceOptions.map((opt) => (
+                <button
+                  type="button"
+                  key={opt.value}
+                  onClick={() => {
+                    setSelectedMaxDistance(opt.value);
+                    setOpenDropdown(null);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs ${
+                    selectedMaxDistance === opt.value
+                      ? "bg-red-50 font-bold text-etukas-red"
+                      : "text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  <span>
+                    {opt.label}{" "}
+                    <span className="text-[11px] text-gray-400">({opt.count})</span>
+                  </span>
+                  {selectedMaxDistance === opt.value && <CheckCircle2 size={14} />}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {openDropdown === "time" && (
+            <div className="absolute left-0 top-full z-30 mt-1.5 w-full max-w-[260px] rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTimeFilter("all");
+                  setOpenDropdown(null);
+                }}
+                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs ${
+                  selectedTimeFilter === "all"
+                    ? "bg-red-50 font-bold text-etukas-red"
+                    : "text-gray-700 hover:bg-gray-50"
+                }`}
+              >
+                <span>Any Day / Time ({technicians.length})</span>
+                {selectedTimeFilter === "all" && <CheckCircle2 size={14} />}
+              </button>
+              {availabilityOptions.map((opt) => (
+                <button
+                  type="button"
+                  key={opt.value}
+                  onClick={() => {
+                    setSelectedTimeFilter(opt.value);
+                    setOpenDropdown(null);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs ${
+                    selectedTimeFilter === opt.value
+                      ? "bg-red-50 font-bold text-etukas-red"
+                      : "text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  <span>
+                    {opt.label}{" "}
+                    <span className="text-[11px] text-gray-400">({opt.count})</span>
+                  </span>
+                  {selectedTimeFilter === opt.value && <CheckCircle2 size={14} />}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {openDropdown === "charge" && (
+            <div className="absolute left-0 top-full z-30 mt-1.5 w-full max-w-[280px] rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg">
+              {chargeOptions.length > 0 && (
+                <>
                   <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                    Hourly Charge
+                    Service Rate
                   </p>
-                  {[
-                    { id: "all", label: "All Rates" },
-                    { id: "under-350", label: "Under ₹350 / hr" },
-                    { id: "350-500", label: "₹350 - ₹500 / hr" },
-                    { id: "above-500", label: "Above ₹500 / hr" },
-                    { id: "daily-under-2000", label: "Daily: Under ₹2,000 / day" }
-                  ].map((c) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedChargeFilter("all");
+                      setOpenDropdown(null);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs ${
+                      selectedChargeFilter === "all"
+                        ? "bg-red-50 font-bold text-etukas-red"
+                        : "text-gray-700 hover:bg-gray-50"
+                    }`}
+                  >
+                    <span>All Rates ({technicians.length})</span>
+                    {selectedChargeFilter === "all" && <CheckCircle2 size={14} />}
+                  </button>
+                  {chargeOptions.map((opt) => (
                     <button
-                      key={c.id}
+                      type="button"
+                      key={opt.value}
                       onClick={() => {
-                        setSelectedChargeFilter(c.id);
+                        setSelectedChargeFilter(opt.value);
                         setOpenDropdown(null);
                       }}
                       className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs ${
-                        selectedChargeFilter === c.id
+                        selectedChargeFilter === opt.value
                           ? "bg-red-50 font-bold text-etukas-red"
                           : "text-gray-700 hover:bg-gray-50"
                       }`}
                     >
-                      <span>{c.label}</span>
-                      {selectedChargeFilter === c.id && <CheckCircle2 size={14} />}
+                      <span>
+                        {opt.label}{" "}
+                        <span className="text-[11px] text-gray-400">({opt.count})</span>
+                      </span>
+                      {selectedChargeFilter === opt.value && <CheckCircle2 size={14} />}
                     </button>
                   ))}
-                  <div className="my-1 border-t border-gray-100" />
-                  <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                    Sort By Rate
-                  </p>
-                  <button
-                    onClick={() => {
-                      setSortBy("price_asc");
-                      setOpenDropdown(null);
-                    }}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs ${
-                      sortBy === "price_asc"
-                        ? "bg-red-50 font-bold text-etukas-red"
-                        : "text-gray-700 hover:bg-gray-50"
-                    }`}
-                  >
-                    <span>Price: Low to High</span>
-                    {sortBy === "price_asc" && <CheckCircle2 size={14} />}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSortBy("price_desc");
-                      setOpenDropdown(null);
-                    }}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs ${
-                      sortBy === "price_desc"
-                        ? "bg-red-50 font-bold text-etukas-red"
-                        : "text-gray-700 hover:bg-gray-50"
-                    }`}
-                  >
-                    <span>Price: High to Low</span>
-                    {sortBy === "price_desc" && <CheckCircle2 size={14} />}
-                  </button>
-                </div>
+                  <div className="my-1.5 border-t border-gray-100" />
+                </>
               )}
+              <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                Sort By
+              </p>
+              {[
+                { value: "nearest" as const, label: "Nearest First" },
+                { value: "price_asc" as const, label: "Rate: Low to High" },
+                { value: "price_desc" as const, label: "Rate: High to Low" },
+                { value: "rating" as const, label: "Highest Rated" }
+              ].map((s) => (
+                <button
+                  type="button"
+                  key={s.value}
+                  onClick={() => {
+                    setSortBy(s.value);
+                    setOpenDropdown(null);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs ${
+                    sortBy === s.value
+                      ? "bg-red-50 font-bold text-etukas-red"
+                      : "text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  <span>{s.label}</span>
+                  {sortBy === s.value && <CheckCircle2 size={14} />}
+                </button>
+              ))}
             </div>
-
-            {/* Clear Filters Button */}
-            {activeFilterCount > 0 && (
-              <button
-                onClick={clearAllFilters}
-                className="shrink-0 text-xs font-bold text-gray-500 hover:text-etukas-red active:scale-95"
-              >
-                Clear All
-              </button>
-            )}
-          </div>
+          )}
         </div>
-      </header>
-
-      {/* ── Location Indicator & Nearest First Bar ── */}
-      <div className="mx-auto max-w-7xl px-3 pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-2.5 text-xs text-gray-700 shadow-2xs">
-          <div className="flex items-center gap-1.5">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-100 text-etukas-red">
-              <MapPin size={12} />
-            </span>
-            <span>
-              Technicians near <strong className="text-gray-900">{userAddress.city || userAddress.district || "your area"}</strong>
-            </span>
-            <span className="hidden sm:inline text-gray-400">•</span>
-            <span className="hidden sm:inline font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full text-[11px]">
-              Nearest first
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1 text-[11px] text-gray-500">
-            <span>{filteredTechnicians.length} experts available</span>
-            <Link to="/location" className="font-bold text-etukas-red underline ml-1">
-              Change
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* ── 2-Column Product Grid (Flipkart Mobile Style matching Screenshot 1) ── */}
-      <main className="mx-auto max-w-7xl px-2 py-3 sm:px-4">
-        <TechniciansPageBanners className="mb-3" />
         {isLoading ? (
           <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 lg:grid-cols-4">
             {[...Array(6)].map((_, i) => (
@@ -688,14 +671,14 @@ export function TechniciansPage() {
                           </span>
                         ) : null}
 
-                        <span className="text-xs font-extrabold text-gray-900 sm:text-sm">
+                        <span className="tabular-nums text-xs font-extrabold text-gray-900 sm:text-sm">
                           ₹{tech.chargePerHour}
                           <span className="text-[10px] font-normal text-gray-500"> / hr</span>
                         </span>
                       </div>
 
                       <div className="flex items-center justify-between text-[10px] text-gray-500">
-                        <span>Day rate: ₹{tech.chargePerDay}</span>
+                        <span className="tabular-nums">Day rate: ₹{tech.chargePerDay}</span>
                       </div>
 
                       {/* Highlight Badge Tag at bottom (e.g. Top Discount of the Sale) */}

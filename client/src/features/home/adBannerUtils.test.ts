@@ -158,5 +158,14 @@ describe("adBannerUtils", () => {
     });
     expect(isValidAdBannerSectionForPage("technicians", 1)).toBe(true);
     expect(isValidAdBannerSectionForPage("technicians", 2)).toBe(false);
+
+    expect(getAdBannerPageConfig("machinery")).toMatchObject({
+      key: "machinery",
+      label: "Machinery Page Banners",
+      audience: "customer",
+      defaultLink: "/products?category=machinery"
+    });
+    expect(isValidAdBannerSectionForPage("machinery", 1)).toBe(true);
+    expect(isValidAdBannerSectionForPage("machinery", 2)).toBe(false);
   });
 });

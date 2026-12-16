@@ -1,14 +1,15 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Tractor } from "lucide-react";
+import { ArrowRight, MapPin, Tractor } from "lucide-react";
+import { ADDRESS_CHANGE_EVENT, DEFAULT_CONSTRUCTION_SITE, getSelectedAddress } from "../location/locationStore";
 import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 
 /**
- * Machinery / Vehicle Service categories in Flipkart-style product grid
- * with background color #c7c5c5, increased sizing compared to TechniciansGrid,
- * and high-resolution WebP images.
+ * Machinery / Vehicle Service categories on the homepage.
+ * Tapping any machine card or View All navigates to the dedicated Products/Machinery view.
  */
 
-const machineryServices = [
+export const MACHINERY_SERVICES = [
   {
     name: "JCB",
     slug: "jcb",
@@ -59,7 +60,23 @@ const machineryServices = [
   },
 ] as const;
 
+export const MACHINERY_CATEGORY_SLUGS = new Set<string>([
+  "machinery",
+  "construction-machinery",
+  ...MACHINERY_SERVICES.map((item) => item.slug)
+]);
+
 export function MachineryGrid() {
+  const [userAddress, setUserAddress] = useState(() => getSelectedAddress() || DEFAULT_CONSTRUCTION_SITE);
+
+  useEffect(() => {
+    const onAddressChange = () => {
+      setUserAddress(getSelectedAddress() || DEFAULT_CONSTRUCTION_SITE);
+    };
+    window.addEventListener(ADDRESS_CHANGE_EVENT, onAddressChange);
+    return () => window.removeEventListener(ADDRESS_CHANGE_EVENT, onAddressChange);
+  }, []);
+
   return (
     <section className="mx-auto max-w-7xl px-3 py-3 sm:px-4 sm:py-5 lg:px-6">
       <div className="relative overflow-hidden rounded-2xl border border-slate-300/90 bg-gradient-to-br from-[#9EB2CC] via-[#B9C7DA] to-[#DFCEBA] p-3 shadow-sm sm:p-4">
@@ -78,9 +95,16 @@ export function MachineryGrid() {
               <Tractor size={16} />
             </span>
             <div className="min-w-0">
-              <h2 className="text-[15px] font-bold tracking-tight text-gray-900 sm:text-lg">
-                Machine Vehicles Service
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[15px] font-bold tracking-tight text-gray-900 sm:text-lg">
+                  Machine Vehicles Service
+                </h2>
+                {userAddress.city && (
+                  <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/75 px-2 py-0.5 text-[10px] font-semibold text-slate-900 ring-1 ring-slate-300/70 backdrop-blur-sm">
+                    <MapPin size={10} className="text-etukas-red" /> near {userAddress.city}
+                  </span>
+                )}
+              </div>
               <p className="line-clamp-1 text-[11px] text-slate-800/85 sm:text-xs">
                 Hire heavy equipment &amp; construction vehicles for your site
               </p>
@@ -96,7 +120,7 @@ export function MachineryGrid() {
 
         {/* Scrollable grid strip on mobile, 4-column layout on medium+ screens */}
         <div className="relative flex gap-3 overflow-x-auto pb-2 pt-2 sm:gap-4 no-scrollbar md:grid md:grid-cols-4 md:overflow-visible">
-          {machineryServices.map((item) => (
+          {MACHINERY_SERVICES.map((item) => (
             <Link
               key={item.slug}
               to={`/products?category=${item.slug}`}

@@ -122,6 +122,14 @@ export const AD_BANNER_PAGES = [
     sections: CATEGORY_TOP_SECTION
   },
   {
+    key: "machinery",
+    label: "Machinery Page Banners",
+    shortLabel: "Machinery",
+    audience: "customer" as AdBannerPageAudience,
+    defaultLink: "/products?category=machinery",
+    sections: CATEGORY_TOP_SECTION
+  },
+  {
     key: "partner-hub",
     label: "Partner Hub Banners",
     shortLabel: "Partner Hub",

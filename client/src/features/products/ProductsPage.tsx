@@ -17,9 +17,13 @@ import {
   CategoryPageBanners,
   CementArticlesPageBanners,
   ElectricalsPageBanners,
+  MachineryPageBanners,
   PaintsPageBanners,
   PlumbingPageBanners
 } from "../banners";
+import { MACHINERY_CATEGORY_SLUGS, MACHINERY_SERVICES } from "../home/MachineryGrid";
+import { formatDistanceLabel } from "../home/homeUtils";
+import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 
 const cementBrands = [
   {
@@ -205,8 +209,13 @@ export function ProductsPage() {
   const [activeAddress, setActiveAddress] = useState(getSelectedAddress);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { isWishlisted, toggle: toggleWishlist } = useWishlist();
+  const isMachineryView = Boolean(category && MACHINERY_CATEGORY_SLUGS.has(category));
+  const apiCategory = category === "machinery" ? "construction-machinery" : category ?? undefined;
+  const matchedMachinery = category
+    ? MACHINERY_SERVICES.find((item) => item.slug === category)
+    : undefined;
   const products = useProducts({
-    category: category ?? undefined,
+    category: apiCategory,
     brand: brand ?? undefined,
     storeId: storeId ?? undefined,
     q: q ?? undefined,
@@ -243,7 +252,9 @@ export function ProductsPage() {
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-8 lg:px-6">
-      {category === "paints" ? (
+      {isMachineryView ? (
+        <MachineryPageBanners className="mb-5" />
+      ) : category === "paints" ? (
         <PaintsPageBanners className="mb-6" />
       ) : category === "plumbing" ? (
         <PlumbingPageBanners className="mb-6" />
@@ -291,18 +302,24 @@ export function ProductsPage() {
         </Link>
       </div>
 
-      <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+      <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-3xl font-extrabold">
+          <h1 className="text-xl font-extrabold tracking-tight text-gray-900 sm:text-2xl">
             {storeId
               ? `${products.data?.[0]?.store.name || storeNameParam || "Partner Store"} Offers`
+              : matchedMachinery
+              ? `${matchedMachinery.name} Services`
+              : isMachineryView
+              ? "Machine Vehicles & Equipment"
               : category
               ? `${category.replace(/-/g, " ")} products`
               : "Products"}
           </h1>
-          <p className="mt-1 text-sm text-gray-600">
+          <p className="mt-1 text-xs text-gray-600 sm:text-sm">
             {storeId
               ? `Showing promoted store catalog delivering to ${activeAddress.city || "your location"}.`
+              : isMachineryView
+              ? `Verified heavy equipment & vehicle operators serving ${activeAddress.city || "your location"}.`
               : `Live prices from verified stores delivering to ${activeAddress.city || "your location"}.`}
           </p>
         </div>
@@ -318,59 +335,88 @@ export function ProductsPage() {
           <Button variant="secondary"><SlidersHorizontal size={18} /> Filters</Button>
         </div>
       </div>
+      {isMachineryView ? (
+        <div className="no-scrollbar mb-5 flex items-center gap-2 overflow-x-auto pb-1">
+          <Link
+            to="/products?category=machinery"
+            className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              category === "machinery" || category === "construction-machinery"
+                ? "bg-etukas-black text-white shadow-xs"
+                : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+            }`}
+          >
+            All Machinery
+          </Link>
+          {MACHINERY_SERVICES.map((item) => {
+            const isActive = category === item.slug;
+            return (
+              <Link
+                key={item.slug}
+                to={`/products?category=${item.slug}`}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  isActive
+                    ? "bg-etukas-red text-white shadow-xs"
+                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                }`}
+              >
+                {item.name}
+              </Link>
+            );
+          })}
+        </div>
+      ) : null}
       {products.isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 8 }).map((_, index) => <Skeleton key={index} className="h-72" />)}
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+          {Array.from({ length: 8 }).map((_, index) => <Skeleton key={index} className="h-64 sm:h-72" />)}
         </div>
       ) : products.data?.length ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
           {products.data.map((item) => {
             const wishlisted = isWishlisted(item.id);
             return (
-              <article key={item.id} className="relative rounded-md border border-gray-100 flex flex-col justify-between hover:shadow-md transition-shadow group">
+              <article key={item.id} className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-gray-100 bg-white shadow-xs transition-shadow hover:shadow-md">
                 <button
                   type="button"
                   onClick={() => toggleWishlist(item)}
                   aria-label={wishlisted ? `Remove ${item.product.name} from wishlist` : `Save ${item.product.name} to wishlist`}
-                  className="absolute right-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-gray-600 shadow-sm transition hover:scale-105 hover:text-etukas-red"
+                  className="absolute right-2 top-2 z-10 flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-white/95 text-gray-600 shadow-sm transition hover:scale-105 hover:text-etukas-red"
                 >
-                  <Heart size={16} className={wishlisted ? "fill-etukas-red text-etukas-red" : ""} />
+                  <Heart size={15} className={wishlisted ? "fill-etukas-red text-etukas-red" : ""} />
                 </button>
                 <Link to={`/product/${item.id}`} className="block">
                   <img
-                    className="h-40 w-full rounded-t-md object-cover"
-                    src={getProductImageUrl(item.product.images[0], item.product.id)}
+                    className="aspect-[4/3] w-full bg-gray-50 object-cover"
+                    src={getProductImageUrl(item.product.images[0], item.product.id, FALLBACK_PRODUCT_IMAGE)}
                     alt={item.product.images[0]?.altText || item.product.name}
-                    onError={(e) => {
-                      e.currentTarget.onerror = null;
-                      e.currentTarget.src = "https://images.unsplash.com/photo-1503387762-592deb58ef4e?auto=format&fit=crop&w=700&q=80";
-                    }}
+                    onError={createSafeImageHandler(FALLBACK_PRODUCT_IMAGE)}
                   />
                 </Link>
-                <div className="p-4">
-                  <Link to={`/product/${item.id}`} className="font-bold text-gray-900 group-hover:text-etukas-red block">
+                <div className="p-2.5 sm:p-4">
+                  <Link to={`/product/${item.id}`} className="block line-clamp-2 text-xs font-bold text-gray-900 group-hover:text-etukas-red sm:text-sm">
                     {item.product.name}
                   </Link>
-                  <p className="mt-1 text-sm text-gray-500">{item.store.name}</p>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <p className="mt-1 truncate text-[11px] text-gray-500 sm:text-xs">{item.store.name}</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] sm:text-[11px]">
                     {item.distanceKm != null && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
-                        <MapPin size={10} /> {item.distanceKm} km away
+                        <MapPin size={10} /> {formatDistanceLabel(item.distanceKm, item.deliveryEta)}
                       </span>
                     )}
                     <span className="rounded-full bg-orange-50 px-2 py-0.5 font-semibold text-orange-800">
-                      Delivers up to {item.deliveryRadiusKm ?? item.store.serviceRadiusKm ?? 25} km
+                      Up to {item.deliveryRadiusKm ?? item.store.serviceRadiusKm ?? 25} km
                     </span>
                   </div>
                   {item.product.description && item.product.description !== item.product.name && (
-                    <p className="mt-1 text-xs text-gray-500 line-clamp-2 leading-relaxed">{item.product.description}</p>
+                    <p className="mt-1 hidden sm:line-clamp-2 text-xs text-gray-500 leading-relaxed">{item.product.description}</p>
                   )}
-                  <p className="mt-2 text-sm text-gray-600">Minimum Order: {item.minOrderQuantity} {item.product.unit} • Stock: {item.stockQuantity}</p>
-                  <div className="mt-4 flex items-center justify-between">
-                    <strong>{formatMoney(item.priceMinor)}</strong>
+                  <p className="mt-1.5 text-[11px] text-gray-600 sm:text-xs">
+                    Min: {item.minOrderQuantity} {item.product.unit} • Stock: {item.stockQuantity}
+                  </p>
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <strong className="tabular-nums text-sm sm:text-base">{formatMoney(item.priceMinor)}</strong>
                     <Link
                       to={`/product/${item.id}`}
-                      className="inline-flex items-center justify-center rounded-md bg-etukas-red px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-red-700"
+                      className="inline-flex items-center justify-center rounded-md bg-etukas-red px-2.5 py-1 text-[11px] font-bold text-white shadow-xs hover:bg-red-700 sm:px-3.5 sm:py-1.5 sm:text-xs"
                     >
                       View
                     </Link>

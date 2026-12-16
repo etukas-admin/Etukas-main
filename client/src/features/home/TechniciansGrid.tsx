@@ -9,7 +9,7 @@ import { createSafeImageHandler, FALLBACK_TECHNICIAN_IMAGE } from "../../utils/i
  * Tapping any trade or View All navigates directly to the dedicated 2-column TechniciansPage.
  */
 
-const professionals = [
+export const TECHNICIAN_PROFESSIONS = [
   {
     name: "Plumber",
     slug: "plumber",
@@ -114,7 +114,7 @@ export function TechniciansGrid() {
 
         {/* Scrollable trade category strip */}
         <div className="no-scrollbar relative mt-2 flex gap-2 overflow-x-auto pb-1.5 pt-1 sm:gap-2.5 md:grid md:grid-cols-4 lg:grid-cols-8 md:overflow-visible">
-          {professionals.map((pro) => (
+          {TECHNICIAN_PROFESSIONS.map((pro) => (
             <Link
               key={pro.slug}
               to={`/technicians?category=${pro.slug}`}
