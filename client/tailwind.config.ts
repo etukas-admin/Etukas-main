@@ -4,6 +4,9 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["var(--font-app)", "sans-serif"]
+      },
       colors: {
         etukas: {
           red: "#C52228",
