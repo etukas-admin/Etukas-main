@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, BadgeCheck, Search, ShieldCheck, Truck } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { useProducts, usePublicBanners } from "../../hooks/useMarketplace";
@@ -13,6 +13,34 @@ import { HomePageBanners, useHomePageBanners } from "../banners";
 import { ADDRESS_CHANGE_EVENT, getSelectedAddress } from "../location/locationStore";
 import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 
+const DESKTOP_MARKETPLACE_LINKS = [
+  { label: "All Building Supplies", to: "/products" },
+  { label: "Bricks & Blocks", to: "/products/bricks-blocks" },
+  { label: "Cement", to: "/products/cement" },
+  { label: "TMT Steel", to: "/categories/tmt-steel" },
+  { label: "Sand & Aggregates", to: "/products/sand-aggregates" },
+  { label: "Technicians & Workers", to: "/technicians" },
+  { label: "Machine & Vehicle Rentals", to: "/products?category=machinery" }
+] as const;
+
+const HOME_TRUST_PILLARS = [
+  {
+    icon: BadgeCheck,
+    title: "Direct Yard & Bulk Pricing",
+    description: "Compare live local dealer quotes and save on bulk project orders."
+  },
+  {
+    icon: ShieldCheck,
+    title: "Verified Dealers & Technicians",
+    description: "Every partner store and site expert is checked before going live."
+  },
+  {
+    icon: Truck,
+    title: "Radius-Matched Site Delivery",
+    description: "Real delivery ETA and live tracking tailored to your site location."
+  }
+] as const;
+
 export function HomePage() {
   const navigate = useNavigate();
   const [activePromo, setActivePromo] = useState(0);
@@ -20,7 +48,7 @@ export function HomePage() {
   const [activeAddress, setActiveAddress] = useState(getSelectedAddress);
   const locationCity = activeAddress?.city || activeAddress?.district || "your area";
   const products = useProducts({
-    pageSize: 24,
+    pageSize: 50,
     city: activeAddress?.city || activeAddress?.district,
     latitude: activeAddress?.latitude,
     longitude: activeAddress?.longitude
@@ -135,9 +163,13 @@ export function HomePage() {
         <section className="mx-auto hidden max-w-7xl gap-6 px-4 py-6 md:grid lg:grid-cols-[220px_1fr] lg:items-start lg:px-6">
           <aside className="hidden rounded-md border border-gray-100 p-3 lg:block">
             <h2 className="px-2 text-sm font-bold">Marketplace</h2>
-            {["Products", "Workers and professionals", "Construction equipment", "Rentals", "Real estate", "Designs and services"].map((item) => (
-              <Link key={item} to="/products" className="mt-1 block rounded-md px-2 py-2 text-sm text-gray-700 hover:bg-etukas-pink hover:text-etukas-red">
-                {item}
+            {DESKTOP_MARKETPLACE_LINKS.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="mt-1 block rounded-md px-2 py-2 text-sm text-gray-700 hover:bg-etukas-pink hover:text-etukas-red"
+              >
+                {item.label}
               </Link>
             ))}
           </aside>
@@ -228,7 +260,7 @@ export function HomePage() {
         wrapperClassName="mx-auto max-w-7xl px-4 py-4 lg:px-6"
         wrapperAriaLabelledBy="featured-brands-heading"
         wrapperHeader={
-          <h2 id="featured-brands-heading" className="mb-4 text-xl font-extrabold text-gray-900 sm:text-2xl">
+          <h2 id="featured-brands-heading" className="mb-3 text-[15px] font-bold tracking-tight text-gray-900 sm:text-lg">
             Featured Brands
           </h2>
         }
@@ -249,13 +281,27 @@ export function HomePage() {
         wrapperAriaLabel="Mid-page spotlight banners"
       />
 
-      <section className="border-y border-gray-100 bg-gray-50 px-4 py-10">
-        <div className="mx-auto grid max-w-7xl gap-4 md:grid-cols-3">
-          {["Bulk pricing for large projects", "Trusted sellers and manufacturers", "Rental, real estate, and professionals modules ready to extend"].map((text) => (
-            <div key={text} className="rounded-md bg-white p-5 text-sm font-semibold text-gray-800">
-              {text}
-            </div>
-          ))}
+      <section className="border-y border-gray-100 bg-gray-50 px-3 py-8 sm:px-4 lg:px-6">
+        <div className="mx-auto grid max-w-7xl gap-3 sm:gap-4 md:grid-cols-3">
+          {HOME_TRUST_PILLARS.map((pillar) => {
+            const Icon = pillar.icon;
+            return (
+              <div
+                key={pillar.title}
+                className="flex items-start gap-3 rounded-xl border border-gray-100 bg-white p-4 shadow-2xs"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-etukas-red">
+                  <Icon size={18} />
+                </span>
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900">{pillar.title}</h3>
+                  <p className="mt-0.5 text-xs leading-relaxed text-gray-600">
+                    {pillar.description}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
     </main>

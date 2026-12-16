@@ -62,10 +62,10 @@ export function SpotlightPromotionsSection({
   if (promotionsQuery.isLoading) {
     return (
       <section
-        className="mx-auto max-w-7xl px-4 py-4 lg:px-6"
+        className="mx-auto max-w-7xl px-3 py-3 sm:px-4 lg:px-6"
         aria-label="In the spotlight loading"
       >
-        <div className="mb-3.5 text-[13px] sm:text-sm font-bold uppercase tracking-[0.24em] text-[#686b78]">
+        <div className="mb-3 text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-[#686b78]">
           IN THE SPOTLIGHT
         </div>
         <div className="flex gap-3.5 overflow-hidden">
@@ -82,12 +82,12 @@ export function SpotlightPromotionsSection({
 
   return (
     <section
-      className="mx-auto max-w-7xl px-4 py-4 lg:px-6"
+      className="mx-auto max-w-7xl px-3 py-3 sm:px-4 lg:px-6"
       aria-labelledby="in-the-spotlight-heading"
     >
       <h2
         id="in-the-spotlight-heading"
-        className="mb-3.5 text-[13px] sm:text-sm font-bold uppercase tracking-[0.24em] text-[#686b78]"
+        className="mb-3 text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-[#686b78]"
       >
         IN THE SPOTLIGHT
       </h2>

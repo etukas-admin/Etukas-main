@@ -1,9 +1,8 @@
 import { MapPin, Star } from "lucide-react";
 import { StoreProduct, getProductImageUrl } from "../../services/api";
 import { formatMoney } from "../../lib/utils";
-
-const DEFAULT_SUPPLY_IMAGE =
-  "https://images.unsplash.com/photo-1503387762-592deb58ef4e?auto=format&fit=crop&w=800&q=80";
+import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
+import { formatDistanceLabel } from "../../features/home/homeUtils";
 
 // Deterministic ratings for rich marketplace presentation
 export function getProductRating(id: string) {
@@ -54,15 +53,12 @@ export function MarketplaceProductCard({ item, onSelect }: MarketplaceProductCar
           src={getProductImageUrl(
             item.product.images[0],
             item.product.id,
-            DEFAULT_SUPPLY_IMAGE
+            FALLBACK_PRODUCT_IMAGE
           )}
           alt={item.product.images[0]?.altText || item.product.name}
           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           loading="lazy"
-          onError={(e) => {
-            e.currentTarget.onerror = null;
-            e.currentTarget.src = DEFAULT_SUPPLY_IMAGE;
-          }}
+          onError={createSafeImageHandler(FALLBACK_PRODUCT_IMAGE)}
         />
 
         {/* Discount Tag */}
@@ -87,7 +83,7 @@ export function MarketplaceProductCard({ item, onSelect }: MarketplaceProductCar
               <span className="truncate">{item.store.name}</span>
             </span>
             <span className="font-medium text-gray-200">
-              {item.distanceKm != null ? `${item.distanceKm} km away` : item.deliveryEta}
+              {formatDistanceLabel(item.distanceKm, item.deliveryEta)}
             </span>
           </div>
         </div>
@@ -142,7 +138,7 @@ export function MarketplaceProductCard({ item, onSelect }: MarketplaceProductCar
             <>
               <div className="flex items-baseline justify-between gap-2">
                 <div className="flex items-baseline gap-1">
-                  <span className="text-base font-extrabold text-gray-900 sm:text-lg">
+                  <span className="tabular-nums text-base font-extrabold text-gray-900 sm:text-lg">
                     ₹{item.product.tileMarbleMetadata.pricePerSqFt.toLocaleString("en-IN")}
                   </span>
                   <span className="text-[11px] font-semibold text-gray-500">
@@ -168,14 +164,14 @@ export function MarketplaceProductCard({ item, onSelect }: MarketplaceProductCar
             <>
               <div className="flex items-baseline justify-between">
                 <div className="flex items-baseline gap-1">
-                  <span className="text-base font-extrabold text-gray-900 sm:text-lg">
+                  <span className="tabular-nums text-base font-extrabold text-gray-900 sm:text-lg">
                     {formatMoney(item.priceMinor)}
                   </span>
                   <span className="text-[11px] font-semibold text-gray-500">
                     /{item.product.unit}
                   </span>
                 </div>
-                <span className="text-[11px] text-gray-400 line-through">
+                <span className="tabular-nums text-[11px] text-gray-400 line-through">
                   {formatMoney(originalMrp)}
                 </span>
               </div>

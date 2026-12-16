@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, Tractor } from "lucide-react";
+import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 
 /**
  * Machinery / Vehicle Service categories in Flipkart-style product grid
@@ -61,46 +62,54 @@ const machineryServices = [
 export function MachineryGrid() {
   return (
     <section className="mx-auto max-w-7xl px-3 py-3 sm:px-4 sm:py-5 lg:px-6">
-      {/* Container with #c7c5c5 background */}
-      <div className="overflow-hidden rounded-2xl bg-[#c7c5c5] p-3 shadow-sm sm:p-4 md:p-5">
+      <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-br from-[#DCE4F0] via-[#E9EEF5] to-[#F7EFE6] p-3 shadow-sm sm:p-4">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-14 -top-14 h-52 w-52 rounded-full bg-[#94A3B8]/25 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-16 -left-12 h-48 w-48 rounded-full bg-[#FDBA74]/25 blur-3xl"
+        />
         {/* Header bar */}
-        <div className="flex items-center justify-between gap-2 px-2 py-1.5 sm:px-3 sm:py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/70 text-sm shadow-inner sm:h-8 sm:w-8">
-              <Tractor size={16} className="text-gray-900" />
+        <div className="relative flex items-center justify-between gap-2 px-1 py-1 sm:px-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/85 text-slate-800 shadow-xs ring-1 ring-slate-300/60 backdrop-blur-sm">
+              <Tractor size={16} />
             </span>
             <div className="min-w-0">
-              <h2 className="text-sm font-extrabold tracking-tight text-gray-900 sm:text-base">
+              <h2 className="text-[15px] font-bold tracking-tight text-gray-900 sm:text-lg">
                 Machine Vehicles Service
               </h2>
-              <p className="line-clamp-1 text-[10px] font-medium text-gray-800 sm:text-[11px] leading-tight">
-                Hire heavy equipment & construction vehicles for your site
+              <p className="line-clamp-1 text-[11px] text-slate-600 sm:text-xs">
+                Hire heavy equipment &amp; construction vehicles for your site
               </p>
             </div>
           </div>
           <Link
             to="/products?category=machinery"
-            className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-etukas-red shadow-sm transition-all hover:bg-gray-50 active:scale-95 sm:text-xs"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-etukas-red shadow-xs ring-1 ring-slate-200/80 transition hover:bg-white active:scale-95"
           >
             View All <ArrowRight size={13} />
           </Link>
         </div>
 
         {/* Scrollable grid strip on mobile, 4-column layout on medium+ screens */}
-        <div className="flex gap-3 overflow-x-auto pb-2 pt-2 sm:gap-4 no-scrollbar md:grid md:grid-cols-4 md:overflow-visible">
+        <div className="relative flex gap-3 overflow-x-auto pb-2 pt-2 sm:gap-4 no-scrollbar md:grid md:grid-cols-4 md:overflow-visible">
           {machineryServices.map((item) => (
             <Link
               key={item.slug}
               to={`/products?category=${item.slug}`}
-              className="group flex min-w-[150px] max-w-[185px] flex-1 flex-col items-center justify-between rounded-2xl bg-white p-3 text-center shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-md active:scale-95 sm:min-w-0 sm:max-w-none sm:p-3.5"
+              className="group flex min-w-[150px] max-w-[185px] flex-1 flex-col items-center justify-between rounded-2xl border border-white/90 bg-white/95 p-3 text-center shadow-xs transition-all duration-200 hover:-translate-y-1 hover:shadow-md active:scale-95 sm:min-w-0 sm:max-w-none sm:p-3.5"
             >
               {/* Image container: increased size, clean aspect ratio */}
               <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl bg-white p-1.5 transition-transform duration-200 group-hover:scale-105">
                 <img
                   src={item.image}
                   alt={item.name}
-                  className="h-full w-full object-contain drop-shadow-sm transition-transform duration-200 group-hover:scale-110"
+                  className="h-full w-full object-contain drop-shadow-xs transition-transform duration-200 group-hover:scale-105"
                   loading="lazy"
+                  onError={createSafeImageHandler(FALLBACK_PRODUCT_IMAGE)}
                 />
               </div>
 
