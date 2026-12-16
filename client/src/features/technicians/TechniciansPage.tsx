@@ -30,6 +30,8 @@ import { Input } from "../../components/ui/Input";
 import { createSafeImageHandler, FALLBACK_TECHNICIAN_IMAGE } from "../../utils/imageFallback";
 import { useDebounce } from "../../hooks/useDebounce";
 import { queryKeys } from "../../lib/queryKeys";
+import { TechniciansPageBanners } from "../banners";
+import { formatDistanceLabel } from "../home/homeUtils";
 
 export function TechniciansPage() {
   const navigate = useNavigate();
@@ -37,8 +39,8 @@ export function TechniciansPage() {
 
   // Active customer location from locationStore with real-time updates
   const [userAddress, setUserAddress] = useState(() => getSelectedAddress() || DEFAULT_CONSTRUCTION_SITE);
-  const userLat = userAddress.latitude || 16.9891;
-  const userLng = userAddress.longitude || 82.2475;
+  const userLat = userAddress.latitude ?? DEFAULT_CONSTRUCTION_SITE.latitude;
+  const userLng = userAddress.longitude ?? DEFAULT_CONSTRUCTION_SITE.longitude;
 
   useEffect(() => {
     const onAddressChange = () => {
@@ -69,10 +71,7 @@ export function TechniciansPage() {
 
   // Sync category param with URL
   useEffect(() => {
-    const cat = searchParams.get("category");
-    if (cat) {
-      setSelectedCategory(cat);
-    }
+    setSelectedCategory(searchParams.get("category") || "all");
   }, [searchParams]);
 
   const queryParams = {
@@ -537,7 +536,7 @@ export function TechniciansPage() {
               <MapPin size={12} />
             </span>
             <span>
-              Technicians near <strong className="text-gray-900">{userAddress.city || "Kakinada Rural"}</strong>
+              Technicians near <strong className="text-gray-900">{userAddress.city || userAddress.district || "your area"}</strong>
             </span>
             <span className="hidden sm:inline text-gray-400">•</span>
             <span className="hidden sm:inline font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full text-[11px]">
@@ -556,6 +555,7 @@ export function TechniciansPage() {
 
       {/* ── 2-Column Product Grid (Flipkart Mobile Style matching Screenshot 1) ── */}
       <main className="mx-auto max-w-7xl px-2 py-3 sm:px-4">
+        <TechniciansPageBanners className="mb-3" />
         {isLoading ? (
           <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 lg:grid-cols-4">
             {[...Array(6)].map((_, i) => (
@@ -630,10 +630,14 @@ export function TechniciansPage() {
 
                     {/* Rating badge overlay at bottom-left of image (Matching Screenshot 1) */}
                     <div className="absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-md bg-white/95 px-1.5 py-0.5 shadow-xs backdrop-blur-xs">
-                      <span className="text-[10px] font-extrabold text-gray-900">{tech.rating.toFixed(1)}</span>
+                      <span className="text-[10px] font-extrabold text-gray-900">
+                        {(tech.rating ?? 0).toFixed(1)}
+                      </span>
                       <Star size={10} className="fill-emerald-600 text-emerald-600" />
                       <span className="text-[9px] text-gray-400">|</span>
-                      <span className="text-[9px] font-medium text-gray-500">{tech.reviewCount}+</span>
+                      <span className="text-[9px] font-medium text-gray-500">
+                        {tech.reviewCount ?? 0}+
+                      </span>
                     </div>
                   </div>
 
@@ -657,7 +661,7 @@ export function TechniciansPage() {
                       <div className="mt-1.5 flex items-center gap-1 text-[10px] font-semibold text-gray-500">
                         <MapPin size={11} className="shrink-0 text-red-500" />
                         <span className="line-clamp-1 text-gray-700">
-                          {tech.distanceKm !== undefined ? `${tech.distanceKm} km away` : tech.city}
+                          {formatDistanceLabel(tech.distanceKm, tech.city)}
                         </span>
                         <span className="text-[9px] text-gray-400">({tech.serviceRadiusKm}km coverage)</span>
                       </div>

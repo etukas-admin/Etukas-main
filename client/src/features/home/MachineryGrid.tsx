@@ -62,14 +62,14 @@ const machineryServices = [
 export function MachineryGrid() {
   return (
     <section className="mx-auto max-w-7xl px-3 py-3 sm:px-4 sm:py-5 lg:px-6">
-      <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-br from-[#DCE4F0] via-[#E9EEF5] to-[#F7EFE6] p-3 shadow-sm sm:p-4">
+      <div className="relative overflow-hidden rounded-2xl border border-slate-300/90 bg-gradient-to-br from-[#9EB2CC] via-[#B9C7DA] to-[#DFCEBA] p-3 shadow-sm sm:p-4">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-14 -top-14 h-52 w-52 rounded-full bg-[#94A3B8]/25 blur-3xl"
+          className="pointer-events-none absolute -right-14 -top-14 h-52 w-52 rounded-full bg-[#475569]/25 blur-3xl"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-16 -left-12 h-48 w-48 rounded-full bg-[#FDBA74]/25 blur-3xl"
+          className="pointer-events-none absolute -bottom-16 -left-12 h-48 w-48 rounded-full bg-[#F59E0B]/25 blur-3xl"
         />
         {/* Header bar */}
         <div className="relative flex items-center justify-between gap-2 px-1 py-1 sm:px-2">
@@ -81,7 +81,7 @@ export function MachineryGrid() {
               <h2 className="text-[15px] font-bold tracking-tight text-gray-900 sm:text-lg">
                 Machine Vehicles Service
               </h2>
-              <p className="line-clamp-1 text-[11px] text-slate-600 sm:text-xs">
+              <p className="line-clamp-1 text-[11px] text-slate-800/85 sm:text-xs">
                 Hire heavy equipment &amp; construction vehicles for your site
               </p>
             </div>

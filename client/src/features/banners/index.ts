@@ -11,5 +11,6 @@ export { PaintsPageBanners } from "./PaintsPageBanners";
 export { PlumbingPageBanners } from "./PlumbingPageBanners";
 export { ElectricalsPageBanners } from "./ElectricalsPageBanners";
 export { CementArticlesPageBanners } from "./CementArticlesPageBanners";
+export { TechniciansPageBanners } from "./TechniciansPageBanners";
 export { PartnerHubPageBanners } from "./PartnerHubPageBanners";
 export { PartnerDashboardPageBanners } from "./PartnerDashboardPageBanners";

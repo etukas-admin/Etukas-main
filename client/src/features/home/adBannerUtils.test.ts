@@ -149,5 +149,14 @@ describe("adBannerUtils", () => {
     });
     expect(getAdBannerSectionsForPage("partner-hub")).toHaveLength(1);
     expect(getAdBannerSectionsForPage("partner-dashboard")).toHaveLength(1);
+
+    expect(getAdBannerPageConfig("technicians")).toMatchObject({
+      key: "technicians",
+      label: "Technicians Page Banners",
+      audience: "customer",
+      defaultLink: "/technicians"
+    });
+    expect(isValidAdBannerSectionForPage("technicians", 1)).toBe(true);
+    expect(isValidAdBannerSectionForPage("technicians", 2)).toBe(false);
   });
 });

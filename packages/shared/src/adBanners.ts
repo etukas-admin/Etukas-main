@@ -114,6 +114,14 @@ export const AD_BANNER_PAGES = [
     sections: CATEGORY_TOP_SECTION
   },
   {
+    key: "technicians",
+    label: "Technicians Page Banners",
+    shortLabel: "Technicians",
+    audience: "customer" as AdBannerPageAudience,
+    defaultLink: "/technicians",
+    sections: CATEGORY_TOP_SECTION
+  },
+  {
     key: "partner-hub",
     label: "Partner Hub Banners",
     shortLabel: "Partner Hub",
