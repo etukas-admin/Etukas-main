@@ -1,4 +1,5 @@
 import { cleanPhone, loadTechnicians, updateTechnicianStatus } from "../technicians/technicians.routes.js";
+import { emailService } from "../../services/email.service.js";
 import {
   loadOrders,
   mapDbOrderToRecord,
@@ -641,6 +642,29 @@ adminRouter.patch("/sellers/:id/status", async (req, res, next) => {
       // Prisma offline or schema check skipped
     }
 
+    let previousTechnicianStatus: string | undefined;
+    if (!existingProfile) {
+      const normalizedTarget = targetId.trim().toLowerCase();
+      const targetPhone = cleanPhone(targetId);
+      const existingTech = loadTechnicians().find((t) => {
+        const tId = t.id.toLowerCase().trim();
+        const tPartnerId = t.partnerId.toLowerCase().trim();
+        const tEmail = t.email.toLowerCase().trim();
+        const tMobile = cleanPhone(t.mobile);
+        const tBiz = t.businessName.toLowerCase().trim();
+        return (
+          tId === normalizedTarget ||
+          tPartnerId === normalizedTarget ||
+          tEmail === normalizedTarget ||
+          (Boolean(targetPhone) && tMobile === targetPhone) ||
+          tBiz === normalizedTarget
+        );
+      });
+      previousTechnicianStatus = existingTech?.verificationStatus;
+    }
+
+    const previousStatus = existingProfile?.verificationStatus ?? previousTechnicianStatus;
+
     // 1. Update technician status in file store with ALL available identifiers
     if (existingProfile) {
       updatedTechnician = updateTechnicianStatus(
@@ -708,8 +732,40 @@ adminRouter.patch("/sellers/:id/status", async (req, res, next) => {
       }
     }
 
+    const recipientEmail = (existingProfile?.user?.email || updatedTechnician?.email || "").trim();
+    const wasAlreadyApproved = previousStatus === VerificationStatus.APPROVED;
+    let approvalEmailSent = false;
+
+    if (
+      status === VerificationStatus.APPROVED &&
+      !wasAlreadyApproved &&
+      recipientEmail.includes("@") &&
+      (updatedProfile || updatedTechnician)
+    ) {
+      try {
+        await emailService.sendPartnerApprovalEmail({
+          to: recipientEmail,
+          partnerName:
+            existingProfile?.contactPerson ||
+            existingProfile?.user?.name ||
+            updatedTechnician?.name,
+          partnerId:
+            updatedProfile?.sellerId ||
+            existingProfile?.sellerId ||
+            updatedTechnician?.partnerId,
+          businessName:
+            updatedProfile?.businessName ||
+            existingProfile?.businessName ||
+            updatedTechnician?.businessName
+        });
+        approvalEmailSent = true;
+      } catch (emailErr) {
+        console.warn("Partner approval welcome email could not be sent:", emailErr);
+      }
+    }
+
     if (updatedProfile) {
-      return sendOk(res, updatedProfile);
+      return sendOk(res, { ...updatedProfile, approvalEmailSent });
     }
 
     if (updatedTechnician) {
@@ -720,7 +776,8 @@ adminRouter.patch("/sellers/:id/status", async (req, res, next) => {
         businessName: updatedTechnician.businessName,
         businessType: "TECHNICIAN",
         verificationStatus: updatedTechnician.verificationStatus,
-        rejectionReason: updatedTechnician.rejectionReason ?? null
+        rejectionReason: updatedTechnician.rejectionReason ?? null,
+        approvalEmailSent
       });
     }
 

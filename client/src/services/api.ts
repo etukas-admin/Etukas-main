@@ -524,7 +524,7 @@ export const marketplaceApi = {
   adminSellerEnquiry: (id: string, options?: RequestOptions) => api<SellerEnquiry>(`/admin/seller-enquiries/${encodeURIComponent(id)}`, { signal: options?.signal }),
   adminSellers: (options?: RequestOptions) => api<AdminSeller[]>("/admin/sellers", { signal: options?.signal }),
   adminUpdateSellerStatus: (id: string, status: "PENDING" | "APPROVED" | "REJECTED", rejectionReason?: string) =>
-    api<AdminSeller>(`/admin/sellers/${encodeURIComponent(id)}/status`, {
+    api<AdminSeller & { approvalEmailSent?: boolean }>(`/admin/sellers/${encodeURIComponent(id)}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status, rejectionReason })
     }),

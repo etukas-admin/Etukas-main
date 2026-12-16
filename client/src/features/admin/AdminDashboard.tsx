@@ -503,16 +503,19 @@ export function AdminDashboard() {
       setUpdatingSellerId(seller.id);
       return marketplaceApi.adminUpdateSellerStatus(seller.id, status, rejectionReason);
     },
-    onSuccess: (_, variables) => {
+    onSuccess: (updated, variables) => {
       setRejectTargetSeller(null);
       setRejectReasonInput("");
       void queryClient.invalidateQueries({ queryKey: ["admin", "sellers"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "notifications"] });
       void queryClient.invalidateQueries({ queryKey: ["stores"] });
       void queryClient.invalidateQueries({ queryKey: ["technicians"] });
+      const label = variables.seller.businessName || variables.seller.contactPerson;
       showToast(
         "success",
-        `${variables.seller.businessName || variables.seller.contactPerson} marked as ${variables.status}.`
+        variables.status === "APPROVED" && updated?.approvalEmailSent
+          ? `${label} approved and welcome email sent.`
+          : `${label} marked as ${variables.status}.`
       );
     },
     onError: (err: unknown) => {

@@ -42,6 +42,13 @@ export type SendPartnerWelcomeEmailParams = {
   partnerType?: "seller" | "technician";
 };
 
+export type SendPartnerApprovalEmailParams = {
+  to: string;
+  partnerName?: string | null;
+  partnerId?: string | null;
+  businessName?: string | null;
+};
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -280,6 +287,130 @@ export function buildPartnerWelcomeEmailContent(params: SendPartnerWelcomeEmailP
   return { subject, html, text };
 }
 
+export function buildPartnerApprovalEmailContent(params: SendPartnerApprovalEmailParams) {
+  const partnerName = params.partnerName?.trim() || "";
+  const partnerId = params.partnerId?.trim() || "";
+  const businessName = params.businessName?.trim() || "";
+
+  const subject = "Welcome to Etukas – Your Partner Account is Approved!";
+  const greeting = partnerName ? `Dear Partner (${partnerName}),` : "Dear Partner,";
+  const escapedGreeting = partnerName
+    ? `Dear Partner (${escapeHtml(partnerName)}),`
+    : "Dear Partner,";
+  const escapedPartnerId = partnerId ? escapeHtml(partnerId) : "";
+  const escapedBusiness = businessName ? escapeHtml(businessName) : "";
+
+  const accountSummaryHtml =
+    escapedBusiness || escapedPartnerId
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 20px 0;padding:14px 16px;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;">
+          ${
+            escapedPartnerId
+              ? `<tr>
+                  <td style="padding:4px 0;font-size:13px;color:#6b7280;width:130px;">Partner ID</td>
+                  <td style="padding:4px 0;font-size:14px;font-weight:800;font-family:'Courier New',Courier,monospace;color:#1d4ed8;">${escapedPartnerId}</td>
+                </tr>`
+              : ""
+          }
+          ${
+            escapedBusiness
+              ? `<tr>
+                  <td style="padding:4px 0;font-size:13px;color:#6b7280;width:130px;">Business Name</td>
+                  <td style="padding:4px 0;font-size:13px;font-weight:600;color:#111827;">${escapedBusiness}</td>
+                </tr>`
+              : ""
+          }
+        </table>`
+      : "";
+
+  const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${escapeHtml(subject)}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f5f7;padding:24px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
+            <tr>
+              <td style="background:linear-gradient(135deg,#dc2626,#ea580c);padding:26px 28px;text-align:left;">
+                <div style="font-size:22px;font-weight:800;letter-spacing:-0.4px;color:#ffffff;">Etukas Partner Network</div>
+                <div style="margin-top:4px;font-size:12px;font-weight:600;color:#ffedd5;text-transform:uppercase;letter-spacing:0.8px;">
+                  Account Approved &bull; Partner Welcome
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:28px;">
+                <p style="margin:0 0 14px 0;font-size:15px;font-weight:700;color:#111827;">
+                  ${escapedGreeting}
+                </p>
+                <p style="margin:0 0 14px 0;font-size:14px;line-height:1.65;color:#374151;">
+                  Congratulations and a warm welcome to <strong>Etukas</strong>! We are pleased to inform you that your seller registration request has been approved.
+                </p>
+                <p style="margin:0 0 18px 0;font-size:14px;line-height:1.65;color:#374151;">
+                  Thank you for partnering with <strong>etukas.com</strong>. We are excited to work with you to connect your business with local buyers looking for reliable building and construction materials.
+                </p>
+
+                ${accountSummaryHtml}
+
+                <p style="margin:0 0 20px 0;font-size:14px;line-height:1.65;color:#374151;">
+                  You can now log in to your Seller Dashboard on <strong>etukas.com</strong> to complete your store details, add your products and pricing, and start receiving orders. If you need any assistance getting your catalog set up, please feel free to reach out using the <a href="https://www.etukas.com/partner-hub" style="color:#dc2626;font-weight:700;text-decoration:none;">Partner Support option in Partner Hub</a>, and our team will be glad to help.
+                </p>
+
+                <div style="margin:0 0 22px 0;text-align:left;">
+                  <a href="https://www.etukas.com/partner-dashboard" style="display:inline-block;background-color:#dc2626;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:10px;">
+                    Log in to Seller Dashboard &rarr;
+                  </a>
+                </div>
+
+                <p style="margin:0 0 16px 0;font-size:14px;line-height:1.65;color:#111827;font-weight:600;">
+                  Wishing you great success and steady growth with Etukas!
+                </p>
+
+                <p style="margin:0;font-size:14px;line-height:1.6;color:#4b5563;">
+                  Best regards,<br />
+                  <strong style="color:#111827;">Etukas Support Team.</strong>
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="background-color:#f9fafb;padding:16px 28px;border-top:1px solid #e5e7eb;font-size:11px;color:#6b7280;text-align:center;">
+                &copy; ${new Date().getFullYear()} Etukas Partner Network. Online marketplace for building materials.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  const text = [
+    greeting,
+    "",
+    "Congratulations and a warm welcome to Etukas! We are pleased to inform you that your seller registration request has been approved.",
+    "",
+    "Thank you for partnering with etukas.com. We are excited to work with you to connect your business with local buyers looking for reliable building and construction materials.",
+    partnerId || businessName ? "" : null,
+    partnerId ? `Partner ID: ${partnerId}` : null,
+    businessName ? `Business Name: ${businessName}` : null,
+    "",
+    "You can now log in to your Seller Dashboard on etukas.com (https://www.etukas.com/partner-dashboard) to complete your store details, add your products and pricing, and start receiving orders. If you need any assistance getting your catalog set up, please feel free to reach out using the Partner Support option in Partner Hub (https://www.etukas.com/partner-hub), and our team will be glad to help.",
+    "",
+    "Wishing you great success and steady growth with Etukas!",
+    "",
+    "Best regards,",
+    "Etukas Support Team."
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n");
+
+  return { subject, html, text };
+}
+
 export const emailService = {
   async sendOtpEmail({ to, otp, role, purpose }: SendOtpEmailParams): Promise<void> {
     const transporter = getTransporter();
@@ -299,6 +430,21 @@ export const emailService = {
     }
     const transporter = getTransporter();
     const { subject, html, text } = buildPartnerWelcomeEmailContent(params);
+    await transporter.sendMail({
+      from: `"${env.SENDER_NAME}" <${env.SENDER_EMAIL}>`,
+      to: params.to,
+      subject,
+      html,
+      text
+    });
+  },
+
+  async sendPartnerApprovalEmail(params: SendPartnerApprovalEmailParams): Promise<void> {
+    if (env.NODE_ENV === "test") {
+      return;
+    }
+    const transporter = getTransporter();
+    const { subject, html, text } = buildPartnerApprovalEmailContent(params);
     await transporter.sendMail({
       from: `"${env.SENDER_NAME}" <${env.SENDER_EMAIL}>`,
       to: params.to,
