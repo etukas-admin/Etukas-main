@@ -1,16 +1,26 @@
 import { describe, expect, it } from "vitest";
-import type { AdminAdBannerImage, AdminSeller, OrderRecord } from "../../services/api";
+import type {
+  AdminAdBannerImage,
+  AdminAnalyticsResponse,
+  AdminCustomerRecord,
+  AdminSeller,
+  OrderRecord
+} from "../../services/api";
 import { buildSpreadsheetCsv, escapeCsvCell } from "../../lib/exportSpreadsheet";
 import {
+  buildAnalyticsPitchExportData,
+  buildCustomersExportData,
   buildOrdersExportData,
   buildPartnersExportData,
   classifyAdminPartnerCategory,
   computeAdminOverviewMetrics,
   computeScaledBannerDimensions,
   filterAdminAdBanners,
+  filterAdminCustomers,
   filterAdminOrders,
   filterAdminSellers,
   formatChatTimestamp,
+  formatDurationHuman,
   formatFileSizeKb,
   groupAdminAdBannersByPageAndSection,
   normalizeAdminOrderStatus,
@@ -455,5 +465,136 @@ describe("adminUtils", () => {
     expect(formatFileSizeKb(512)).toBe("1 KB");
     expect(formatFileSizeKb(130362)).toBe("127 KB");
     expect(formatFileSizeKb(2.4 * 1024 * 1024)).toBe("2.4 MB");
+  });
+
+  it("formats durations, filters customers, and builds customer & brand-ad pitch exports", () => {
+    expect(formatDurationHuman(0)).toBe("0s");
+    expect(formatDurationHuman(45)).toBe("45s");
+    expect(formatDurationHuman(195)).toBe("3m 15s");
+    expect(formatDurationHuman(4500)).toBe("1h 15m");
+
+    const now = new Date("2026-12-17T12:00:00.000Z");
+    const customers: AdminCustomerRecord[] = [
+      {
+        id: "cust-1",
+        name: "Raju Builder",
+        email: "raju@example.com",
+        mobile: "9876543210",
+        isActive: true,
+        joinedAt: "2026-12-16T08:00:00.000Z",
+        lastActiveAt: "2026-12-17T08:00:00.000Z",
+        location: {
+          city: "Vijayawada",
+          district: "NTR",
+          state: "Andhra Pradesh",
+          postalCode: "520001",
+          label: "MG Road",
+          latitude: 16.5,
+          longitude: 80.6,
+          source: "signup"
+        },
+        savedAddressesCount: 1,
+        visitsCount: 4,
+        totalTimeSpentSeconds: 320,
+        lastBrowsedCategory: "Cement",
+        ordersCount: 2,
+        totalSpendMinor: 450000,
+        lastOrderAt: "2026-12-17T07:00:00.000Z"
+      },
+      {
+        id: "cust-2",
+        name: "Anil Kumar",
+        email: "anil@example.com",
+        mobile: "9111122222",
+        isActive: true,
+        joinedAt: "2026-11-01T08:00:00.000Z",
+        lastActiveAt: null,
+        location: {
+          city: null,
+          district: null,
+          state: null,
+          postalCode: null,
+          label: null,
+          latitude: null,
+          longitude: null,
+          source: "unknown"
+        },
+        savedAddressesCount: 0,
+        visitsCount: 0,
+        totalTimeSpentSeconds: 0,
+        lastBrowsedCategory: null,
+        ordersCount: 0,
+        totalSpendMinor: 0,
+        lastOrderAt: null
+      }
+    ];
+
+    expect(filterAdminCustomers(customers, "vijayawada", "ALL", now)).toHaveLength(1);
+    expect(filterAdminCustomers(customers, "", "NEW_7D", now)).toHaveLength(1);
+    expect(filterAdminCustomers(customers, "", "WITH_LOCATION", now)).toHaveLength(1);
+    expect(filterAdminCustomers(customers, "", "WITH_ORDERS", now)).toHaveLength(1);
+
+    const customerExport = buildCustomersExportData(customers);
+    expect(customerExport.headers).toContain("Mobile Number");
+    expect(customerExport.rows[0]).toContain("9876543210");
+    expect(customerExport.rows[0]).toContain("Vijayawada");
+
+    const analyticsSample: AdminAnalyticsResponse = {
+      range: "30d",
+      generatedAt: "2026-12-17T12:00:00.000Z",
+      summary: {
+        totalVisits: 100,
+        uniqueVisitors: 60,
+        returningVisitors: 25,
+        totalPageViews: 340,
+        avgTimeSpentSeconds: 185,
+        totalTimeSpentSeconds: 18500,
+        avgPagesPerVisit: 3.4,
+        activeVisitorsNow: 3,
+        customerSignupsInRange: 12,
+        totalRegisteredCustomers: 50,
+        signupConversionPct: 20
+      },
+      dailyTraffic: [],
+      hourlyDistribution: [],
+      categoryBreakdown: [
+        {
+          categoryKey: "cement",
+          categoryLabel: "Cement",
+          visits: 42,
+          uniqueVisitors: 30,
+          pageViews: 120,
+          totalTimeSeconds: 8400,
+          avgTimeSeconds: 200,
+          sharePct: 42
+        }
+      ],
+      topLocations: [
+        {
+          city: "Kakinada",
+          state: "Andhra Pradesh",
+          visits: 40,
+          uniqueVisitors: 25,
+          avgTimeSeconds: 190,
+          sharePct: 40
+        }
+      ],
+      deviceBreakdown: [
+        {
+          deviceType: "mobile",
+          visits: 75,
+          sharePct: 75,
+          avgTimeSeconds: 175
+        }
+      ],
+      topPages: [],
+      recentVisits: []
+    };
+
+    const pitchExport = buildAnalyticsPitchExportData(analyticsSample);
+    expect(pitchExport.headers).toContain("Brand Category Demand".replace("Brand Category Demand", "Metric / Segment"));
+    expect(pitchExport.rows.some((r) => r[0] === "Brand Category Demand" && r[1] === "Cement")).toBe(
+      true
+    );
   });
 });

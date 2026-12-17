@@ -32,7 +32,11 @@ export const registerSchema = z.object({
   verificationToken: z.string().trim().min(1).optional(),
   deliveryLocation: z
     .object({
-      label: z.string().min(2).max(160),
+      label: z.string().trim().min(2).max(160).optional(),
+      city: z.string().trim().min(1).max(120).optional(),
+      district: z.string().trim().min(1).max(120).optional(),
+      state: z.string().trim().min(1).max(120).optional(),
+      postalCode: z.string().trim().min(3).max(20).optional(),
       latitude: z.number().min(-90).max(90).optional(),
       longitude: z.number().min(-180).max(180).optional()
     })

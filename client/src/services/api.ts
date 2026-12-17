@@ -45,7 +45,21 @@ import type {
   SandCallbackRequestRecord,
   PartnerPromotion,
   PartnerPromotionInput,
-  PartnerPromotionUpdateInput
+  PartnerPromotionUpdateInput,
+  AdminCustomerLocation,
+  AdminCustomerRecord,
+  AdminCustomersSummary,
+  AdminCustomersResponse,
+  AdminAnalyticsRange,
+  AdminAnalyticsSummary,
+  AdminDailyTrafficPoint,
+  AdminHourlyTrafficPoint,
+  AdminCategoryAnalyticsItem,
+  AdminLocationAnalyticsItem,
+  AdminDeviceAnalyticsItem,
+  AdminTopPageItem,
+  AdminRecentVisitItem,
+  AdminAnalyticsResponse
 } from "@etukas/shared";
 
 export type {
@@ -59,7 +73,21 @@ export type {
   TrackingLinkResponse,
   PartnerPromotion,
   PartnerPromotionInput,
-  PartnerPromotionUpdateInput
+  PartnerPromotionUpdateInput,
+  AdminCustomerLocation,
+  AdminCustomerRecord,
+  AdminCustomersSummary,
+  AdminCustomersResponse,
+  AdminAnalyticsRange,
+  AdminAnalyticsSummary,
+  AdminDailyTrafficPoint,
+  AdminHourlyTrafficPoint,
+  AdminCategoryAnalyticsItem,
+  AdminLocationAnalyticsItem,
+  AdminDeviceAnalyticsItem,
+  AdminTopPageItem,
+  AdminRecentVisitItem,
+  AdminAnalyticsResponse
 };
 
 export function normalizeApiBase(rawUrl?: string): string {
@@ -518,8 +546,23 @@ export const marketplaceApi = {
     mobile: string;
     password: string;
     verificationToken?: string;
+    deliveryLocation?: {
+      label?: string;
+      city?: string;
+      district?: string;
+      state?: string;
+      postalCode?: string;
+      latitude?: number;
+      longitude?: number;
+    };
   }) => api<User>("/auth/register", { method: "POST", body: JSON.stringify(body) }),
   submitSellerEnquiry: (body: SellerEnquiryInput) => api<SellerEnquiry>("/seller-enquiries", { method: "POST", body: JSON.stringify(body) }),
+  adminCustomers: (options?: RequestOptions) =>
+    api<AdminCustomersResponse>("/admin/customers", { signal: options?.signal }),
+  adminAnalytics: (range: AdminAnalyticsRange = "30d", options?: RequestOptions) =>
+    api<AdminAnalyticsResponse>(`/admin/analytics?range=${encodeURIComponent(range)}`, {
+      signal: options?.signal
+    }),
   adminSellerEnquiries: (options?: RequestOptions) => api<SellerEnquiry[]>("/admin/seller-enquiries", { signal: options?.signal }),
   adminSellerEnquiry: (id: string, options?: RequestOptions) => api<SellerEnquiry>(`/admin/seller-enquiries/${encodeURIComponent(id)}`, { signal: options?.signal }),
   adminSellers: (options?: RequestOptions) => api<AdminSeller[]>("/admin/sellers", { signal: options?.signal }),
@@ -1546,7 +1589,7 @@ export type ChatSession = {
 
 export type AdminNotification = {
   id: string;
-  type: "CHAT_MESSAGE" | "NEW_PARTNER" | "PARTNER_ENQUIRY" | "SYSTEM";
+  type: "CHAT_MESSAGE" | "NEW_PARTNER" | "PARTNER_ENQUIRY" | "NEW_CUSTOMER" | "SYSTEM";
   title: string;
   body: string;
   metadata?: Record<string, unknown> | null;

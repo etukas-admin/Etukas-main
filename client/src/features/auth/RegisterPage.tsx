@@ -6,6 +6,8 @@ import {
   KeyRound,
   Loader2,
   MailCheck,
+  MapPin,
+  Navigation,
   ShieldCheck,
   ShoppingBag,
   Truck,
@@ -16,6 +18,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { useCountdown } from "../../hooks/useCountdown";
+import { detectCurrentGpsLocation } from "../location/gpsLocation";
+import { DEFAULT_CONSTRUCTION_SITE, getSelectedAddress } from "../location/locationStore";
 import { marketplaceApi } from "../../services/api";
 
 export function RegisterPage() {
@@ -24,6 +28,46 @@ export function RegisterPage() {
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
+  const [locationInput, setLocationInput] = useState(() => {
+    try {
+      const selected = getSelectedAddress();
+      if (selected && selected.id !== DEFAULT_CONSTRUCTION_SITE.id) {
+        return [selected.city, selected.state].filter(Boolean).join(", ");
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return "";
+  });
+  const [detectedLocation, setDetectedLocation] = useState<{
+    label?: string;
+    city?: string;
+    district?: string;
+    state?: string;
+    postalCode?: string;
+    latitude?: number;
+    longitude?: number;
+  } | null>(() => {
+    try {
+      const selected = getSelectedAddress();
+      if (selected && selected.id !== DEFAULT_CONSTRUCTION_SITE.id) {
+        return {
+          label: selected.line1 || selected.city,
+          city: selected.city,
+          district: selected.district,
+          state: selected.state,
+          postalCode: selected.postalCode,
+          latitude: selected.latitude,
+          longitude: selected.longitude
+        };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
+  });
+  const [isDetectingLocation, setIsDetectingLocation] = useState(false);
+  const [locationStatusMsg, setLocationStatusMsg] = useState<string | null>(null);
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -107,12 +151,23 @@ export function RegisterPage() {
         throw new Error("Passwords do not match.");
       }
 
+      const trimmedCity = locationInput.trim();
+      const deliveryLocation =
+        detectedLocation || trimmedCity
+          ? {
+              ...(detectedLocation ?? {}),
+              label: detectedLocation?.label || trimmedCity || undefined,
+              city: detectedLocation?.city || (trimmedCity ? trimmedCity.split(",")[0].trim() : undefined)
+            }
+          : undefined;
+
       return marketplaceApi.register({
         name: name.trim(),
         email: email.trim().toLowerCase(),
         mobile: mobile.trim(),
         password,
-        verificationToken
+        verificationToken,
+        ...(deliveryLocation ? { deliveryLocation } : {})
       });
     },
     onSuccess: () => {
@@ -125,6 +180,30 @@ export function RegisterPage() {
       setFormError(err.message);
     }
   });
+
+  const handleDetectGps = async () => {
+    setIsDetectingLocation(true);
+    setLocationStatusMsg(null);
+    const result = await detectCurrentGpsLocation({ timeoutMs: 8000 });
+    setIsDetectingLocation(false);
+    if (result.ok) {
+      const addr = result.address;
+      const formatted = [addr.city, addr.state].filter(Boolean).join(", ");
+      setLocationInput(formatted || addr.line1 || "");
+      setDetectedLocation({
+        label: addr.line1 || addr.city,
+        city: addr.city,
+        district: addr.district,
+        state: addr.state,
+        postalCode: addr.postalCode,
+        latitude: addr.latitude,
+        longitude: addr.longitude
+      });
+      setLocationStatusMsg(`Location detected: ${formatted || addr.city}`);
+    } else {
+      setLocationStatusMsg("Could not access GPS. You can type your city manually or skip.");
+    }
+  };
 
   const handleChangeEmail = () => {
     setIsOtpSent(false);
@@ -243,6 +322,50 @@ export function RegisterPage() {
               onChange={(e) => setMobile(e.target.value)}
               required
             />
+          </div>
+
+          {/* City / Location (Optional) */}
+          <div>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-bold uppercase tracking-wider text-gray-700">
+                City / Location <span className="font-normal text-gray-400">(Optional)</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => void handleDetectGps()}
+                disabled={isDetectingLocation}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-etukas-red hover:underline disabled:opacity-60"
+              >
+                {isDetectingLocation ? (
+                  <>
+                    <Loader2 size={12} className="animate-spin" /> Detecting...
+                  </>
+                ) : (
+                  <>
+                    <Navigation size={12} /> Detect GPS
+                  </>
+                )}
+              </button>
+            </div>
+            <div className="relative mt-1.5">
+              <MapPin
+                size={16}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+              />
+              <Input
+                className="h-11 pl-9"
+                placeholder="e.g. Vijayawada, Andhra Pradesh"
+                value={locationInput}
+                onChange={(e) => {
+                  setLocationInput(e.target.value);
+                  setDetectedLocation(null);
+                  setLocationStatusMsg(null);
+                }}
+              />
+            </div>
+            {locationStatusMsg ? (
+              <p className="mt-1 text-[11px] font-medium text-gray-500">{locationStatusMsg}</p>
+            ) : null}
           </div>
 
           {/* Email */}

@@ -35,20 +35,28 @@ import { z } from "zod";
 import { prisma } from "../../config/prisma.js";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { HttpError, sendOk } from "../../utils/http.js";
+import { adminAnalyticsRouter } from "../analytics/analytics.routes.js";
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole(Role.ADMIN));
+adminRouter.use(adminAnalyticsRouter);
 
 adminRouter.get("/dashboard", async (_req, res, next) => {
   try {
-    const [users, sellers, stores, orders, products] = await Promise.all([
+    const [users, customers, sellers, stores, orders, products] = await Promise.all([
       prisma.user.count(),
+      prisma.user.count({
+        where: {
+          OR: [{ roles: { has: Role.CUSTOMER } }, { customerProfile: { isNot: null } }],
+          NOT: { roles: { has: Role.ADMIN } }
+        }
+      }),
       prisma.sellerProfile.count(),
       prisma.store.count(),
       prisma.order.count(),
       prisma.product.count()
     ]);
-    return sendOk(res, { users, sellers, stores, orders, products });
+    return sendOk(res, { users, customers, sellers, stores, orders, products });
   } catch (error) {
     next(error);
   }

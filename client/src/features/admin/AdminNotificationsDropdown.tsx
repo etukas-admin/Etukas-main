@@ -9,6 +9,7 @@ import {
   MessageSquareText,
   RefreshCw,
   ShieldAlert,
+  UserPlus,
   X
 } from "lucide-react";
 import { marketplaceApi, type AdminNotification } from "../../services/api";
@@ -80,6 +81,8 @@ export function AdminNotificationsDropdown({ onNavigate }: Props) {
       onNavigate("enquiries", sessionId, "chat");
     } else if (n.type === "NEW_PARTNER") {
       onNavigate("partners");
+    } else if (n.type === "NEW_CUSTOMER") {
+      onNavigate("customers");
     } else if (n.type === "PARTNER_ENQUIRY") {
       const enquiryId = (n.metadata as { enquiryId?: string })?.enquiryId;
       onNavigate("enquiries", enquiryId, "leads");
@@ -92,6 +95,8 @@ export function AdminNotificationsDropdown({ onNavigate }: Props) {
         return <MessageCircle size={17} className="text-rose-600" />;
       case "NEW_PARTNER":
         return <Handshake size={17} className="text-emerald-600" />;
+      case "NEW_CUSTOMER":
+        return <UserPlus size={17} className="text-blue-600" />;
       case "PARTNER_ENQUIRY":
         return <MessageSquareText size={17} className="text-blue-600" />;
       default:
