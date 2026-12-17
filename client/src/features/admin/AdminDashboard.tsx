@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  BarChart3,
   CheckCircle2,
   ExternalLink,
   Eye,
@@ -11,6 +12,7 @@ import {
   Headphones,
   ImagePlus,
   LayoutDashboard,
+  Megaphone,
   Menu,
   MessageSquareText,
   Moon,
@@ -20,14 +22,18 @@ import {
   Search,
   ShoppingBag,
   Sun,
+  Timer,
   Trash2,
+  TrendingUp,
   Truck,
+  Users,
   X
 } from "lucide-react";
 import {
   marketplaceApi,
   clearSession,
   getStoredUser,
+  type AdminAnalyticsRange,
   type AdminSeller,
   type HomepageBanner,
   type HomepageBannerInput,
@@ -48,10 +54,13 @@ import { AdminLiveChat } from "./AdminLiveChat";
 import { AdminDashboardSideNav, type AdminNavItem } from "./AdminDashboardSideNav";
 import { AdminOrdersTrackTable } from "./AdminOrdersTrackTable";
 import { AdminPartnersTable } from "./AdminPartnersTable";
+import { AdminCustomersTable } from "./AdminCustomersTable";
+import { AdminVisitAnalytics } from "./AdminVisitAnalytics";
 import { AdminProfileCard } from "./AdminProfileCard";
 import {
   computeAdminOverviewMetrics,
   filterAdminEnquiries,
+  formatDurationHuman,
   normalizeAdminOrderStatus,
   validateOrderTrackingForm,
   type AdminSellerStatusFilter
@@ -68,12 +77,22 @@ const emptyBanner: HomepageBannerInput = {
   isActive: true
 };
 
-const validSections = ["dashboard", "partners", "orders", "banners", "enquiries"] as const;
+const validSections = [
+  "dashboard",
+  "customers",
+  "analytics",
+  "partners",
+  "orders",
+  "banners",
+  "enquiries"
+] as const;
 type AdminSection = (typeof validSections)[number];
 const ADMIN_DARK_MODE_KEY = "etukas_admin_dark_mode";
 
 const SECTION_TITLES: Record<AdminSection, string> = {
   dashboard: "Dashboard Overview",
+  customers: "Customer Directory",
+  analytics: "Visit & Brand Ad Analytics",
   partners: "Partner Network",
   orders: "Orders & Live Tracking",
   banners: "Homepage Banners",
@@ -244,6 +263,7 @@ export function AdminDashboard() {
   const [enquiryTab, setEnquiryTab] = useState<"chat" | "leads">("chat");
   const [enquirySearch, setEnquirySearch] = useState("");
   const [chatInitialSessionId, setChatInitialSessionId] = useState<string | null>(null);
+  const [analyticsRange, setAnalyticsRange] = useState<AdminAnalyticsRange>("30d");
 
   // Orders & live tracking
   const [orderFilter, setOrderFilter] = useState("");
@@ -313,6 +333,24 @@ export function AdminDashboard() {
     queryKey: ["admin", "sellers"],
     queryFn: ({ signal }) => marketplaceApi.adminSellers({ signal }),
     enabled: isAdmin
+  });
+  const adminCustomersQuery = useQuery({
+    queryKey: queryKeys.admin.customers(),
+    queryFn: ({ signal }) => marketplaceApi.adminCustomers({ signal }),
+    enabled: isAdmin,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true
+  });
+  const adminAnalyticsQuery = useQuery({
+    queryKey: queryKeys.admin.analytics(analyticsRange),
+    queryFn: ({ signal }) => marketplaceApi.adminAnalytics(analyticsRange, { signal }),
+    enabled: isAdmin,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true
   });
   const banners = useQuery({
     queryKey: ["admin", "banners"],
@@ -597,6 +635,9 @@ export function AdminDashboard() {
   const orderList = adminOrders.data ?? [];
   const chatList = chatSessions.data ?? [];
   const enquiryList = enquiries.data ?? [];
+  const customerList = adminCustomersQuery.data?.customers ?? [];
+  const customersSummary = adminCustomersQuery.data?.summary;
+  const analyticsData = adminAnalyticsQuery.data;
 
   const openChatCount = useMemo(
     () => chatList.filter((s) => s.status === "OPEN").length,
@@ -604,8 +645,15 @@ export function AdminDashboard() {
   );
 
   const metrics = useMemo(
-    () => computeAdminOverviewMetrics(sellerList, orderList, openChatCount, enquiryList.length),
-    [sellerList, orderList, openChatCount, enquiryList.length]
+    () =>
+      computeAdminOverviewMetrics(
+        sellerList,
+        orderList,
+        openChatCount,
+        enquiryList.length,
+        customerList.length
+      ),
+    [sellerList, orderList, openChatCount, enquiryList.length, customerList.length]
   );
 
   const filteredEnquiries = useMemo(
@@ -650,10 +698,24 @@ export function AdminDashboard() {
     void adminOrders.refetch();
     void enquiries.refetch();
     void chatSessions.refetch();
+    void adminCustomersQuery.refetch();
+    void adminAnalyticsQuery.refetch();
   };
 
   const navigation: AdminNavItem[] = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    {
+      id: "customers",
+      label: "Customers",
+      icon: Users,
+      badge: customersSummary?.newLast7Days
+    },
+    {
+      id: "analytics",
+      label: "Visit Analytics",
+      icon: BarChart3,
+      badge: analyticsData?.summary.activeVisitorsNow
+    },
     { id: "partners", label: "Partners", icon: Handshake, badge: metrics.pendingPartners },
     {
       id: "orders",
@@ -664,6 +726,8 @@ export function AdminDashboard() {
     { id: "banners", label: "Homepage banners", icon: PanelsTopLeft },
     { id: "enquiries", label: "Enquiries & Live Chat", icon: MessageSquareText, badge: openChatCount }
   ];
+
+  const recentCustomerPreview = customerList.slice(0, 4);
 
   const pendingSellerPreview = sellerList
     .filter((s) => s.verificationStatus === "PENDING")
@@ -868,7 +932,10 @@ export function AdminDashboard() {
                     <RefreshCw
                       size={14}
                       className={
-                        sellers.isFetching || adminOrders.isFetching
+                        sellers.isFetching ||
+                        adminOrders.isFetching ||
+                        adminCustomersQuery.isFetching ||
+                        adminAnalyticsQuery.isFetching
                           ? "animate-spin text-etukas-red"
                           : ""
                       }
@@ -884,8 +951,29 @@ export function AdminDashboard() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 xl:grid-cols-6">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[
+                  {
+                    label: "Registered Customers",
+                    value: metrics.totalCustomers,
+                    detail: `${customersSummary?.newLast7Days ?? 0} new in last 7 days`,
+                    icon: Users,
+                    onClick: () => navigate("/admin-dashboard/customers")
+                  },
+                  {
+                    label: `Site Visits (${analyticsRange})`,
+                    value: analyticsData?.summary.totalVisits ?? 0,
+                    detail: `${analyticsData?.summary.uniqueVisitors ?? 0} unique · ${analyticsData?.summary.activeVisitorsNow ?? 0} live`,
+                    icon: TrendingUp,
+                    onClick: () => navigate("/admin-dashboard/analytics")
+                  },
+                  {
+                    label: "Avg Time Spent",
+                    value: formatDurationHuman(analyticsData?.summary.avgTimeSpentSeconds ?? 0),
+                    detail: `${analyticsData?.summary.totalPageViews ?? 0} page views`,
+                    icon: Timer,
+                    onClick: () => navigate("/admin-dashboard/analytics")
+                  },
                   {
                     label: "Total partners",
                     value: metrics.totalPartners,
@@ -927,22 +1015,12 @@ export function AdminDashboard() {
                     }
                   },
                   {
-                    label: "Live support chats",
-                    value: metrics.openChatCount,
-                    detail: "Customer & partner chats",
+                    label: "Live chats & leads",
+                    value: metrics.openChatCount + metrics.enquiriesCount,
+                    detail: `${metrics.openChatCount} chats · ${metrics.enquiriesCount} enquiries`,
                     icon: Headphones,
                     onClick: () => {
                       setEnquiryTab("chat");
-                      navigate("/admin-dashboard/enquiries");
-                    }
-                  },
-                  {
-                    label: "Seller enquiries",
-                    value: metrics.enquiriesCount,
-                    detail: "Pre-registration leads",
-                    icon: MessageSquareText,
-                    onClick: () => {
-                      setEnquiryTab("leads");
                       navigate("/admin-dashboard/enquiries");
                     }
                   }
@@ -1083,7 +1161,150 @@ export function AdminDashboard() {
                   )}
                 </div>
               </div>
+
+              {/* Customer Signups & Brand Ad Demand Preview */}
+              <div className="grid gap-5 lg:grid-cols-2">
+                <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                  <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                    <div>
+                      <h3 className="text-base font-extrabold text-gray-900">
+                        Recent Customer Signups
+                      </h3>
+                      <p className="text-xs text-gray-500">
+                        Latest registered buyers with contact &amp; location
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/admin-dashboard/customers")}
+                      className="text-xs font-bold text-etukas-red hover:underline"
+                    >
+                      All customers ({metrics.totalCustomers}) &rarr;
+                    </button>
+                  </div>
+
+                  {recentCustomerPreview.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-gray-500">
+                      No registered customers found yet.
+                    </p>
+                  ) : (
+                    <div className="mt-3 divide-y divide-gray-100">
+                      {recentCustomerPreview.map((customer) => (
+                        <div
+                          key={customer.id}
+                          className="flex items-center justify-between gap-3 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-gray-900">
+                              {customer.name}
+                            </p>
+                            <p className="truncate text-xs text-gray-500">
+                              {customer.mobile} · {customer.email}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="text-xs font-semibold text-gray-800">
+                              {customer.location.city || "Location not shared"}
+                            </p>
+                            <p className="text-[11px] text-gray-500">
+                              {customer.visitsCount} visits ·{" "}
+                              {formatDurationHuman(customer.totalTimeSpentSeconds)}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                  <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                    <div>
+                      <h3 className="flex items-center gap-1.5 text-base font-extrabold text-gray-900">
+                        <Megaphone size={16} className="text-etukas-red" />
+                        Top Material Interest (Brand Ads)
+                      </h3>
+                      <p className="text-xs text-gray-500">
+                        Visitor demand across Cement, TMT, Tiles &amp; Electricals
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/admin-dashboard/analytics")}
+                      className="text-xs font-bold text-etukas-red hover:underline"
+                    >
+                      Full analytics &rarr;
+                    </button>
+                  </div>
+
+                  {!analyticsData || analyticsData.categoryBreakdown.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-gray-500">
+                      Visitor category analytics will appear as customers browse the storefront.
+                    </p>
+                  ) : (
+                    <div className="mt-3 divide-y divide-gray-100">
+                      {analyticsData.categoryBreakdown.slice(0, 4).map((cat) => (
+                        <div
+                          key={cat.categoryKey}
+                          className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-bold text-gray-900">
+                              {cat.categoryLabel}
+                            </p>
+                            <p className="text-gray-500">
+                              {cat.uniqueVisitors} unique visitors · Avg{" "}
+                              {formatDurationHuman(cat.avgTimeSeconds)}
+                            </p>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-rose-50 px-2.5 py-1 font-bold text-etukas-red">
+                            {cat.visits} visits ({cat.sharePct}%)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             </section>
+          ) : null}
+
+          {/* ================= 1B. CUSTOMERS ================= */}
+          {activeSection === "customers" ? (
+            <AdminCustomersTable
+              customers={customerList}
+              summary={customersSummary}
+              isLoading={adminCustomersQuery.isLoading}
+              isFetching={adminCustomersQuery.isFetching}
+              errorMessage={
+                adminCustomersQuery.isError
+                  ? (adminCustomersQuery.error as Error)?.message || "Could not load customers."
+                  : null
+              }
+              onRefresh={() => void adminCustomersQuery.refetch()}
+              onExportSuccess={(count) =>
+                showToast("success", `Exported ${count} customer records to spreadsheet.`)
+              }
+            />
+          ) : null}
+
+          {/* ================= 1C. VISIT ANALYTICS & CHARTS ================= */}
+          {activeSection === "analytics" ? (
+            <AdminVisitAnalytics
+              analytics={analyticsData}
+              range={analyticsRange}
+              onRangeChange={setAnalyticsRange}
+              isLoading={adminAnalyticsQuery.isLoading}
+              isFetching={adminAnalyticsQuery.isFetching}
+              errorMessage={
+                adminAnalyticsQuery.isError
+                  ? (adminAnalyticsQuery.error as Error)?.message ||
+                    "Could not load visit analytics."
+                  : null
+              }
+              onRefresh={() => void adminAnalyticsQuery.refetch()}
+              onExportSuccess={(msg) => showToast("success", msg)}
+            />
           ) : null}
 
           {/* ================= 2. PARTNERS ================= */}

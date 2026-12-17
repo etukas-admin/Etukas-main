@@ -74,6 +74,8 @@ export const queryKeys = {
   },
   admin: {
     me: () => ["admin", "me"] as const,
+    customers: () => ["admin", "customers"] as const,
+    analytics: (range: string) => ["admin", "analytics", range] as const,
     sellers: () => ["admin", "sellers"] as const,
     enquiries: () => ["admin", "seller-enquiries"] as const,
     enquiry: (id: string) => ["admin", "seller-enquiries", id] as const,

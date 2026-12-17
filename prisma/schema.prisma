@@ -88,16 +88,25 @@ model User {
   sentMessages         ChatMessage[]  @relation("SentChatMessages")
   riverSandBookings    RiverSandBooking[]
   sandCallbackRequests SandCallbackRequest[]
+  siteVisitSessions    SiteVisitSession[]
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
 }
 
 model CustomerProfile {
-  id        String   @id @default(cuid())
-  userId    String   @unique
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  city          String?
+  district      String?
+  state         String?
+  postalCode    String?   @map("postal_code")
+  locationLabel String?   @map("location_label")
+  latitude      Decimal?  @db.Decimal(9, 6)
+  longitude     Decimal?  @db.Decimal(9, 6)
+  lastActiveAt  DateTime? @map("last_active_at")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 }
 
 model SellerProfile {
@@ -482,6 +491,7 @@ enum AdminNotificationType {
   CHAT_MESSAGE
   NEW_PARTNER
   PARTNER_ENQUIRY
+  NEW_CUSTOMER
   SYSTEM
 }
 
@@ -694,4 +704,58 @@ model SandCallbackRequest {
   @@index([status, createdAt])
   @@index([postalCode])
   @@map("sand_callback_requests")
+}
+
+model SiteVisitSession {
+  id               String         @id @default(cuid())
+  sessionKey       String         @unique @map("session_key")
+  visitorId        String         @map("visitor_id")
+  userId           String?        @map("user_id")
+  user             User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  entryPath        String         @map("entry_path")
+  lastPath         String         @map("last_path")
+  categoryInterest String         @default("general") @map("category_interest")
+  deviceType       String         @default("desktop") @map("device_type")
+  platform         String         @default("web")
+  referrer         String?
+  city             String?
+  district         String?
+  state            String?
+  latitude         Decimal?       @db.Decimal(9, 6)
+  longitude        Decimal?       @db.Decimal(9, 6)
+  pageViewsCount   Int            @default(1) @map("page_views_count")
+  durationSeconds  Int            @default(0) @map("duration_seconds")
+  isAuthenticated  Boolean        @default(false) @map("is_authenticated")
+  startedAt        DateTime       @default(now()) @map("started_at")
+  lastSeenAt       DateTime       @default(now()) @map("last_seen_at")
+  endedAt          DateTime?      @map("ended_at")
+  pageViews        SitePageView[]
+
+  @@index([startedAt])
+  @@index([lastSeenAt])
+  @@index([visitorId, startedAt])
+  @@index([userId, startedAt])
+  @@index([city, state])
+  @@index([categoryInterest, startedAt])
+  @@map("site_visit_sessions")
+}
+
+model SitePageView {
+  id              String           @id @default(cuid())
+  sessionId       String           @map("session_id")
+  session         SiteVisitSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  visitorId       String           @map("visitor_id")
+  userId          String?          @map("user_id")
+  path            String
+  categoryKey     String           @default("general") @map("category_key")
+  pageTitle       String?          @map("page_title")
+  durationSeconds Int              @default(0) @map("duration_seconds")
+  enteredAt       DateTime         @default(now()) @map("entered_at")
+  lastUpdatedAt   DateTime         @default(now()) @map("last_updated_at")
+
+  @@index([sessionId, enteredAt])
+  @@index([categoryKey, enteredAt])
+  @@index([path, enteredAt])
+  @@index([enteredAt])
+  @@map("site_page_views")
 }

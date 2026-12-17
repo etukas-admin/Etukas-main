@@ -12,7 +12,7 @@ import {
   verifyOtpSchema,
   type OtpRole
 } from "@etukas/shared";
-import { Role } from "@prisma/client";
+import { AdminNotificationType, Role } from "@prisma/client";
 import { env } from "../../config/env.js";
 import { prisma } from "../../config/prisma.js";
 import { requireAuth, signAccessToken, signRefreshToken } from "../../middleware/auth.js";
@@ -414,6 +414,20 @@ authRouter.post("/register", async (req, res, next) => {
     }
 
     const passwordHash = await bcrypt.hash(input.password, 12);
+    const loc = input.deliveryLocation;
+    const customerProfileCreateData = loc
+      ? {
+          locationLabel: loc.label ?? null,
+          city: loc.city ?? null,
+          district: loc.district ?? null,
+          state: loc.state ?? null,
+          postalCode: loc.postalCode ?? null,
+          latitude: loc.latitude !== undefined ? loc.latitude : null,
+          longitude: loc.longitude !== undefined ? loc.longitude : null,
+          lastActiveAt: new Date()
+        }
+      : { lastActiveAt: new Date() };
+
     const user = await prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
         data: {
@@ -424,7 +438,7 @@ authRouter.post("/register", async (req, res, next) => {
           roles: [otpRole === "partner" ? input.role : Role.CUSTOMER],
           ...(otpRole === "partner"
             ? { sellerProfile: { create: { contactPerson: input.name } } }
-            : { customerProfile: { create: {} } })
+            : { customerProfile: { create: customerProfileCreateData } })
         },
         select: { id: true, name: true, email: true, mobile: true, roles: true }
       });
@@ -435,6 +449,25 @@ authRouter.post("/register", async (req, res, next) => {
 
       return created;
     });
+
+    if (otpRole === "customer") {
+      const citySuffix = loc?.city ? ` from ${loc.city}${loc.state ? `, ${loc.state}` : ""}` : "";
+      void prisma.adminNotification
+        .create({
+          data: {
+            type: AdminNotificationType.NEW_CUSTOMER,
+            title: "New Customer Signed Up",
+            body: `${user.name} (${user.mobile})${citySuffix} joined Etukas.`,
+            metadata: {
+              customerId: user.id,
+              email: user.email,
+              mobile: user.mobile,
+              city: loc?.city ?? null
+            }
+          }
+        })
+        .catch(() => {});
+    }
 
     const csrfToken = issueCsrf(res);
     return sendCreated(res, { ...user, csrfToken });

@@ -41,6 +41,12 @@ import { StoresPage } from "./features/stores/StoresPage";
 import { TechniciansPage } from "./features/technicians/TechniciansPage";
 import { initMobileApp } from "./lib/mobile";
 import { isPartnerStandalonePwa } from "./lib/partnerPwa";
+import { useSiteAnalyticsTracker } from "./hooks/useSiteAnalyticsTracker";
+
+function SiteAnalyticsTracker() {
+  useSiteAnalyticsTracker();
+  return null;
+}
 
 const CustomerLiveTrackingPage = lazy(() =>
   import("./features/tracking/CustomerLiveTrackingPage").then((m) => ({
@@ -74,7 +80,9 @@ export default function App() {
   }, [isPartnerPwa, location.pathname, navigate]);
 
   return (
-    <Routes>
+    <>
+      <SiteAnalyticsTracker />
+      <Routes>
       <Route path="/admin-dashboard/:section?" element={<AdminDashboard />} />
       {/* Driver lightweight mobile GPS page (no app required, token-authenticated) */}
       <Route
@@ -147,5 +155,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
+    </>
   );
 }

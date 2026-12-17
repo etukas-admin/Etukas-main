@@ -11,6 +11,8 @@ import {
 } from "@etukas/shared";
 import type {
   AdminAdBannerImage,
+  AdminAnalyticsResponse,
+  AdminCustomerRecord,
   AdminSeller,
   OrderRecord,
   SellerEnquiry
@@ -19,8 +21,10 @@ import { formatDeliveryStatusLabel, isOrderTrackingTerminal } from "../checkout/
 
 export type AdminSellerStatusFilter = "ALL" | "PENDING" | "APPROVED" | "REJECTED";
 export type AdminPartnerCategoryFilter = "ALL" | "SELLERS" | "TECHNICIANS" | "MACHINERY";
+export type AdminCustomerFilter = "ALL" | "NEW_7D" | "WITH_LOCATION" | "WITH_ORDERS";
 export const PARTNERS_PAGE_SIZE = 20;
 export const ORDERS_PAGE_SIZE = 20;
+export const CUSTOMERS_PAGE_SIZE = 20;
 
 const MACHINERY_KEYWORDS = [
   "jcb",
@@ -121,6 +125,7 @@ export type AdminOverviewMetrics = {
   totalRevenueMinor: number;
   openChatCount: number;
   enquiriesCount: number;
+  totalCustomers: number;
 };
 
 export function normalizeAdminOrderStatus(status?: string | null): string {
@@ -135,7 +140,8 @@ export function computeAdminOverviewMetrics(
   sellers: readonly AdminSeller[],
   orders: readonly OrderRecord[],
   openChatCount: number,
-  enquiriesCount: number
+  enquiriesCount: number,
+  customersCount = 0
 ): AdminOverviewMetrics {
   let approvedPartners = 0;
   let pendingPartners = 0;
@@ -174,7 +180,8 @@ export function computeAdminOverviewMetrics(
     deliveredOrders,
     totalRevenueMinor,
     openChatCount,
-    enquiriesCount
+    enquiriesCount,
+    totalCustomers: customersCount
   };
 }
 
@@ -776,4 +783,221 @@ export function formatChatTimestamp(iso: string, now = new Date()): string {
   }
   const dateStr = date.toLocaleDateString([], { day: "numeric", month: "short" });
   return `${dateStr}, ${timeStr}`;
+}
+
+export function formatDurationHuman(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return "0s";
+  }
+  const rounded = Math.round(totalSeconds);
+  const hours = Math.floor(rounded / 3600);
+  const minutes = Math.floor((rounded % 3600) / 60);
+  const seconds = rounded % 60;
+
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  if (minutes > 0) {
+    return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
+  }
+  return `${seconds}s`;
+}
+
+export function formatCustomerLocationLabel(location: AdminCustomerRecord["location"]): string {
+  const parts = [location.city, location.state].filter(Boolean);
+  if (parts.length > 0) {
+    return location.postalCode ? `${parts.join(", ")} - ${location.postalCode}` : parts.join(", ");
+  }
+  if (location.label) {
+    return location.label;
+  }
+  if (location.postalCode) {
+    return `PIN ${location.postalCode}`;
+  }
+  return "Location not shared";
+}
+
+export function filterAdminCustomers(
+  customers: readonly AdminCustomerRecord[],
+  search: string,
+  filter: AdminCustomerFilter = "ALL",
+  now = new Date()
+): AdminCustomerRecord[] {
+  const term = search.trim().toLowerCase();
+  const sevenDaysAgoMs = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+
+  return customers.filter((customer) => {
+    if (filter === "NEW_7D") {
+      const joinedMs = Date.parse(customer.joinedAt);
+      if (!Number.isFinite(joinedMs) || joinedMs < sevenDaysAgoMs) {
+        return false;
+      }
+    } else if (filter === "WITH_LOCATION") {
+      const loc = customer.location;
+      if (!loc.city && !loc.state && !loc.label && !loc.postalCode) {
+        return false;
+      }
+    } else if (filter === "WITH_ORDERS" && customer.ordersCount <= 0) {
+      return false;
+    }
+
+    if (!term) {
+      return true;
+    }
+
+    const haystack = [
+      customer.name,
+      customer.mobile,
+      customer.email,
+      customer.location.city,
+      customer.location.district,
+      customer.location.state,
+      customer.location.postalCode,
+      customer.location.label,
+      customer.lastBrowsedCategory
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+
+    return haystack.includes(term);
+  });
+}
+
+export function buildCustomersExportData(customers: readonly AdminCustomerRecord[]): {
+  headers: string[];
+  rows: (string | number)[][];
+} {
+  const headers = [
+    "Customer ID",
+    "Full Name",
+    "Mobile Number",
+    "Email Address",
+    "City",
+    "State",
+    "Postal Code",
+    "Location Label",
+    "Location Source",
+    "Coordinates",
+    "Saved Addresses",
+    "Total Site Visits",
+    "Total Time Spent (s)",
+    "Total Time Spent",
+    "Last Browsed Category",
+    "Orders Count",
+    "Total Spend (INR)",
+    "Joined Date",
+    "Last Active"
+  ];
+
+  const rows = customers.map((customer) => {
+    const coords =
+      customer.location.latitude !== null && customer.location.longitude !== null
+        ? `${customer.location.latitude}, ${customer.location.longitude}`
+        : "";
+
+    return [
+      customer.id,
+      customer.name,
+      customer.mobile,
+      customer.email,
+      customer.location.city || "",
+      customer.location.state || "",
+      customer.location.postalCode || "",
+      customer.location.label || "",
+      customer.location.source,
+      coords,
+      customer.savedAddressesCount,
+      customer.visitsCount,
+      customer.totalTimeSpentSeconds,
+      formatDurationHuman(customer.totalTimeSpentSeconds),
+      customer.lastBrowsedCategory || "",
+      customer.ordersCount,
+      Number((customer.totalSpendMinor / 100).toFixed(2)),
+      customer.joinedAt ? customer.joinedAt.slice(0, 10) : "",
+      customer.lastActiveAt ? customer.lastActiveAt.slice(0, 16).replace("T", " ") : ""
+    ];
+  });
+
+  return { headers, rows };
+}
+
+export function buildAnalyticsPitchExportData(analytics: AdminAnalyticsResponse): {
+  headers: string[];
+  rows: (string | number)[][];
+} {
+  const headers = [
+    "Section",
+    "Metric / Segment",
+    "Visits / Count",
+    "Unique Visitors",
+    "Page Views",
+    "Avg Time Spent",
+    "Total Engagement Time",
+    "Audience Share (%)"
+  ];
+
+  const rows: (string | number)[][] = [
+    [
+      "Executive Summary",
+      `Range (${analytics.range.toUpperCase()})`,
+      analytics.summary.totalVisits,
+      analytics.summary.uniqueVisitors,
+      analytics.summary.totalPageViews,
+      formatDurationHuman(analytics.summary.avgTimeSpentSeconds),
+      formatDurationHuman(analytics.summary.totalTimeSpentSeconds),
+      100
+    ],
+    [
+      "Customer Acquisition",
+      "Registered Customers in Range",
+      analytics.summary.customerSignupsInRange,
+      analytics.summary.totalRegisteredCustomers,
+      analytics.summary.avgPagesPerVisit,
+      `${analytics.summary.signupConversionPct}% conversion`,
+      `${analytics.summary.returningVisitors} returning visitors`,
+      analytics.summary.signupConversionPct
+    ]
+  ];
+
+  for (const cat of analytics.categoryBreakdown) {
+    rows.push([
+      "Brand Category Demand",
+      cat.categoryLabel,
+      cat.visits,
+      cat.uniqueVisitors,
+      cat.pageViews,
+      formatDurationHuman(cat.avgTimeSeconds),
+      formatDurationHuman(cat.totalTimeSeconds),
+      cat.sharePct
+    ]);
+  }
+
+  for (const loc of analytics.topLocations) {
+    rows.push([
+      "Regional Audience",
+      loc.state ? `${loc.city}, ${loc.state}` : loc.city,
+      loc.visits,
+      loc.uniqueVisitors,
+      "-",
+      formatDurationHuman(loc.avgTimeSeconds),
+      "-",
+      loc.sharePct
+    ]);
+  }
+
+  for (const dev of analytics.deviceBreakdown) {
+    rows.push([
+      "Device Split",
+      dev.deviceType.toUpperCase(),
+      dev.visits,
+      "-",
+      "-",
+      formatDurationHuman(dev.avgTimeSeconds),
+      "-",
+      dev.sharePct
+    ]);
+  }
+
+  return { headers, rows };
 }
