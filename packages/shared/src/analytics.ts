@@ -151,7 +151,7 @@ export const analyticsHeartbeatSchema = z.object({
   visitorId: z.string().trim().min(8).max(80),
   pageViewId: z.string().trim().min(1).max(80).optional().nullable(),
   path: z.string().trim().min(1).max(300).optional(),
-  deltaSeconds: z.number().int().min(0).max(120),
+  deltaSeconds: z.number().int().min(0).max(1800),
   city: optionalLocationText(120),
   district: optionalLocationText(120),
   state: optionalLocationText(120),
