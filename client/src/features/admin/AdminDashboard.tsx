@@ -338,18 +338,16 @@ export function AdminDashboard() {
     queryKey: queryKeys.admin.customers(),
     queryFn: ({ signal }) => marketplaceApi.adminCustomers({ signal }),
     enabled: isAdmin,
-    staleTime: 30_000,
-    refetchInterval: 30_000,
-    refetchIntervalInBackground: false,
+    staleTime: 60_000,
+    refetchInterval: false,
     refetchOnWindowFocus: true
   });
   const adminAnalyticsQuery = useQuery({
     queryKey: queryKeys.admin.analytics(analyticsRange),
     queryFn: ({ signal }) => marketplaceApi.adminAnalytics(analyticsRange, { signal }),
     enabled: isAdmin,
-    staleTime: 30_000,
-    refetchInterval: 30_000,
-    refetchIntervalInBackground: false,
+    staleTime: 60_000,
+    refetchInterval: false,
     refetchOnWindowFocus: true
   });
   const banners = useQuery({

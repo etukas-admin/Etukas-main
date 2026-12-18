@@ -12,7 +12,7 @@ import { API_BASE, AUTH_CHANGE_EVENT } from "../services/api";
 const VISITOR_ID_KEY = "etukas_visitor_id";
 const VISIT_SESSION_KEY = "etukas_visit_session";
 const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
-const HEARTBEAT_INTERVAL_MS = 25_000;
+const MAX_FLUSH_DELTA_SECONDS = 1800;
 
 type StoredVisitSession = {
   sessionKey: string;
@@ -214,7 +214,10 @@ export function useSiteAnalyticsTracker() {
     const startMs = visibleSinceMsRef.current;
     let deltaSeconds = 0;
     if (startMs !== null) {
-      deltaSeconds = Math.min(120, Math.max(0, Math.round((now - startMs) / 1000)));
+      deltaSeconds = Math.min(
+        MAX_FLUSH_DELTA_SECONDS,
+        Math.max(0, Math.round((now - startMs) / 1000))
+      );
       visibleSinceMsRef.current = document.visibilityState === "visible" && !isEnding ? now : null;
     }
 
@@ -287,15 +290,9 @@ export function useSiteAnalyticsTracker() {
     };
   }, [fullPath, location.pathname]);
 
-  // Periodic heartbeat, visibility change, unload flush, auth & address sync
+  // Event-driven visibility change, unload flush, auth & address sync (no background polling)
   useEffect(() => {
     if (typeof window === "undefined") return;
-
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState === "visible" && activePathRef.current) {
-        flushVisibleTime(false);
-      }
-    }, HEARTBEAT_INTERVAL_MS);
 
     const handleVisibilityChange = () => {
       if (!activePathRef.current) return;
@@ -332,7 +329,6 @@ export function useSiteAnalyticsTracker() {
     window.addEventListener(ADDRESS_CHANGE_EVENT, handleSyncContext);
 
     return () => {
-      window.clearInterval(intervalId);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("pagehide", handlePageHide);
       window.removeEventListener(AUTH_CHANGE_EVENT, handleSyncContext);

@@ -29,7 +29,7 @@ export const analyticsRouter = Router();
 export const adminAnalyticsRouter = Router();
 
 const MAX_SESSION_DURATION_SECONDS = 14_400; // 4 hours cap per session
-const MAX_HEARTBEAT_DELTA_SECONDS = 120;
+const MAX_HEARTBEAT_DELTA_SECONDS = 1800;
 const LIVE_VISITOR_WINDOW_MS = 5 * 60 * 1000;
 
 function isSchemaMissingError(error: unknown): boolean {
