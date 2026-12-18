@@ -47,6 +47,7 @@ import {
 } from "../cement/cement.store.js";
 import { resolveSandListingMetadata } from "../sand/sand.store.js";
 import { deactivateOrderTripSessions } from "../tracking/tracking.service.js";
+import { refreshSellerMetricsSnapshot } from "../ranking/seller-metrics.service.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -701,16 +702,36 @@ async function syncOrderTrackingToDb(order: OrderRecord, lookupId: string): Prom
       { id: lookupId }
     ]
   };
+  const nowDate = new Date();
+  const statusTimestamps: Record<string, unknown> = {};
+  if (order.status === "CONFIRMED") {
+    statusTimestamps.acceptedAt = nowDate;
+  } else if (order.status === "ASSIGNED_DRIVER") {
+    statusTimestamps.dispatchedAt = nowDate;
+  } else if (order.status === "DELIVERED") {
+    statusTimestamps.deliveredAt = nowDate;
+  } else if (order.status === "REJECTED") {
+    statusTimestamps.cancelledByRole = "SELLER";
+  } else if (order.status === "CANCELLED") {
+    const actorStr = String(order.cancelledBy || "").toLowerCase();
+    statusTimestamps.cancelledByRole = actorStr.includes("customer")
+      ? "CUSTOMER"
+      : actorStr.includes("admin")
+      ? "ADMIN"
+      : "SELLER";
+  }
+
   try {
     await prisma.order.updateMany({
       where,
       data: {
         status: prismaStatus,
-        trackingMetadata: buildTrackingMetadata(order) as any
+        trackingMetadata: buildTrackingMetadata(order) as any,
+        ...statusTimestamps
       }
     });
   } catch (err: any) {
-    // Graceful fallback if trackingMetadata column migration has not been applied yet
+    // Graceful fallback if new tracking/ranking columns have not been migrated yet
     try {
       await prisma.order.updateMany({
         where,
@@ -866,6 +887,9 @@ export async function updateOrderTracking(
   // Deactivate any active live GPS trip tokens once the order is delivered or terminated
   if (TERMINAL_STATUSES.has(normalizedStatus)) {
     await deactivateOrderTripSessions(order.id);
+  }
+  if (order.storeId) {
+    void refreshSellerMetricsSnapshot(order.storeId);
   }
 
   return order;
@@ -2108,6 +2132,9 @@ export async function cancelCustomerOrder(
   saveOrder(order);
   await syncOrderTrackingToDb(order, id);
   await deactivateOrderTripSessions(order.id);
+  if (order.storeId) {
+    void refreshSellerMetricsSnapshot(order.storeId);
+  }
 
   // Notify the fulfilling Partner / Seller with the customer's cancellation reason
   const displayId = order.orderNumber || order.id;
@@ -2243,6 +2270,9 @@ ordersRouter.post("/:id/reviews", async (req, res, next) => {
             comment: input.comment || null
           }
         });
+        if (order.storeId) {
+          void refreshSellerMetricsSnapshot(order.storeId);
+        }
       }
     } catch (dbErr) {
       console.warn("[orders] Could not sync review to Prisma DB:", dbErr);

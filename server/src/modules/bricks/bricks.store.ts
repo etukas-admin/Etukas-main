@@ -16,6 +16,7 @@ import {
   evaluateProductDeliveryRange,
   selectDynamicRadiusListings
 } from "../../utils/geo.js";
+import { sortCategoryOffersByScore } from "../ranking/ranking.service.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -489,17 +490,13 @@ export async function getDynamicBricksCatalog(filters?: {
 
   const dynamic = selectDynamicRadiusListings(wrapped, hasCoords);
 
-  const sortedItems = [...dynamic.items]
-    .sort((a, b) => {
-      const distA = a.distanceKm ?? Number.POSITIVE_INFINITY;
-      const distB = b.distanceKm ?? Number.POSITIVE_INFINITY;
-      if (distA !== distB) return distA - distB;
-      return (
-        a.offer.starting_price_per_piece_inr -
-        b.offer.starting_price_per_piece_inr
-      );
-    })
-    .map((entry) => entry.offer);
+  const sortedItems = await sortCategoryOffersByScore(
+    dynamic.items.map((entry) => entry.offer),
+    {
+      categorySlug: BRICKS_CATEGORY_SLUG,
+      getPriceInr: (o) => o.starting_price_per_piece_inr
+    }
+  );
 
   return {
     items: sortedItems,
@@ -547,11 +544,9 @@ export async function getBricksItemDetail(
     return null;
   }
 
-  const sortedOffers = [...matchingOffers].sort((a, b) => {
-    const distA = a.distance_km ?? Number.POSITIVE_INFINITY;
-    const distB = b.distance_km ?? Number.POSITIVE_INFINITY;
-    if (distA !== distB) return distA - distB;
-    return a.starting_price_per_piece_inr - b.starting_price_per_piece_inr;
+  const sortedOffers = await sortCategoryOffersByScore(matchingOffers, {
+    categorySlug: BRICKS_CATEGORY_SLUG,
+    getPriceInr: (o) => o.starting_price_per_piece_inr
   });
 
   const preferred = sortedOffers[0];

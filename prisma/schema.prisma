@@ -120,15 +120,22 @@ model SellerProfile {
   gstin               String?
   crusherOrMdlLicense String?                        @map("crusher_or_mdl_license")
   verificationStatus  VerificationStatus             @default(PENDING)
+  verifiedAt          DateTime?                      @map("verified_at")
+  isSuspended         Boolean                        @default(false) @map("is_suspended")
+  fraudFlagged        Boolean                        @default(false) @map("fraud_flagged")
+  suspensionReason    String?                        @map("suspension_reason")
   rejectionReason     String?
   registrationStep    Int                            @default(1)
   stores              Store[]
   documents           SellerVerificationDocument[]
   riverSandServices   RiverSandTransportPartner[]
+  subscriptions       SellerSubscription[]
+  promotionCampaigns  PromotionCampaign[]
   createdAt           DateTime                       @default(now())
   updatedAt           DateTime                       @updatedAt
 
   @@index([verificationStatus])
+  @@index([verificationStatus, isSuspended, fraudFlagged])
 }
 
 model SellerVerificationDocument {
@@ -181,11 +188,13 @@ model Store {
   serviceRadiusKm   Int            @default(25)
   storeImageUrl     String?
   isActive          Boolean        @default(true)
-  storeProducts     StoreProduct[]
-  orders            Order[]
-  riverSandServices RiverSandTransportPartner[]
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  storeProducts      StoreProduct[]
+  orders             Order[]
+  riverSandServices  RiverSandTransportPartner[]
+  metricsSnapshot    SellerMetricsSnapshot?
+  promotionCampaigns PromotionCampaign[]
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
 
   @@index([city, state])
   @@index([latitude, longitude])
@@ -310,18 +319,23 @@ model StoreProduct {
   discountMinor    Int                 @default(0)
   stockQuantity    Int                 @default(0)
   minOrderQuantity Int                 @default(1)
-  deliveryEta      String              @default("2-4 hrs")
-  deliveryRadiusKm Int                 @default(25)
-  isActive         Boolean             @default(false)
-  inventoryMoves   InventoryMovement[]
-  cartItems        CartItem[]
-  orderItems       OrderItem[]
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
+  deliveryEta           String              @default("2-4 hrs")
+  deliveryRadiusKm      Int                 @default(25)
+  rateConfirmedAt       DateTime?           @map("rate_confirmed_at")
+  deliveryFeeBaseMinor  Int?                @map("delivery_fee_base_minor")
+  deliveryFeePerKmMinor Int?                @map("delivery_fee_per_km_minor")
+  isActive              Boolean             @default(false)
+  inventoryMoves        InventoryMovement[]
+  cartItems             CartItem[]
+  orderItems            OrderItem[]
+  promotionCampaigns    PromotionCampaign[]
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
 
   @@unique([storeId, productId])
   @@unique([storeId, sku])
   @@index([isActive, priceMinor])
+  @@index([isActive, stockQuantity, priceMinor])
   @@index([stockQuantity])
 }
 
@@ -376,6 +390,11 @@ model Order {
   totalMinor          Int
   currency            String                @default("INR")
   trackingMetadata    Json?
+  acceptedAt          DateTime?     @map("accepted_at")
+  dispatchedAt        DateTime?     @map("dispatched_at")
+  deliveredAt         DateTime?     @map("delivered_at")
+  promisedDeliveryAt  DateTime?     @map("promised_delivery_at")
+  cancelledByRole     String?       @map("cancelled_by_role")
   lastLat             Float?
   lastLng             Float?
   lastBearing         Float?
@@ -390,6 +409,7 @@ model Order {
 
   @@index([customerId, status])
   @@index([storeId, status])
+  @@index([storeId, status, createdAt])
   @@index([parentCheckoutId])
 }
 
@@ -758,4 +778,186 @@ model SitePageView {
   @@index([path, enteredAt])
   @@index([enteredAt])
   @@map("site_page_views")
+}
+
+enum SubscriptionTier {
+  BASIC
+  PRO
+  PRO_ULTRA
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  PENDING
+}
+
+enum CampaignStatus {
+  ACTIVE
+  PAUSED
+  EXPIRED
+  REJECTED
+}
+
+enum RankingEventType {
+  IMPRESSION
+  CLICK
+  ADD_TO_CART
+  ORDER_PLACED
+  ORDER_CANCELLED
+}
+
+model RankingWeight {
+  id                 String   @id @default(cuid())
+  presetKey          String   @unique @map("preset_key")
+  label              String
+  wPrice             Decimal  @map("w_price") @db.Decimal(4, 3)
+  wDistance          Decimal  @map("w_distance") @db.Decimal(4, 3)
+  wReliability       Decimal  @map("w_reliability") @db.Decimal(4, 3)
+  wRating            Decimal  @map("w_rating") @db.Decimal(4, 3)
+  wVelocity          Decimal  @map("w_velocity") @db.Decimal(4, 3)
+  wFreshness         Decimal  @map("w_freshness") @db.Decimal(4, 3)
+  distanceDecayKm    Int      @default(15) @map("distance_decay_km")
+  coldStartBoostPts  Decimal  @default(8.00) @map("cold_start_boost_pts") @db.Decimal(4, 2)
+  coldStartDays      Int      @default(21) @map("cold_start_days")
+  bayesianPriorMean  Decimal  @default(4.10) @map("bayesian_prior_mean") @db.Decimal(3, 2)
+  bayesianPriorCount Int      @default(10) @map("bayesian_prior_count")
+  updatedById        String?  @map("updated_by_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("ranking_weights")
+}
+
+model SellerMetricsSnapshot {
+  storeId              String   @id @map("store_id")
+  store                Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  sellerProfileId      String   @map("seller_profile_id")
+  ordersReceived90d    Int      @default(0) @map("orders_received_90d")
+  ordersAccepted90d    Int      @default(0) @map("orders_accepted_90d")
+  ordersDelivered90d   Int      @default(0) @map("orders_delivered_90d")
+  ordersOnTime90d      Int      @default(0) @map("orders_on_time_90d")
+  sellerCancelled90d   Int      @default(0) @map("seller_cancelled_90d")
+  ordersCompleted30d   Int      @default(0) @map("orders_completed_30d")
+  verifiedReviewsCount Int      @default(0) @map("verified_reviews_count")
+  verifiedRatingAvg    Decimal  @default(0) @map("verified_rating_avg") @db.Decimal(3, 2)
+  uniqueBuyers180d     Int      @default(0) @map("unique_buyers_180d")
+  repeatBuyers180d     Int      @default(0) @map("repeat_buyers_180d")
+  freshListingsRatio   Decimal  @default(1) @map("fresh_listings_ratio") @db.Decimal(4, 3)
+  activeInStockSkus    Int      @default(0) @map("active_in_stock_skus")
+  computedAt           DateTime @default(now()) @map("computed_at")
+
+  @@index([sellerProfileId])
+  @@map("seller_metrics_snapshots")
+}
+
+model SubscriptionPlan {
+  id                  String               @id @default(cuid())
+  tier                SubscriptionTier     @unique
+  name                String
+  monthlyPriceMinor   Int                  @map("monthly_price_minor")
+  maxPromotedListings Int                  @map("max_promoted_listings")
+  allowedPlacements   String[]             @map("allowed_placements")
+  maxPromoRadiusKm    Int                  @map("max_promo_radius_km")
+  slotPriority        Int                  @map("slot_priority")
+  badgeText           String               @default("Featured") @map("badge_text")
+  isActive            Boolean              @default(true) @map("is_active")
+  subscriptions       SellerSubscription[]
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+
+  @@map("subscription_plans")
+}
+
+model SellerSubscription {
+  id                String             @id @default(cuid())
+  sellerProfileId   String             @map("seller_profile_id")
+  sellerProfile     SellerProfile      @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
+  planId            String             @map("plan_id")
+  plan              SubscriptionPlan   @relation(fields: [planId], references: [id])
+  tier              SubscriptionTier
+  status            SubscriptionStatus @default(ACTIVE)
+  startsAt          DateTime           @map("starts_at")
+  endsAt            DateTime           @map("ends_at")
+  assignedByAdminId String?            @map("assigned_by_admin_id")
+  paymentReference  String?            @map("payment_reference")
+  notes             String?
+  campaigns         PromotionCampaign[]
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+
+  @@index([sellerProfileId, status, startsAt, endsAt])
+  @@index([status, endsAt])
+  @@map("seller_subscriptions")
+}
+
+model PromotionCampaign {
+  id               String              @id @default(cuid())
+  sellerProfileId  String              @map("seller_profile_id")
+  sellerProfile    SellerProfile       @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
+  storeId          String              @map("store_id")
+  store            Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  subscriptionId   String?             @map("subscription_id")
+  subscription     SellerSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  storeProductId   String?             @map("store_product_id")
+  storeProduct     StoreProduct?       @relation(fields: [storeProductId], references: [id], onDelete: Cascade)
+  categorySlug     String?             @map("category_slug")
+  placement        String              @default("category")
+  title            String?
+  offerText        String?             @map("offer_text")
+  badgeLabel       String              @default("Featured") @map("badge_label")
+  targetRadiusKm   Int                 @default(25) @map("target_radius_km")
+  targetCity       String?             @map("target_city")
+  status           CampaignStatus      @default(ACTIVE)
+  startsAt         DateTime            @map("starts_at")
+  endsAt           DateTime            @map("ends_at")
+  impressionsCount Int                 @default(0) @map("impressions_count")
+  clicksCount      Int                 @default(0) @map("clicks_count")
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+
+  @@index([status, placement, categorySlug, startsAt, endsAt])
+  @@index([storeId, status])
+  @@index([storeProductId, status])
+  @@map("promotion_campaigns")
+}
+
+model CategoryCrossSellRule {
+  id                 String   @id @default(cuid())
+  sourceCategorySlug String   @map("source_category_slug")
+  targetCategorySlug String   @map("target_category_slug")
+  priority           Int      @default(1)
+  reasonLabel        String   @map("reason_label")
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@unique([sourceCategorySlug, targetCategorySlug])
+  @@index([sourceCategorySlug, isActive, priority])
+  @@map("category_cross_sell_rules")
+}
+
+model RankingEvent {
+  id               String           @id @default(cuid())
+  eventType        RankingEventType @map("event_type")
+  visitorId        String?          @map("visitor_id")
+  sessionKey       String?          @map("session_key")
+  userId           String?          @map("user_id")
+  storeProductId   String?          @map("store_product_id")
+  storeId          String?          @map("store_id")
+  campaignId       String?          @map("campaign_id")
+  categorySlug     String?          @map("category_slug")
+  surface          String           @default("products")
+  position         Int?
+  isPromoted       Boolean          @default(false) @map("is_promoted")
+  organicScore     Decimal?         @map("organic_score") @db.Decimal(5, 2)
+  distanceKm       Decimal?         @map("distance_km") @db.Decimal(6, 1)
+  landedPriceMinor Int?             @map("landed_price_minor")
+  createdAt        DateTime         @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([storeProductId, eventType, createdAt])
+  @@index([campaignId, eventType, createdAt])
+  @@map("ranking_events")
 }

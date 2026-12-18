@@ -1,7 +1,7 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { Role, VerificationStatus } from "@prisma/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../express-app.js";
 import { prisma } from "../config/prisma.js";
 import { signAccessToken } from "../middleware/auth.js";
@@ -55,6 +55,13 @@ async function invokeApp(
 
 describe("Crushed Stone / Aggregates API", () => {
   const app = createApp();
+
+  beforeEach(() => {
+    vi.spyOn(prisma.sellerMetricsSnapshot, "findMany").mockResolvedValue([]);
+    vi.spyOn(prisma.rankingWeight, "findMany").mockResolvedValue([]);
+    vi.spyOn(prisma.orderItem, "groupBy").mockResolvedValue([]);
+    vi.spyOn(prisma.promotionCampaign, "findMany").mockResolvedValue([]);
+  });
 
   afterEach(() => {
     vi.restoreAllMocks();

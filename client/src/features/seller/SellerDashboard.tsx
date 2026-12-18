@@ -73,6 +73,7 @@ import type {
   SellerTileMarbleQuickUpdateInput
 } from "../../types/tilesMarbles";
 import { PartnerPromotionsSection } from "./PartnerPromotionsSection";
+import { SellerVisibilityScoreCard } from "./SellerVisibilityScoreCard";
 import { PartnerPwaInstallPrompt } from "./PartnerPwaInstallPrompt";
 import { PartnerStandaloneLoginView } from "../../components/auth/PartnerStandaloneLoginView";
 import { isPartnerStandalonePwa } from "../../lib/partnerPwa";
@@ -248,6 +249,7 @@ function SellerDashboardContent() {
     navigate("/partner-hub", { replace: true });
   };
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [ratesConfirmedNotice, setRatesConfirmedNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
 
@@ -1652,6 +1654,27 @@ function SellerDashboardContent() {
         {/* OVERVIEW TAB */}
         {activeTab === "overview" && (
           <div className="space-y-6 sm:space-y-8">
+            {ratesConfirmedNotice && (
+              <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
+                <span>{ratesConfirmedNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setRatesConfirmedNotice(null)}
+                  className="text-emerald-700 hover:text-emerald-950 font-bold"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            <SellerVisibilityScoreCard
+              onConfirmRatesSuccess={(count) =>
+                setRatesConfirmedNotice(
+                  `Confirmed today's stock & rates across ${count} active listing${count === 1 ? "" : "s"}. Freshness score updated.`
+                )
+              }
+            />
+
             {/* Verification Alert Callout */}
             {verificationStatus !== "APPROVED" && (
               <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 shadow-sm sm:p-5">

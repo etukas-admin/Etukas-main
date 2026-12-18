@@ -12,3 +12,4 @@ export * from "./aggregates.js";
 export * from "./tiles-marbles.js";
 export * from "./adBanners.js";
 export * from "./analytics.js";
+export * from "./ranking.js";

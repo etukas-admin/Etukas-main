@@ -66,16 +66,24 @@ export const queryKeys = {
     dashboard: () => ["seller-dashboard"] as const,
     profile: () => ["seller-profile"] as const,
     products: () => ["seller-products"] as const,
-    promotions: () => ["seller-promotions"] as const
+    promotions: () => ["seller-promotions"] as const,
+    visibilityScore: () => ["seller-visibility-score"] as const
   },
   promotions: {
     all: ["promotions"] as const,
     spotlight: (params?: Record<string, unknown>) => ["promotions", "spotlight", params ?? {}] as const
   },
+  ranking: {
+    suggestions: (params?: Record<string, unknown>) => ["ranking", "suggestions", params ?? {}] as const
+  },
   admin: {
     me: () => ["admin", "me"] as const,
     customers: () => ["admin", "customers"] as const,
     analytics: (range: string) => ["admin", "analytics", range] as const,
+    rankingWeights: () => ["admin", "ranking", "weights"] as const,
+    subscriptions: () => ["admin", "ranking", "subscriptions"] as const,
+    campaigns: () => ["admin", "ranking", "campaigns"] as const,
+    crossSell: () => ["admin", "ranking", "cross-sell"] as const,
     sellers: () => ["admin", "sellers"] as const,
     enquiries: () => ["admin", "seller-enquiries"] as const,
     enquiry: (id: string) => ["admin", "seller-enquiries", id] as const,

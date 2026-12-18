@@ -7,6 +7,7 @@ import type {
   OrderRecord
 } from "../../services/api";
 import { buildSpreadsheetCsv, escapeCsvCell } from "../../lib/exportSpreadsheet";
+import { computeWeightPresetSum } from "./AdminRankingManager";
 import {
   buildAnalyticsPitchExportData,
   buildCustomersExportData,
@@ -596,5 +597,40 @@ describe("adminUtils", () => {
     expect(pitchExport.rows.some((r) => r[0] === "Brand Category Demand" && r[1] === "Cement")).toBe(
       true
     );
+  });
+
+  it("validates admin ranking weight preset sums equal 1.00 (100%)", () => {
+    expect(
+      computeWeightPresetSum({
+        wPrice: 0.28,
+        wDistance: 0.14,
+        wReliability: 0.25,
+        wRating: 0.15,
+        wVelocity: 0.1,
+        wFreshness: 0.08
+      })
+    ).toBe(1);
+
+    expect(
+      computeWeightPresetSum({
+        wPrice: 0.25,
+        wDistance: 0.2,
+        wReliability: 0.2,
+        wRating: 0.15,
+        wVelocity: 0.1,
+        wFreshness: 0.05
+      })
+    ).toBe(0.95);
+
+    expect(
+      computeWeightPresetSum({
+        wPrice: 0.35,
+        wDistance: 0.2,
+        wReliability: 0.25,
+        wRating: 0.15,
+        wVelocity: 0.1,
+        wFreshness: 0.05
+      })
+    ).toBe(1.1);
   });
 });

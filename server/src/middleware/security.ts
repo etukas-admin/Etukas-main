@@ -70,7 +70,8 @@ const CSRF_EXEMPT_EXACT_PATHS = new Set([
   "/sand/callbacks",
   "/sand/river-bookings",
   "/analytics/visit",
-  "/analytics/heartbeat"
+  "/analytics/heartbeat",
+  "/ranking/events"
 ]);
 
 function normalizeCsrfPath(rawUrl: string): string {

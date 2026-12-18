@@ -29,6 +29,7 @@ import { useCartQuery } from "../cart/useCart";
 import { marketplaceApi, getStoredUser } from "../../services/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
+import { ComplementaryProductsStrip } from "./ComplementaryProductsStrip";
 import { recordRecentlyViewedProduct, useWishlist } from "../account";
 import {
   calculateBricksDeliveryChargeInr,
@@ -1385,6 +1386,14 @@ export function ProductDetailsView({
             </div>
           )}
         </section>
+
+        {/* Complementary Cross-Sell Strip */}
+        <div className="mt-8">
+          <ComplementaryProductsStrip
+            sourceCategory={product.product.category.slug}
+            excludeProductIds={[product.id]}
+          />
+        </div>
 
         {/* Related Products Grid */}
         {relatedProducts.length > 0 && (

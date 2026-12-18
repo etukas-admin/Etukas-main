@@ -1,7 +1,7 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { Role } from "@prisma/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BRICKS_MASTER_CATALOG,
   BRICKS_SUBCATEGORIES,
@@ -147,6 +147,13 @@ function makeFakeDbBrickRow(params: {
 
 describe("Bricks & Blocks Catalog & Validation", () => {
   const app = createApp();
+
+  beforeEach(() => {
+    vi.spyOn(prisma.sellerMetricsSnapshot, "findMany").mockResolvedValue([]);
+    vi.spyOn(prisma.rankingWeight, "findMany").mockResolvedValue([]);
+    vi.spyOn(prisma.orderItem, "groupBy").mockResolvedValue([]);
+    vi.spyOn(prisma.promotionCampaign, "findMany").mockResolvedValue([]);
+  });
 
   afterEach(() => {
     vi.restoreAllMocks();

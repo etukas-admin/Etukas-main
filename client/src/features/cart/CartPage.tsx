@@ -46,6 +46,7 @@ import { getProductImageUrl } from "../../services/api";
 import { FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 import { getSelectedAddress } from "../location/locationStore";
 import { buildBricksCheckoutFields } from "../bricks/bricksCheckoutHelper";
+import { ComplementaryProductsStrip } from "../products/ComplementaryProductsStrip";
 
 // ─── Empty State ──────────────────────────────────────────────────────────────
 
@@ -216,6 +217,41 @@ export function CartPage() {
     () => enrichedItems.reduce((sum, item) => sum + item.quantity, 0),
     [enrichedItems]
   );
+
+  const suggestionContext = useMemo(() => {
+    const categories = new Set<string>();
+    const excludeIds = new Set<string>();
+    const storeIds = new Set<string>();
+
+    if (tmtCart.batches.length > 0) categories.add("steel-iron-bars");
+    if (bricksCart.batches.length > 0) categories.add("bricks-blocks");
+    if (cementCart.batches.length > 0) categories.add("cement");
+
+    for (const b of tmtCart.batches) {
+      if (b.storeProductId) excludeIds.add(b.storeProductId);
+      if (b.storeId) storeIds.add(b.storeId);
+    }
+    for (const b of bricksCart.batches) {
+      if (b.storeProductId) excludeIds.add(b.storeProductId);
+      if (b.storeId) storeIds.add(b.storeId);
+    }
+    for (const b of cementCart.batches) {
+      if (b.storeProductId) excludeIds.add(b.storeProductId);
+      if (b.storeId) storeIds.add(b.storeId);
+    }
+    for (const item of enrichedItems) {
+      excludeIds.add(item.storeProduct.id);
+      storeIds.add(item.storeProduct.store.id);
+      const slug = item.storeProduct.product.category?.slug;
+      if (slug) categories.add(slug);
+    }
+
+    return {
+      sourceCategories: Array.from(categories),
+      excludeProductIds: Array.from(excludeIds),
+      cartStoreIds: Array.from(storeIds)
+    };
+  }, [tmtCart.batches, bricksCart.batches, cementCart.batches, enrichedItems]);
 
   const hasTmtBatches = tmtCart.batches.length > 0;
   const hasBricksBatches = bricksCart.batches.length > 0;
@@ -574,6 +610,17 @@ export function CartPage() {
               {sellerGroups.map((group, idx) => (
                 <SellerGroupSection key={group.storeId} group={group} index={idx} />
               ))}
+
+              {/* Complementary Construction Suggestions */}
+              {suggestionContext.sourceCategories.length > 0 && (
+                <ComplementaryProductsStrip
+                  sourceCategories={suggestionContext.sourceCategories}
+                  excludeProductIds={suggestionContext.excludeProductIds}
+                  cartStoreIds={suggestionContext.cartStoreIds}
+                  title="Complete Your Construction Order"
+                  subtitle="In-stock materials frequently ordered together for your site"
+                />
+              )}
 
               {/* Continue shopping – desktop */}
               <div className="hidden lg:block">
