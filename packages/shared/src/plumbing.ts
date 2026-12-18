@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { computeEffectiveTradePrice } from "./tradePricing.js";
 
 export const PLUMBING_CATEGORY_SLUG = "plumbing";
 
@@ -128,27 +129,7 @@ export function computeEffectivePlumbingPrice(
   defaultDiscountPct?: number | null,
   customPrice?: number | null
 ): { effectivePrice: number; discountPct: number; savingsPerUnit: number; isCustomOverride: boolean } {
-  const safeMrp = Math.max(0, Number(mrp) || 0);
-  if (customPrice !== null && customPrice !== undefined && Number.isFinite(Number(customPrice)) && Number(customPrice) >= 0) {
-    const eff = Math.round(Number(customPrice));
-    const savings = Math.max(0, Math.round(safeMrp - eff));
-    const pct = safeMrp > 0 ? Number((((safeMrp - eff) / safeMrp) * 100).toFixed(1)) : 0;
-    return {
-      effectivePrice: eff,
-      discountPct: Math.max(0, pct),
-      savingsPerUnit: savings,
-      isCustomOverride: true
-    };
-  }
-  const disc = Math.min(80, Math.max(0, Number(defaultDiscountPct ?? 0) || 0));
-  const eff = Math.round(safeMrp * (1 - disc / 100));
-  const savings = Math.max(0, Math.round(safeMrp - eff));
-  return {
-    effectivePrice: eff,
-    discountPct: Number(disc.toFixed(1)),
-    savingsPerUnit: savings,
-    isCustomOverride: false
-  };
+  return computeEffectiveTradePrice(mrp, defaultDiscountPct, customPrice, 80);
 }
 
 // ─── Zod Validation Schemas ───────────────────────────────────────────────────

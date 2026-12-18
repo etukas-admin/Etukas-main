@@ -75,6 +75,7 @@ import type {
 import { PartnerPromotionsSection } from "./PartnerPromotionsSection";
 import { SellerVisibilityScoreCard } from "./SellerVisibilityScoreCard";
 import { PlumbingSellerManager } from "./PlumbingSellerManager";
+import { ElectricalSellerManager } from "./ElectricalSellerManager";
 import { PartnerPwaInstallPrompt } from "./PartnerPwaInstallPrompt";
 import { PartnerStandaloneLoginView } from "../../components/auth/PartnerStandaloneLoginView";
 import { isPartnerStandalonePwa } from "../../lib/partnerPwa";
@@ -2467,6 +2468,7 @@ function SellerDashboardContent() {
             )}
 
             {selectedCategory === "plumbing" && <PlumbingSellerManager />}
+            {selectedCategory === "electricals" && <ElectricalSellerManager />}
 
             {toggleProductMutation.error ? <p role="alert" className="text-sm text-red-700">{toggleProductMutation.error.message}</p> : null}
 

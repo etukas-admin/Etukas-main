@@ -35,6 +35,8 @@ import { CrushedStoneHubPage } from "./features/aggregates/pages/CrushedStoneHub
 import { TilesMarblesHubPage } from "./features/tiles/pages/TilesMarblesHubPage";
 import { PlumbingHubPage } from "./features/plumbing/pages/PlumbingHubPage";
 import { PlumbingFamilyMatrixPage } from "./features/plumbing/pages/PlumbingFamilyMatrixPage";
+import { ElectricalsHubPage } from "./features/electricals/pages/ElectricalsHubPage";
+import { ElectricalFamilyMatrixPage } from "./features/electricals/pages/ElectricalFamilyMatrixPage";
 import { SellerDashboard } from "./features/seller/SellerDashboard";
 import { SellerEnquiryPage } from "./features/seller/SellerEnquiryPage";
 import { SellerHubPage } from "./features/seller/SellerHubPage";
@@ -127,6 +129,10 @@ export default function App() {
         <Route path="products/plumbing" element={<PlumbingHubPage />} />
         <Route path="products/plumbing/:familySlug" element={<PlumbingFamilyMatrixPage />} />
         <Route path="categories/plumbing" element={<Navigate to="/products/plumbing" replace />} />
+        <Route path="products/electrical-materials" element={<ElectricalsHubPage />} />
+        <Route path="products/electrical-materials/:familySlug" element={<ElectricalFamilyMatrixPage />} />
+        <Route path="products/electricals" element={<Navigate to="/products/electrical-materials" replace />} />
+        <Route path="categories/electrical-materials" element={<Navigate to="/products/electrical-materials" replace />} />
         <Route path="stores" element={<StoresPage />} />
         <Route path="about" element={<AboutUsPage />} />
         <Route path="about-us" element={<Navigate to="/about" replace />} />

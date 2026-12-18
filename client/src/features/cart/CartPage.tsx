@@ -33,6 +33,8 @@ import { BricksCartBatchCard } from "./BricksCartBatchCard";
 import { CementCartBatchCard } from "./CementCartBatchCard";
 import { PlumbingCartBatchCard } from "../plumbing/components/PlumbingCartBatchCard";
 import { usePlumbingCart } from "../plumbing/plumbingCartStore";
+import { ElectricalCartBatchCard } from "../electricals/components/ElectricalCartBatchCard";
+import { useElectricalCart } from "../electricals/electricalCartStore";
 import { OrderSummary } from "./OrderSummary";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useCartQuery, useClearCart } from "./useCart";
@@ -207,6 +209,7 @@ export function CartPage() {
   const bricksCart = useBricksCart();
   const cementCart = useCementCart();
   const plumbingCart = usePlumbingCart();
+  const electricalCart = useElectricalCart();
   const navigate = useNavigate();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
@@ -230,6 +233,7 @@ export function CartPage() {
     if (bricksCart.batches.length > 0) categories.add("bricks-blocks");
     if (cementCart.batches.length > 0) categories.add("cement");
     if (plumbingCart.batches.length > 0) categories.add("plumbing");
+    if (electricalCart.batches.length > 0) categories.add("electrical-materials");
 
     for (const b of tmtCart.batches) {
       if (b.storeProductId) excludeIds.add(b.storeProductId);
@@ -246,6 +250,9 @@ export function CartPage() {
     for (const b of plumbingCart.batches) {
       if (b.storeId) storeIds.add(b.storeId);
     }
+    for (const b of electricalCart.batches) {
+      if (b.storeId) storeIds.add(b.storeId);
+    }
     for (const item of enrichedItems) {
       excludeIds.add(item.storeProduct.id);
       storeIds.add(item.storeProduct.store.id);
@@ -258,14 +265,16 @@ export function CartPage() {
       excludeProductIds: Array.from(excludeIds),
       cartStoreIds: Array.from(storeIds)
     };
-  }, [tmtCart.batches, bricksCart.batches, cementCart.batches, plumbingCart.batches, enrichedItems]);
+  }, [tmtCart.batches, bricksCart.batches, cementCart.batches, plumbingCart.batches, electricalCart.batches, enrichedItems]);
 
   const hasTmtBatches = tmtCart.batches.length > 0;
   const hasBricksBatches = bricksCart.batches.length > 0;
   const hasCementBatches = cementCart.batches.length > 0;
   const hasPlumbingBatches = plumbingCart.batches.length > 0;
+  const hasElectricalBatches = electricalCart.batches.length > 0;
   const hasDbItems = Boolean(cart.data && cart.data.items.length > 0);
-  const hasAnyItems = hasDbItems || hasTmtBatches || hasBricksBatches || hasCementBatches || hasPlumbingBatches;
+  const hasAnyItems =
+    hasDbItems || hasTmtBatches || hasBricksBatches || hasCementBatches || hasPlumbingBatches || hasElectricalBatches;
 
   const combinedCartTotals = useMemo(() => {
     const dbTotals = cart.data?.totals ?? {
@@ -278,18 +287,20 @@ export function CartPage() {
     const bricksMinor = bricksCart.summary.totalMinor;
     const cementMinor = cementCart.summary.totalMinor;
     const plumbingMinor = plumbingCart.summary.totalMinor;
+    const electricalMinor = electricalCart.summary.totalMinor;
     return {
-      subtotalMinor: dbTotals.subtotalMinor + tmtMinor + bricksMinor + cementMinor + plumbingMinor,
+      subtotalMinor: dbTotals.subtotalMinor + tmtMinor + bricksMinor + cementMinor + plumbingMinor + electricalMinor,
       taxMinor: dbTotals.taxMinor,
       discountMinor: dbTotals.discountMinor,
-      totalMinor: dbTotals.totalMinor + tmtMinor + bricksMinor + cementMinor + plumbingMinor
+      totalMinor: dbTotals.totalMinor + tmtMinor + bricksMinor + cementMinor + plumbingMinor + electricalMinor
     };
   }, [
     cart.data?.totals,
     tmtCart.summary.totalMinor,
     bricksCart.summary.totalMinor,
     cementCart.summary.totalMinor,
-    plumbingCart.summary.totalMinor
+    plumbingCart.summary.totalMinor,
+    electricalCart.summary.totalMinor
   ]);
 
   const combinedSummaryCart = useMemo(
@@ -306,13 +317,15 @@ export function CartPage() {
     tmtCart.summary.totalLines +
     bricksCart.summary.totalLines +
     cementCart.summary.totalLines +
-    plumbingCart.summary.totalLines;
+    plumbingCart.summary.totalLines +
+    electricalCart.summary.totalLines;
   const combinedTotalQty =
     dbTotalQty +
     tmtCart.summary.totalBundles +
     bricksCart.summary.totalLines +
     cementCart.summary.totalBags +
-    plumbingCart.summary.totalUnits;
+    plumbingCart.summary.totalUnits +
+    electricalCart.summary.totalUnits;
 
   const unlinkedBatches = useMemo(() => {
     const list: string[] = [];
@@ -469,6 +482,28 @@ export function CartPage() {
       }))
     );
 
+    const electricalCheckoutItems = electricalCart.batches.flatMap((batch) =>
+      batch.lines.map((line) => ({
+        id: `${batch.id}__${line.lineKey}`,
+        electricalSkuId: line.electricalSkuId,
+        electricalFamilyId: batch.familyId,
+        selectedVariantOption: line.selectedVariantOption,
+        partnerId: batch.partnerId,
+        leadTimeHours: line.leadTimeHours,
+        productName: `${batch.familyName} — ${line.variantLabel}${
+          line.selectedVariantOption ? ` [${line.selectedVariantOption}]` : ""
+        }`,
+        unit: line.unitLabel,
+        quantity: line.quantity,
+        priceMinor: Math.round(line.effectivePriceInr * 100),
+        originalPriceMinor: Math.round(line.mrpInr * 100),
+        imageUrl: batch.imageUrl || FALLBACK_PRODUCT_IMAGE,
+        category: "Electricals",
+        storeId: batch.storeId,
+        storeName: batch.storeName
+      }))
+    );
+
     const activeAddress = getSelectedAddress();
     const dbCheckoutItems = enrichedItems.map((item) => ({
       id: item.id,
@@ -503,12 +538,14 @@ export function CartPage() {
           ...bricksCheckoutItems,
           ...cementCheckoutItems,
           ...plumbingCheckoutItems,
+          ...electricalCheckoutItems,
           ...dbCheckoutItems
         ],
         hasTmtItems: hasTmtBatches,
         hasBricksItems: hasBricksBatches,
         hasCementItems: hasCementBatches,
         hasPlumbingItems: hasPlumbingBatches,
+        hasElectricalItems: hasElectricalBatches,
         initialNotes: noteParts.length > 0 ? noteParts.join(" | ") : undefined
       }
     });
@@ -520,6 +557,7 @@ export function CartPage() {
     bricksCart.clearAll();
     cementCart.clearAll();
     plumbingCart.clearAll();
+    electricalCart.clearAll();
     if (ids.length === 0) {
       setShowClearConfirm(false);
       return;
@@ -595,16 +633,16 @@ export function CartPage() {
         </div>
 
         {/* Content area */}
-        {cart.isLoading && !hasTmtBatches && !hasBricksBatches && !hasCementBatches && !hasPlumbingBatches ? (
+        {cart.isLoading && !hasTmtBatches && !hasBricksBatches && !hasCementBatches && !hasPlumbingBatches && !hasElectricalBatches ? (
           <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
             <CartSkeleton />
             <div className="hidden lg:block">
               <div className="h-96 animate-pulse rounded-2xl bg-gray-100" />
             </div>
           </div>
-        ) : isAuthError && !hasTmtBatches && !hasBricksBatches && !hasCementBatches && !hasPlumbingBatches ? (
+        ) : isAuthError && !hasTmtBatches && !hasBricksBatches && !hasCementBatches && !hasPlumbingBatches && !hasElectricalBatches ? (
           <SignInPrompt />
-        ) : cart.error && !hasTmtBatches && !hasBricksBatches && !hasCementBatches && !hasPlumbingBatches && !isAuthError ? (
+        ) : cart.error && !hasTmtBatches && !hasBricksBatches && !hasCementBatches && !hasPlumbingBatches && !hasElectricalBatches && !isAuthError ? (
           <CartError onRetry={() => cart.refetch()} />
         ) : !hasAnyItems ? (
           <EmptyCart />
@@ -647,6 +685,15 @@ export function CartPage() {
                   batch={batch}
                   onUpdateLineQuantity={plumbingCart.updateLineQuantity}
                   onRemoveBatch={plumbingCart.removeBatch}
+                />
+              ))}
+
+              {electricalCart.batches.map((batch) => (
+                <ElectricalCartBatchCard
+                  key={batch.id}
+                  batch={batch}
+                  onUpdateLineQuantity={electricalCart.updateLineQuantity}
+                  onRemoveBatch={electricalCart.removeBatch}
                 />
               ))}
 

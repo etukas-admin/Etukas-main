@@ -136,6 +136,9 @@ model SellerProfile {
   plumbingRules          PartnerPlumbingRule[]
   plumbingSkuOverrides   PartnerSkuOverride[]
   plumbingQuoteResponses PlumbingQuoteResponse[]
+  electricalCustomFamilies ElectricalMasterFamily[]
+  electricalRules          PartnerElectricalRule[]
+  electricalSkuOverrides   PartnerElectricalSkuOverride[]
   createdAt           DateTime                       @default(now())
   updatedAt           DateTime                       @updatedAt
 
@@ -1090,6 +1093,7 @@ model PartnerSkuOverride {
 
 model PlumbingQuoteRequest {
   id           String                  @id @default(cuid())
+  domain       String                  @default("plumbing")
   customerId   String                  @map("customer_id")
   customer     User                    @relation(fields: [customerId], references: [id], onDelete: Cascade)
   imageUrl     String                  @map("image_url")
@@ -1101,6 +1105,7 @@ model PlumbingQuoteRequest {
   responses    PlumbingQuoteResponse[]
   createdAt    DateTime                @default(now()) @map("created_at")
 
+  @@index([domain, status, createdAt])
   @@index([status, createdAt])
   @@index([customerId, createdAt])
   @@map("plumbing_quote_requests")
@@ -1121,4 +1126,110 @@ model PlumbingQuoteResponse {
   @@unique([requestId, partnerId])
   @@index([partnerId, createdAt])
   @@map("plumbing_quote_responses")
+}
+
+// ─── Electricals Master Catalog (Mode A: rough_in, Mode B: finishing) ────────
+
+enum ElectricalMode {
+  rough_in
+  finishing
+}
+
+enum ElectricalSubCategory {
+  conduits
+  wires
+  switchgear
+  switches
+  lighting
+  fans_accessories
+}
+
+model ElectricalMasterFamily {
+  id                String                @id @default(cuid())
+  domain            String                @default("electricals")
+  slug              String                @unique
+  mode              ElectricalMode
+  subCategory       ElectricalSubCategory @map("sub_category")
+  brandName         String                @map("brand_name")
+  seriesName        String?               @map("series_name")
+  insulationOrGrade String                @default("Standard") @map("insulation_or_grade")
+  standardCode      String?               @map("standard_code")
+  name              String
+  imageUrl          String?               @map("image_url")
+  specsJson         Json?                 @map("specs_json")
+  partnerId         String?               @map("partner_id")
+  partner           SellerProfile?        @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  isActive          Boolean               @default(true) @map("is_active")
+  skus              ElectricalMasterSku[]
+  createdAt         DateTime              @default(now()) @map("created_at")
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+
+  @@index([domain, mode, subCategory, isActive])
+  @@index([brandName, subCategory, insulationOrGrade])
+  @@index([partnerId])
+  @@map("electrical_master_families")
+}
+
+model ElectricalMasterSku {
+  id                    String                         @id @default(cuid())
+  familyId              String                         @map("family_id")
+  family                ElectricalMasterFamily         @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  skuCode               String                         @unique @map("sku_code")
+  variantLabel          String                         @map("variant_label")
+  sizeSqmm              Decimal?                       @map("size_sqmm") @db.Decimal(5, 2)
+  conduitSizeMm         Int?                           @map("conduit_size_mm")
+  ampRating             Int?                           @map("amp_rating")
+  poles                 String?
+  moduleCount           Int?                           @map("module_count")
+  wattage               Int?
+  sweepMm               Int?                           @map("sweep_mm")
+  coilLengthM           Int?                           @map("coil_length_m")
+  unitLabel             String                         @map("unit_label")
+  usageHint             String?                        @map("usage_hint")
+  mrp                   Decimal                        @db.Decimal(10, 2)
+  isResidentialStandard Boolean                        @default(true) @map("is_residential_standard")
+  sortOrder             Int                            @default(0) @map("sort_order")
+  overrides             PartnerElectricalSkuOverride[]
+
+  @@index([familyId, sortOrder])
+  @@index([isResidentialStandard])
+  @@map("electrical_master_skus")
+}
+
+model PartnerElectricalRule {
+  id                 String                @id @default(cuid())
+  partnerId          String                @map("partner_id")
+  partner            SellerProfile         @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  domain             String                @default("electricals")
+  brandName          String                @map("brand_name")
+  subCategory        ElectricalSubCategory @map("sub_category")
+  seriesOrGrade      String                @default("Standard") @map("series_or_grade")
+  defaultDiscountPct Decimal               @default(0) @map("default_discount_pct") @db.Decimal(5, 2)
+  stockedOptionsJson Json?                 @map("stocked_options_json")
+  activeSizeTier     PlumbingSizeTier      @default(residential) @map("active_size_tier")
+  isActive           Boolean               @default(true) @map("is_active")
+  updatedAt          DateTime              @updatedAt @map("updated_at")
+
+  @@unique([partnerId, domain, brandName, subCategory, seriesOrGrade])
+  @@index([brandName, subCategory, seriesOrGrade, isActive])
+  @@index([partnerId, isActive])
+  @@map("partner_electrical_rules")
+}
+
+model PartnerElectricalSkuOverride {
+  id                String              @id @default(cuid())
+  partnerId         String              @map("partner_id")
+  partner           SellerProfile       @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  masterSkuId       String              @map("master_sku_id")
+  masterSku         ElectricalMasterSku @relation(fields: [masterSkuId], references: [id], onDelete: Cascade)
+  customPrice       Decimal?            @map("custom_price") @db.Decimal(10, 2)
+  isInStock         Boolean             @default(true) @map("is_in_stock")
+  leadTimeHours     Int                 @default(0) @map("lead_time_hours")
+  deliveryAvailable Boolean             @default(true) @map("delivery_available")
+  pickupAvailable   Boolean             @default(true) @map("pickup_available")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  @@unique([partnerId, masterSkuId])
+  @@index([masterSkuId, isInStock])
+  @@map("partner_electrical_sku_overrides")
 }

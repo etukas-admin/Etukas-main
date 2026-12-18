@@ -39,6 +39,7 @@ import { clearBricksCartBatches } from "../bricks/bricksCartStore";
 import { buildBricksCheckoutFields } from "../bricks/bricksCheckoutHelper";
 import { clearCementCartBatches } from "../cement/cementCartStore";
 import { clearPlumbingCartBatches } from "../plumbing/plumbingCartStore";
+import { clearElectricalCartBatches } from "../electricals/electricalCartStore";
 import {
   calculateBricksDeliveryChargeInr,
   calculateUnloadingChargeInr,
@@ -410,6 +411,9 @@ export function CheckoutPage() {
         if ((location.state as any)?.hasPlumbingItems) {
           clearPlumbingCartBatches();
         }
+        if ((location.state as any)?.hasElectricalItems) {
+          clearElectricalCartBatches();
+        }
       }
       setPlacedOrder(data.order);
       void queryClient.invalidateQueries({ queryKey: ["cart"] });
@@ -454,6 +458,9 @@ export function CheckoutPage() {
         grade: it.grade,
         plumbingSkuId: it.plumbingSkuId,
         plumbingFamilyId: it.plumbingFamilyId,
+        electricalSkuId: it.electricalSkuId,
+        electricalFamilyId: it.electricalFamilyId,
+        selectedVariantOption: it.selectedVariantOption,
         partnerId: it.partnerId,
         leadTimeHours: it.leadTimeHours,
         packaging: it.packaging,

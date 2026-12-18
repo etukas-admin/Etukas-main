@@ -3,6 +3,7 @@ import { useTmtCart } from "../features/tmt/tmtCartStore";
 import { useBricksCart } from "../features/bricks/bricksCartStore";
 import { useCementCart } from "../features/cement/cementCartStore";
 import { usePlumbingCart } from "../features/plumbing/plumbingCartStore";
+import { useElectricalCart } from "../features/electricals/electricalCartStore";
 
 /** Aggregates item counts across the standard cart and specialized material batch carts. */
 export function useTotalCartCount(): number {
@@ -11,12 +12,14 @@ export function useTotalCartCount(): number {
   const bricksCart = useBricksCart();
   const cementCart = useCementCart();
   const plumbingCart = usePlumbingCart();
+  const electricalCart = useElectricalCart();
 
   return (
     (cartQuery.data?.items.reduce((acc, item) => acc + item.quantity, 0) ?? 0) +
     tmtCart.summary.totalBundles +
     bricksCart.summary.totalLines +
     cementCart.summary.totalLines +
-    plumbingCart.summary.totalLines
+    plumbingCart.summary.totalLines +
+    electricalCart.summary.totalLines
   );
 }

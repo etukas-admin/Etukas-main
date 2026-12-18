@@ -83,6 +83,13 @@ export const queryKeys = {
     sellerSetup: () => ["seller", "plumbing", "setup"] as const,
     sellerQuotes: () => ["seller", "plumbing", "quotes"] as const
   },
+  electricals: {
+    catalog: (params?: Record<string, unknown>) => ["electricals", "catalog", params ?? {}] as const,
+    family: (slug: string, params?: Record<string, unknown>) => ["electricals", "family", slug, params ?? {}] as const,
+    myQuotes: () => ["electricals", "quotes", "my"] as const,
+    sellerSetup: () => ["seller", "electricals", "setup"] as const,
+    sellerQuotes: () => ["seller", "electricals", "quotes"] as const
+  },
   admin: {
     me: () => ["admin", "me"] as const,
     customers: () => ["admin", "customers"] as const,

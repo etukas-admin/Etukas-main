@@ -49,6 +49,10 @@ import {
   ensurePlumbingAnchorStoreProduct,
   resolveAuthoritativePlumbingLine
 } from "../plumbing/plumbing.store.js";
+import {
+  ensureElectricalAnchorStoreProduct,
+  resolveAuthoritativeElectricalLine
+} from "../electricals/electricals.store.js";
 import { resolveSandListingMetadata } from "../sand/sand.store.js";
 import { deactivateOrderTripSessions } from "../tracking/tracking.service.js";
 import { refreshSellerMetricsSnapshot } from "../ranking/seller-metrics.service.js";
@@ -1000,6 +1004,9 @@ ordersRouter.post("/", async (req, res, next) => {
       quantity: number;
       plumbingSkuId?: string;
       plumbingStoreId?: string;
+      electricalSkuId?: string;
+      electricalStoreId?: string;
+      selectedVariantOption?: string;
       variantId?: string;
       variantLabel?: string;
       packaging?: CementPackaging;
@@ -1026,6 +1033,25 @@ ordersRouter.post("/", async (req, res, next) => {
             quantity: item.quantity,
             plumbingSkuId: item.plumbingSkuId.trim(),
             plumbingStoreId: item.storeId.trim(),
+            requestedName: item.productName,
+            imageUrl: item.imageUrl
+          });
+          continue;
+        }
+        if (item.electricalSkuId && item.electricalSkuId.trim()) {
+          if (!item.storeId || !item.storeId.trim()) {
+            throw new HttpError(
+              400,
+              "STORE_REQUIRED",
+              `Select a verified dealer store for "${item.productName}".`
+            );
+          }
+          requestedLines.push({
+            storeProductId: item.storeProductId?.trim() || "",
+            quantity: item.quantity,
+            electricalSkuId: item.electricalSkuId.trim(),
+            electricalStoreId: item.storeId.trim(),
+            selectedVariantOption: item.selectedVariantOption?.trim() || undefined,
             requestedName: item.productName,
             imageUrl: item.imageUrl
           });
@@ -1084,29 +1110,53 @@ ordersRouter.post("/", async (req, res, next) => {
     >();
     for (let idx = 0; idx < requestedLines.length; idx++) {
       const line = requestedLines[idx];
-      if (!line.plumbingSkuId || !line.plumbingStoreId) continue;
-      let resolved;
-      try {
-        resolved = await resolveAuthoritativePlumbingLine({
-          plumbingSkuId: line.plumbingSkuId,
-          storeId: line.plumbingStoreId,
-          quantity: line.quantity
-        });
-      } catch (err: any) {
-        const code = err?.message || "PLUMBING_ITEM_UNAVAILABLE";
-        throw new HttpError(
-          code === "PLUMBING_SKU_NOT_FOUND" ? 404 : 400,
-          code,
-          `Plumbing item "${line.requestedName || line.plumbingSkuId}" is currently unavailable from this dealer.`
-        );
+      if (line.plumbingSkuId && line.plumbingStoreId) {
+        let resolved;
+        try {
+          resolved = await resolveAuthoritativePlumbingLine({
+            plumbingSkuId: line.plumbingSkuId,
+            storeId: line.plumbingStoreId,
+            quantity: line.quantity
+          });
+        } catch (err: any) {
+          const code = err?.message || "PLUMBING_ITEM_UNAVAILABLE";
+          throw new HttpError(
+            code === "PLUMBING_SKU_NOT_FOUND" ? 404 : 400,
+            code,
+            `Plumbing item "${line.requestedName || line.plumbingSkuId}" is currently unavailable from this dealer.`
+          );
+        }
+        let anchorSp = plumbingAnchorByStoreId.get(`plumb:${resolved.storeId}`);
+        if (!anchorSp) {
+          anchorSp = await ensurePlumbingAnchorStoreProduct(resolved.storeId);
+          plumbingAnchorByStoreId.set(`plumb:${resolved.storeId}`, anchorSp);
+        }
+        line.storeProductId = anchorSp.id;
+        plumbingResolvedByLineIdx.set(idx, resolved);
+      } else if (line.electricalSkuId && line.electricalStoreId) {
+        let resolved;
+        try {
+          resolved = await resolveAuthoritativeElectricalLine({
+            electricalSkuId: line.electricalSkuId,
+            storeId: line.electricalStoreId,
+            selectedVariantOption: line.selectedVariantOption
+          });
+        } catch (err: any) {
+          const code = err?.message || "ELECTRICAL_ITEM_UNAVAILABLE";
+          throw new HttpError(
+            code === "ELECTRICAL_SKU_NOT_FOUND" ? 404 : 400,
+            code,
+            `Electrical item "${line.requestedName || line.electricalSkuId}" is currently unavailable from this dealer.`
+          );
+        }
+        let anchorSp = plumbingAnchorByStoreId.get(`elec:${resolved.storeId}`);
+        if (!anchorSp) {
+          anchorSp = await ensureElectricalAnchorStoreProduct(resolved.storeId);
+          plumbingAnchorByStoreId.set(`elec:${resolved.storeId}`, anchorSp);
+        }
+        line.storeProductId = anchorSp.id;
+        plumbingResolvedByLineIdx.set(idx, resolved);
       }
-      let anchorSp = plumbingAnchorByStoreId.get(resolved.storeId);
-      if (!anchorSp) {
-        anchorSp = await ensurePlumbingAnchorStoreProduct(resolved.storeId);
-        plumbingAnchorByStoreId.set(resolved.storeId, anchorSp);
-      }
-      line.storeProductId = anchorSp.id;
-      plumbingResolvedByLineIdx.set(idx, resolved);
     }
 
     // Load authoritative StoreProduct, Product, ProductVariant, and Store records from PostgreSQL
@@ -1734,7 +1784,7 @@ ordersRouter.post("/", async (req, res, next) => {
         id: `item-${Date.now()}-${idx}`,
         storeProductId: sp.id,
         variantId: plumbingResolved
-          ? line.plumbingSkuId
+          ? line.plumbingSkuId || line.electricalSkuId
           : special
           ? special.variant.id
           : matchedVariant?.id,

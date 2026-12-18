@@ -84,7 +84,14 @@ import type {
   PlumbingQuoteResponseDto,
   PartnerPlumbingSetupResponse,
   PartnerPlumbingRuleDto,
-  PartnerSkuOverrideDto
+  PartnerSkuOverrideDto,
+  ElectricalMode,
+  ElectricalSubCategory,
+  ElectricalFamilyCatalogCard,
+  ElectricalFamilyDetailResponse,
+  PartnerElectricalSetupResponse,
+  PartnerElectricalRuleDto,
+  PartnerElectricalSkuOverrideDto
 } from "@etukas/shared";
 
 export type {
@@ -137,7 +144,14 @@ export type {
   PlumbingQuoteResponseDto,
   PartnerPlumbingSetupResponse,
   PartnerPlumbingRuleDto,
-  PartnerSkuOverrideDto
+  PartnerSkuOverrideDto,
+  ElectricalMode,
+  ElectricalSubCategory,
+  ElectricalFamilyCatalogCard,
+  ElectricalFamilyDetailResponse,
+  PartnerElectricalSetupResponse,
+  PartnerElectricalRuleDto,
+  PartnerElectricalSkuOverrideDto
 };
 
 export function normalizeApiBase(rawUrl?: string): string {
@@ -862,6 +876,121 @@ export const marketplaceApi = {
   ) =>
     api<PlumbingQuoteResponseDto>(
       `/seller/plumbing/quotes/${encodeURIComponent(requestId)}/respond`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  // ─── Electricals Master Catalog & Electrician's Slip ─────────────────────
+  electricalCatalog: (
+    params?: {
+      mode?: ElectricalMode;
+      subCategory?: string;
+      brand?: string;
+      series?: string;
+      grade?: string;
+      q?: string;
+      city?: string;
+      latitude?: number;
+      longitude?: number;
+      sort?: "recommended" | "nearest" | "price_asc" | "price_desc";
+    },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.mode) query.set("mode", params.mode);
+    if (params?.subCategory && params.subCategory !== "all") query.set("subCategory", params.subCategory);
+    if (params?.brand && params.brand !== "all") query.set("brand", params.brand);
+    if (params?.series && params.series !== "all") query.set("series", params.series);
+    if (params?.grade && params.grade !== "all") query.set("grade", params.grade);
+    if (params?.q) query.set("q", params.q);
+    if (params?.city) query.set("city", params.city);
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    if (params?.sort) query.set("sort", params.sort);
+    const qs = query.toString();
+    return api<{ items: ElectricalFamilyCatalogCard[]; brands: string[]; grades: string[] }>(
+      `/electricals/catalog${qs ? `?${qs}` : ""}`,
+      { signal: options?.signal }
+    );
+  },
+  electricalFamilyDetail: (
+    slug: string,
+    params?: { latitude?: number; longitude?: number },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    const qs = query.toString();
+    return api<ElectricalFamilyDetailResponse>(
+      `/electricals/families/${encodeURIComponent(slug)}${qs ? `?${qs}` : ""}`,
+      { signal: options?.signal }
+    );
+  },
+  electricalCreateQuote: (body: {
+    imageUrl: string;
+    notes?: string;
+    locationText: string;
+    lat?: number | null;
+    lng?: number | null;
+  }) =>
+    api<PlumbingQuoteRequestDto>("/electricals/quotes", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  electricalMyQuotes: (options?: RequestOptions) =>
+    api<PlumbingQuoteRequestDto[]>("/electricals/quotes/my", { signal: options?.signal }),
+  electricalAcceptQuote: (id: string) =>
+    api<PlumbingQuoteRequestDto>(`/electricals/quotes/${encodeURIComponent(id)}/accept`, {
+      method: "PATCH"
+    }),
+  sellerElectricalSetup: (options?: RequestOptions) =>
+    api<PartnerElectricalSetupResponse>("/seller/electricals/catalog-setup", { signal: options?.signal }),
+  sellerElectricalSaveRules: (
+    rules: Array<{
+      brandName: string;
+      subCategory: ElectricalSubCategory;
+      seriesOrGrade: string;
+      defaultDiscountPct: number;
+      stockedOptions?: string[];
+      activeSizeTier: PlumbingSizeTier;
+      isActive: boolean;
+    }>
+  ) =>
+    api<PartnerElectricalRuleDto[]>("/seller/electricals/rules", {
+      method: "PUT",
+      body: JSON.stringify({ rules })
+    }),
+  sellerElectricalSaveSkuOverride: (
+    masterSkuId: string,
+    body: {
+      customPrice?: number | null;
+      isInStock: boolean;
+      leadTimeHours: number;
+      deliveryAvailable: boolean;
+      pickupAvailable: boolean;
+    }
+  ) =>
+    api<PartnerElectricalSkuOverrideDto>(
+      `/seller/electricals/sku-overrides/${encodeURIComponent(masterSkuId)}`,
+      { method: "PUT", body: JSON.stringify(body) }
+    ),
+  sellerElectricalCreateCustomFamily: (body: Record<string, unknown>) =>
+    api("/seller/electricals/custom-families", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  sellerElectricalQuotes: (options?: RequestOptions) =>
+    api<PlumbingQuoteRequestDto[]>("/seller/electricals/quotes", { signal: options?.signal }),
+  sellerElectricalRespondQuote: (
+    requestId: string,
+    body: {
+      totalQuoteAmount: number;
+      estimateImageUrl?: string | null;
+      partnerNotes?: string | null;
+      deliveryEta: string;
+    }
+  ) =>
+    api<PlumbingQuoteResponseDto>(
+      `/seller/electricals/quotes/${encodeURIComponent(requestId)}/respond`,
       { method: "POST", body: JSON.stringify(body) }
     ),
   adminSellerEnquiries: (options?: RequestOptions) => api<SellerEnquiry[]>("/admin/seller-enquiries", { signal: options?.signal }),

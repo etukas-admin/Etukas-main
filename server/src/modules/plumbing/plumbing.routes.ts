@@ -122,6 +122,7 @@ plumbingRouter.post("/quotes", requireAuth, async (req, res, next) => {
     const input = plumbingQuoteRequestSchema.parse(req.body);
     const created = await prisma.plumbingQuoteRequest.create({
       data: {
+        domain: "plumbing",
         customerId: req.user!.id,
         imageUrl: input.imageUrl,
         notes: input.notes ?? null,
@@ -162,7 +163,7 @@ plumbingRouter.post("/quotes", requireAuth, async (req, res, next) => {
 plumbingRouter.get("/quotes/my", requireAuth, async (req, res, next) => {
   try {
     const rows = await prisma.plumbingQuoteRequest.findMany({
-      where: { customerId: req.user!.id },
+      where: { customerId: req.user!.id, domain: "plumbing" },
       orderBy: { createdAt: "desc" },
       include: {
         responses: {
@@ -425,7 +426,7 @@ sellerPlumbingRouter.get("/quotes", async (req, res, next) => {
     const storeLng = parseCoordinate(store?.longitude);
 
     const rows = await prisma.plumbingQuoteRequest.findMany({
-      where: { status: { in: ["open", "quoted", "accepted"] } },
+      where: { domain: "plumbing", status: { in: ["open", "quoted", "accepted"] } },
       orderBy: { createdAt: "desc" },
       take: 40,
       include: {
