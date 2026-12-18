@@ -73,7 +73,18 @@ import type {
   AdminPromotionCampaignRecord,
   AdminCrossSellRuleRecord,
   SubscriptionTier,
-  CampaignPlacement
+  CampaignPlacement,
+  PlumbingMode,
+  PlumbingSubCategory,
+  PlumbingSystemType,
+  PlumbingSizeTier,
+  PlumbingFamilyCatalogCard,
+  PlumbingFamilyDetailResponse,
+  PlumbingQuoteRequestDto,
+  PlumbingQuoteResponseDto,
+  PartnerPlumbingSetupResponse,
+  PartnerPlumbingRuleDto,
+  PartnerSkuOverrideDto
 } from "@etukas/shared";
 
 export type {
@@ -115,7 +126,18 @@ export type {
   AdminPromotionCampaignRecord,
   AdminCrossSellRuleRecord,
   SubscriptionTier,
-  CampaignPlacement
+  CampaignPlacement,
+  PlumbingMode,
+  PlumbingSubCategory,
+  PlumbingSystemType,
+  PlumbingSizeTier,
+  PlumbingFamilyCatalogCard,
+  PlumbingFamilyDetailResponse,
+  PlumbingQuoteRequestDto,
+  PlumbingQuoteResponseDto,
+  PartnerPlumbingSetupResponse,
+  PartnerPlumbingRuleDto,
+  PartnerSkuOverrideDto
 };
 
 export function normalizeApiBase(rawUrl?: string): string {
@@ -724,6 +746,124 @@ export const marketplaceApi = {
     api<{ id: string; deleted: boolean }>(`/admin/ranking/cross-sell/${encodeURIComponent(id)}`, {
       method: "DELETE"
     }),
+  // ─── Plumbing & Bathware Master Catalog & Plumber's Slip ─────────────────
+  plumbingCatalog: (
+    params?: {
+      mode?: PlumbingMode;
+      subCategory?: string;
+      brand?: string;
+      systemType?: string;
+      trapType?: string;
+      mountType?: string;
+      finish?: string;
+      q?: string;
+      city?: string;
+      latitude?: number;
+      longitude?: number;
+      sort?: "recommended" | "nearest" | "price_asc" | "price_desc";
+    },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.mode) query.set("mode", params.mode);
+    if (params?.subCategory && params.subCategory !== "all") query.set("subCategory", params.subCategory);
+    if (params?.brand && params.brand !== "all") query.set("brand", params.brand);
+    if (params?.systemType && params.systemType !== "all") query.set("systemType", params.systemType);
+    if (params?.trapType && params.trapType !== "all") query.set("trapType", params.trapType);
+    if (params?.mountType && params.mountType !== "all") query.set("mountType", params.mountType);
+    if (params?.finish && params.finish !== "all") query.set("finish", params.finish);
+    if (params?.q) query.set("q", params.q);
+    if (params?.city) query.set("city", params.city);
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    if (params?.sort) query.set("sort", params.sort);
+    const qs = query.toString();
+    return api<{ items: PlumbingFamilyCatalogCard[]; brands: string[] }>(
+      `/plumbing/catalog${qs ? `?${qs}` : ""}`,
+      { signal: options?.signal }
+    );
+  },
+  plumbingFamilyDetail: (
+    slug: string,
+    params?: { latitude?: number; longitude?: number },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    const qs = query.toString();
+    return api<PlumbingFamilyDetailResponse>(
+      `/plumbing/families/${encodeURIComponent(slug)}${qs ? `?${qs}` : ""}`,
+      { signal: options?.signal }
+    );
+  },
+  plumbingCreateQuote: (body: {
+    imageUrl: string;
+    notes?: string;
+    locationText: string;
+    lat?: number | null;
+    lng?: number | null;
+  }) =>
+    api<PlumbingQuoteRequestDto>("/plumbing/quotes", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  plumbingMyQuotes: (options?: RequestOptions) =>
+    api<PlumbingQuoteRequestDto[]>("/plumbing/quotes/my", { signal: options?.signal }),
+  plumbingAcceptQuote: (id: string) =>
+    api<PlumbingQuoteRequestDto>(`/plumbing/quotes/${encodeURIComponent(id)}/accept`, {
+      method: "PATCH"
+    }),
+  sellerPlumbingSetup: (options?: RequestOptions) =>
+    api<PartnerPlumbingSetupResponse>("/seller/plumbing/catalog-setup", { signal: options?.signal }),
+  sellerPlumbingSaveRules: (
+    rules: Array<{
+      brandName: string;
+      subCategory: PlumbingSubCategory;
+      systemType: PlumbingSystemType;
+      defaultDiscountPct: number;
+      activeSizeTier: PlumbingSizeTier;
+      isActive: boolean;
+    }>
+  ) =>
+    api<PartnerPlumbingRuleDto[]>("/seller/plumbing/rules", {
+      method: "PUT",
+      body: JSON.stringify({ rules })
+    }),
+  sellerPlumbingSaveSkuOverride: (
+    masterSkuId: string,
+    body: {
+      customPrice?: number | null;
+      isInStock: boolean;
+      leadTimeHours: number;
+      deliveryAvailable: boolean;
+      pickupAvailable: boolean;
+    }
+  ) =>
+    api<PartnerSkuOverrideDto>(
+      `/seller/plumbing/sku-overrides/${encodeURIComponent(masterSkuId)}`,
+      { method: "PUT", body: JSON.stringify(body) }
+    ),
+  sellerPlumbingCreateCustomFamily: (body: Record<string, unknown>) =>
+    api("/seller/plumbing/custom-families", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  sellerPlumbingQuotes: (options?: RequestOptions) =>
+    api<PlumbingQuoteRequestDto[]>("/seller/plumbing/quotes", { signal: options?.signal }),
+  sellerPlumbingRespondQuote: (
+    requestId: string,
+    body: {
+      totalQuoteAmount: number;
+      estimateImageUrl?: string | null;
+      partnerNotes?: string | null;
+      deliveryEta: string;
+    }
+  ) =>
+    api<PlumbingQuoteResponseDto>(
+      `/seller/plumbing/quotes/${encodeURIComponent(requestId)}/respond`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
   adminSellerEnquiries: (options?: RequestOptions) => api<SellerEnquiry[]>("/admin/seller-enquiries", { signal: options?.signal }),
   adminSellerEnquiry: (id: string, options?: RequestOptions) => api<SellerEnquiry>(`/admin/seller-enquiries/${encodeURIComponent(id)}`, { signal: options?.signal }),
   adminSellers: (options?: RequestOptions) => api<AdminSeller[]>("/admin/sellers", { signal: options?.signal }),

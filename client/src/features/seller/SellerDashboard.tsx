@@ -74,6 +74,7 @@ import type {
 } from "../../types/tilesMarbles";
 import { PartnerPromotionsSection } from "./PartnerPromotionsSection";
 import { SellerVisibilityScoreCard } from "./SellerVisibilityScoreCard";
+import { PlumbingSellerManager } from "./PlumbingSellerManager";
 import { PartnerPwaInstallPrompt } from "./PartnerPwaInstallPrompt";
 import { PartnerStandaloneLoginView } from "../../components/auth/PartnerStandaloneLoginView";
 import { isPartnerStandalonePwa } from "../../lib/partnerPwa";
@@ -2464,6 +2465,8 @@ function SellerDashboardContent() {
                 </div>
               </section>
             )}
+
+            {selectedCategory === "plumbing" && <PlumbingSellerManager />}
 
             {toggleProductMutation.error ? <p role="alert" className="text-sm text-red-700">{toggleProductMutation.error.message}</p> : null}
 

@@ -89,6 +89,7 @@ model User {
   riverSandBookings    RiverSandBooking[]
   sandCallbackRequests SandCallbackRequest[]
   siteVisitSessions    SiteVisitSession[]
+  plumbingQuoteRequests PlumbingQuoteRequest[]
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
 }
@@ -131,6 +132,10 @@ model SellerProfile {
   riverSandServices   RiverSandTransportPartner[]
   subscriptions       SellerSubscription[]
   promotionCampaigns  PromotionCampaign[]
+  plumbingCustomFamilies PlumbingMasterFamily[]
+  plumbingRules          PartnerPlumbingRule[]
+  plumbingSkuOverrides   PartnerSkuOverride[]
+  plumbingQuoteResponses PlumbingQuoteResponse[]
   createdAt           DateTime                       @default(now())
   updatedAt           DateTime                       @updatedAt
 
@@ -960,4 +965,160 @@ model RankingEvent {
   @@index([storeProductId, eventType, createdAt])
   @@index([campaignId, eventType, createdAt])
   @@map("ranking_events")
+}
+
+// ─── Plumbing & Bathware Master Catalog (Mode A: rough_in, Mode B: bathware) ───
+
+enum PlumbingMode {
+  rough_in
+  bathware
+}
+
+enum PlumbingSubCategory {
+  pipes
+  fittings
+  tanks
+  sanitaryware
+  cp_fittings
+  sinks_drains
+  adhesives_pumps
+}
+
+enum PlumbingSystemType {
+  CPVC
+  uPVC
+  SWR
+  NA
+}
+
+enum PlumbingSizeTier {
+  residential
+  all
+}
+
+enum PlumbingQuoteStatus {
+  open
+  quoted
+  accepted
+  closed
+}
+
+model PlumbingMasterFamily {
+  id               String              @id @default(cuid())
+  slug             String              @unique
+  mode             PlumbingMode
+  subCategory      PlumbingSubCategory @map("sub_category")
+  brandName        String              @map("brand_name")
+  systemType       PlumbingSystemType  @default(NA) @map("system_type")
+  name             String
+  collectionSeries String?             @map("collection_series")
+  standardCode     String?             @map("standard_code")
+  imageUrl         String?             @map("image_url")
+  specsJson        Json?               @map("specs_json")
+  partnerId        String?             @map("partner_id")
+  partner          SellerProfile?      @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  isActive         Boolean             @default(true) @map("is_active")
+  skus             PlumbingMasterSku[]
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+
+  @@index([mode, subCategory, isActive])
+  @@index([brandName, subCategory, systemType])
+  @@index([partnerId])
+  @@map("plumbing_master_families")
+}
+
+model PlumbingMasterSku {
+  id                    String               @id @default(cuid())
+  familyId              String               @map("family_id")
+  family                PlumbingMasterFamily @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  skuCode               String               @unique @map("sku_code")
+  variantLabel          String               @map("variant_label")
+  sizeInch              String?              @map("size_inch")
+  sizeMm                String?              @map("size_mm")
+  pressureClass         String               @default("NA") @map("pressure_class")
+  lengthM               Decimal?             @map("length_m") @db.Decimal(5, 2)
+  capacityLiters        Int?                 @map("capacity_liters")
+  layersCount           Int?                 @map("layers_count")
+  unitLabel             String               @map("unit_label")
+  mrp                   Decimal              @db.Decimal(10, 2)
+  weightKg              Decimal?             @map("weight_kg") @db.Decimal(8, 3)
+  isResidentialStandard Boolean              @default(true) @map("is_residential_standard")
+  sortOrder             Int                  @default(0) @map("sort_order")
+  overrides             PartnerSkuOverride[]
+
+  @@index([familyId, sortOrder])
+  @@index([isResidentialStandard])
+  @@map("plumbing_master_skus")
+}
+
+model PartnerPlumbingRule {
+  id                 String              @id @default(cuid())
+  partnerId          String              @map("partner_id")
+  partner            SellerProfile       @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  brandName          String              @map("brand_name")
+  subCategory        PlumbingSubCategory @map("sub_category")
+  systemType         PlumbingSystemType  @default(NA) @map("system_type")
+  defaultDiscountPct Decimal             @default(0) @map("default_discount_pct") @db.Decimal(5, 2)
+  activeSizeTier     PlumbingSizeTier    @default(residential) @map("active_size_tier")
+  isActive           Boolean             @default(true) @map("is_active")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+
+  @@unique([partnerId, brandName, subCategory, systemType])
+  @@index([brandName, subCategory, systemType, isActive])
+  @@index([partnerId, isActive])
+  @@map("partner_plumbing_rules")
+}
+
+model PartnerSkuOverride {
+  id                String            @id @default(cuid())
+  partnerId         String            @map("partner_id")
+  partner           SellerProfile     @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  masterSkuId       String            @map("master_sku_id")
+  masterSku         PlumbingMasterSku @relation(fields: [masterSkuId], references: [id], onDelete: Cascade)
+  customPrice       Decimal?          @map("custom_price") @db.Decimal(10, 2)
+  isInStock         Boolean           @default(true) @map("is_in_stock")
+  leadTimeHours     Int               @default(0) @map("lead_time_hours")
+  deliveryAvailable Boolean           @default(true) @map("delivery_available")
+  pickupAvailable   Boolean           @default(true) @map("pickup_available")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  @@unique([partnerId, masterSkuId])
+  @@index([masterSkuId, isInStock])
+  @@map("partner_sku_overrides")
+}
+
+model PlumbingQuoteRequest {
+  id           String                  @id @default(cuid())
+  customerId   String                  @map("customer_id")
+  customer     User                    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  imageUrl     String                  @map("image_url")
+  notes        String?
+  locationText String                  @map("location_text")
+  lat          Decimal?                @db.Decimal(9, 6)
+  lng          Decimal?                @db.Decimal(9, 6)
+  status       PlumbingQuoteStatus     @default(open)
+  responses    PlumbingQuoteResponse[]
+  createdAt    DateTime                @default(now()) @map("created_at")
+
+  @@index([status, createdAt])
+  @@index([customerId, createdAt])
+  @@map("plumbing_quote_requests")
+}
+
+model PlumbingQuoteResponse {
+  id               String               @id @default(cuid())
+  requestId        String               @map("request_id")
+  request          PlumbingQuoteRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  partnerId        String               @map("partner_id")
+  partner          SellerProfile        @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  totalQuoteAmount Decimal              @map("total_quote_amount") @db.Decimal(12, 2)
+  estimateImageUrl String?              @map("estimate_image_url")
+  partnerNotes     String?              @map("partner_notes")
+  deliveryEta      String               @default("Same / Next Day") @map("delivery_eta")
+  createdAt        DateTime             @default(now()) @map("created_at")
+
+  @@unique([requestId, partnerId])
+  @@index([partnerId, createdAt])
+  @@map("plumbing_quote_responses")
 }

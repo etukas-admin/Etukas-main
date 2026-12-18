@@ -38,6 +38,7 @@ import { cementRouter } from "./modules/cement/cement.routes.js";
 import { sandRouter } from "./modules/sand/sand.routes.js";
 import { analyticsRouter } from "./modules/analytics/analytics.routes.js";
 import { rankingRouter } from "./modules/ranking/ranking.routes.js";
+import { plumbingRouter, sellerPlumbingRouter } from "./modules/plumbing/plumbing.routes.js";
 import { promotionsPublicRouter, sellerPromotionsRouter } from "./modules/promotions/promotions.routes.js";
 import { prisma } from "./config/prisma.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.js";
@@ -192,7 +193,9 @@ export function createApp() {
   app.use("/api/v1/seller-enquiries", sellerEnquiriesRouter);
   app.use("/api/v1/seller-registration", sellerRegistrationRouter);
   app.use("/api/v1/seller/promotions", sellerPromotionsRouter);
+  app.use("/api/v1/seller/plumbing", sellerPlumbingRouter);
   app.use("/api/v1/seller", sellerRouter);
+  app.use("/api/v1/plumbing", plumbingRouter);
   app.use("/api/v1/promotions", promotionsPublicRouter);
   app.use("/api/v1/admin", adminRouter);
   app.use("/api/v1/analytics", analyticsRouter);

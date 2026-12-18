@@ -31,6 +31,8 @@ import { SellerGroupSection } from "./SellerGroup";
 import { TmtCartBatchCard } from "./TmtCartBatchCard";
 import { BricksCartBatchCard } from "./BricksCartBatchCard";
 import { CementCartBatchCard } from "./CementCartBatchCard";
+import { PlumbingCartBatchCard } from "../plumbing/components/PlumbingCartBatchCard";
+import { usePlumbingCart } from "../plumbing/plumbingCartStore";
 import { OrderSummary } from "./OrderSummary";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useCartQuery, useClearCart } from "./useCart";
@@ -204,6 +206,7 @@ export function CartPage() {
   const tmtCart = useTmtCart();
   const bricksCart = useBricksCart();
   const cementCart = useCementCart();
+  const plumbingCart = usePlumbingCart();
   const navigate = useNavigate();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
@@ -226,6 +229,7 @@ export function CartPage() {
     if (tmtCart.batches.length > 0) categories.add("steel-iron-bars");
     if (bricksCart.batches.length > 0) categories.add("bricks-blocks");
     if (cementCart.batches.length > 0) categories.add("cement");
+    if (plumbingCart.batches.length > 0) categories.add("plumbing");
 
     for (const b of tmtCart.batches) {
       if (b.storeProductId) excludeIds.add(b.storeProductId);
@@ -237,6 +241,9 @@ export function CartPage() {
     }
     for (const b of cementCart.batches) {
       if (b.storeProductId) excludeIds.add(b.storeProductId);
+      if (b.storeId) storeIds.add(b.storeId);
+    }
+    for (const b of plumbingCart.batches) {
       if (b.storeId) storeIds.add(b.storeId);
     }
     for (const item of enrichedItems) {
@@ -251,13 +258,14 @@ export function CartPage() {
       excludeProductIds: Array.from(excludeIds),
       cartStoreIds: Array.from(storeIds)
     };
-  }, [tmtCart.batches, bricksCart.batches, cementCart.batches, enrichedItems]);
+  }, [tmtCart.batches, bricksCart.batches, cementCart.batches, plumbingCart.batches, enrichedItems]);
 
   const hasTmtBatches = tmtCart.batches.length > 0;
   const hasBricksBatches = bricksCart.batches.length > 0;
   const hasCementBatches = cementCart.batches.length > 0;
+  const hasPlumbingBatches = plumbingCart.batches.length > 0;
   const hasDbItems = Boolean(cart.data && cart.data.items.length > 0);
-  const hasAnyItems = hasDbItems || hasTmtBatches || hasBricksBatches || hasCementBatches;
+  const hasAnyItems = hasDbItems || hasTmtBatches || hasBricksBatches || hasCementBatches || hasPlumbingBatches;
 
   const combinedCartTotals = useMemo(() => {
     const dbTotals = cart.data?.totals ?? {
@@ -269,17 +277,19 @@ export function CartPage() {
     const tmtMinor = tmtCart.summary.totalMinor;
     const bricksMinor = bricksCart.summary.totalMinor;
     const cementMinor = cementCart.summary.totalMinor;
+    const plumbingMinor = plumbingCart.summary.totalMinor;
     return {
-      subtotalMinor: dbTotals.subtotalMinor + tmtMinor + bricksMinor + cementMinor,
+      subtotalMinor: dbTotals.subtotalMinor + tmtMinor + bricksMinor + cementMinor + plumbingMinor,
       taxMinor: dbTotals.taxMinor,
       discountMinor: dbTotals.discountMinor,
-      totalMinor: dbTotals.totalMinor + tmtMinor + bricksMinor + cementMinor
+      totalMinor: dbTotals.totalMinor + tmtMinor + bricksMinor + cementMinor + plumbingMinor
     };
   }, [
     cart.data?.totals,
     tmtCart.summary.totalMinor,
     bricksCart.summary.totalMinor,
-    cementCart.summary.totalMinor
+    cementCart.summary.totalMinor,
+    plumbingCart.summary.totalMinor
   ]);
 
   const combinedSummaryCart = useMemo(
@@ -295,12 +305,14 @@ export function CartPage() {
     (cart.data?.items.length ?? 0) +
     tmtCart.summary.totalLines +
     bricksCart.summary.totalLines +
-    cementCart.summary.totalLines;
+    cementCart.summary.totalLines +
+    plumbingCart.summary.totalLines;
   const combinedTotalQty =
     dbTotalQty +
     tmtCart.summary.totalBundles +
     bricksCart.summary.totalLines +
-    cementCart.summary.totalBags;
+    cementCart.summary.totalBags +
+    plumbingCart.summary.totalUnits;
 
   const unlinkedBatches = useMemo(() => {
     const list: string[] = [];
@@ -438,6 +450,25 @@ export function CartPage() {
       });
     });
 
+    const plumbingCheckoutItems = plumbingCart.batches.flatMap((batch) =>
+      batch.lines.map((line) => ({
+        id: `${batch.id}__${line.plumbingSkuId}`,
+        plumbingSkuId: line.plumbingSkuId,
+        plumbingFamilyId: batch.familyId,
+        partnerId: batch.partnerId,
+        leadTimeHours: line.leadTimeHours,
+        productName: `${batch.familyName} — ${line.variantLabel}`,
+        unit: line.unitLabel,
+        quantity: line.quantity,
+        priceMinor: Math.round(line.effectivePriceInr * 100),
+        originalPriceMinor: Math.round(line.mrpInr * 100),
+        imageUrl: batch.imageUrl || FALLBACK_PRODUCT_IMAGE,
+        category: "Plumbing",
+        storeId: batch.storeId,
+        storeName: batch.storeName
+      }))
+    );
+
     const activeAddress = getSelectedAddress();
     const dbCheckoutItems = enrichedItems.map((item) => ({
       id: item.id,
@@ -471,11 +502,13 @@ export function CartPage() {
           ...tmtCheckoutItems,
           ...bricksCheckoutItems,
           ...cementCheckoutItems,
+          ...plumbingCheckoutItems,
           ...dbCheckoutItems
         ],
         hasTmtItems: hasTmtBatches,
         hasBricksItems: hasBricksBatches,
         hasCementItems: hasCementBatches,
+        hasPlumbingItems: hasPlumbingBatches,
         initialNotes: noteParts.length > 0 ? noteParts.join(" | ") : undefined
       }
     });
@@ -486,6 +519,7 @@ export function CartPage() {
     tmtCart.clearAll();
     bricksCart.clearAll();
     cementCart.clearAll();
+    plumbingCart.clearAll();
     if (ids.length === 0) {
       setShowClearConfirm(false);
       return;
@@ -561,16 +595,16 @@ export function CartPage() {
         </div>
 
         {/* Content area */}
-        {cart.isLoading && !hasTmtBatches && !hasBricksBatches && !hasCementBatches ? (
+        {cart.isLoading && !hasTmtBatches && !hasBricksBatches && !hasCementBatches && !hasPlumbingBatches ? (
           <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
             <CartSkeleton />
             <div className="hidden lg:block">
               <div className="h-96 animate-pulse rounded-2xl bg-gray-100" />
             </div>
           </div>
-        ) : isAuthError && !hasTmtBatches && !hasBricksBatches && !hasCementBatches ? (
+        ) : isAuthError && !hasTmtBatches && !hasBricksBatches && !hasCementBatches && !hasPlumbingBatches ? (
           <SignInPrompt />
-        ) : cart.error && !hasTmtBatches && !hasBricksBatches && !hasCementBatches && !isAuthError ? (
+        ) : cart.error && !hasTmtBatches && !hasBricksBatches && !hasCementBatches && !hasPlumbingBatches && !isAuthError ? (
           <CartError onRetry={() => cart.refetch()} />
         ) : !hasAnyItems ? (
           <EmptyCart />
@@ -604,6 +638,15 @@ export function CartPage() {
                   onUpdateLineQuantity={cementCart.updateLineQuantity}
                   onSetUnloading={cementCart.setBatchUnloading}
                   onRemoveBatch={cementCart.removeBatch}
+                />
+              ))}
+
+              {plumbingCart.batches.map((batch) => (
+                <PlumbingCartBatchCard
+                  key={batch.id}
+                  batch={batch}
+                  onUpdateLineQuantity={plumbingCart.updateLineQuantity}
+                  onRemoveBatch={plumbingCart.removeBatch}
                 />
               ))}
 

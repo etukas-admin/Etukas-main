@@ -26,7 +26,8 @@ export const CATEGORY_ROUTE_MAP: Readonly<Record<string, string>> = {
   "sand-aggregates": "/products/sand-aggregates",
   "stones-aggregates": "/products/stones-aggregates",
   "steel-iron-bars": "/categories/tmt-steel",
-  "tiles-flooring": "/products/tiles-flooring"
+  "tiles-flooring": "/products/tiles-flooring",
+  plumbing: "/products/plumbing"
 };
 
 /** Resolves the canonical customer route for a category slug (dedicated hub or filtered catalog). */
@@ -71,6 +72,9 @@ export function resolveActiveCategorySlug(pathname: string, search = ""): string
   }
   if (path.startsWith("/categories/tmt-steel")) {
     return "steel-iron-bars";
+  }
+  if (path.startsWith("/products/plumbing") || path === "/categories/plumbing") {
+    return "plumbing";
   }
   if (path === "/products") {
     const category = new URLSearchParams(search).get("category")?.trim();

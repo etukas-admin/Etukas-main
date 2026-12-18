@@ -45,6 +45,10 @@ import {
   resolveCementListingMetadata,
   saveFallbackCementListing
 } from "../cement/cement.store.js";
+import {
+  ensurePlumbingAnchorStoreProduct,
+  resolveAuthoritativePlumbingLine
+} from "../plumbing/plumbing.store.js";
 import { resolveSandListingMetadata } from "../sand/sand.store.js";
 import { deactivateOrderTripSessions } from "../tracking/tracking.service.js";
 import { refreshSellerMetricsSnapshot } from "../ranking/seller-metrics.service.js";
@@ -994,6 +998,8 @@ ordersRouter.post("/", async (req, res, next) => {
     type RequestedLine = {
       storeProductId: string;
       quantity: number;
+      plumbingSkuId?: string;
+      plumbingStoreId?: string;
       variantId?: string;
       variantLabel?: string;
       packaging?: CementPackaging;
@@ -1007,6 +1013,24 @@ ordersRouter.post("/", async (req, res, next) => {
 
     if (input.items && input.items.length > 0) {
       for (const item of input.items) {
+        if (item.plumbingSkuId && item.plumbingSkuId.trim()) {
+          if (!item.storeId || !item.storeId.trim()) {
+            throw new HttpError(
+              400,
+              "STORE_REQUIRED",
+              `Select a verified dealer store for "${item.productName}".`
+            );
+          }
+          requestedLines.push({
+            storeProductId: item.storeProductId?.trim() || "",
+            quantity: item.quantity,
+            plumbingSkuId: item.plumbingSkuId.trim(),
+            plumbingStoreId: item.storeId.trim(),
+            requestedName: item.productName,
+            imageUrl: item.imageUrl
+          });
+          continue;
+        }
         if (!item.storeProductId || !item.storeProductId.trim()) {
           throw new HttpError(
             400,
@@ -1044,33 +1068,87 @@ ordersRouter.post("/", async (req, res, next) => {
       throw new HttpError(400, "EMPTY_ORDER", "Your cart is empty. Add at least one item before placing an order.");
     }
 
+    // Pre-resolve Plumbing master-catalog SKUs onto 1 anchor StoreProduct per store (no StoreProduct bloat)
+    const plumbingAnchorByStoreId = new Map<string, any>();
+    const plumbingResolvedByLineIdx = new Map<
+      number,
+      {
+        effectiveUnitPriceMinor: number;
+        productName: string;
+        skuCode: string;
+        unitLabel: string;
+        leadTimeHours: number;
+        partnerId: string;
+        storeId: string;
+      }
+    >();
+    for (let idx = 0; idx < requestedLines.length; idx++) {
+      const line = requestedLines[idx];
+      if (!line.plumbingSkuId || !line.plumbingStoreId) continue;
+      let resolved;
+      try {
+        resolved = await resolveAuthoritativePlumbingLine({
+          plumbingSkuId: line.plumbingSkuId,
+          storeId: line.plumbingStoreId,
+          quantity: line.quantity
+        });
+      } catch (err: any) {
+        const code = err?.message || "PLUMBING_ITEM_UNAVAILABLE";
+        throw new HttpError(
+          code === "PLUMBING_SKU_NOT_FOUND" ? 404 : 400,
+          code,
+          `Plumbing item "${line.requestedName || line.plumbingSkuId}" is currently unavailable from this dealer.`
+        );
+      }
+      let anchorSp = plumbingAnchorByStoreId.get(resolved.storeId);
+      if (!anchorSp) {
+        anchorSp = await ensurePlumbingAnchorStoreProduct(resolved.storeId);
+        plumbingAnchorByStoreId.set(resolved.storeId, anchorSp);
+      }
+      line.storeProductId = anchorSp.id;
+      plumbingResolvedByLineIdx.set(idx, resolved);
+    }
+
     // Load authoritative StoreProduct, Product, ProductVariant, and Store records from PostgreSQL
-    const uniqueStoreProductIds = Array.from(new Set(requestedLines.map((l) => l.storeProductId)));
-    const spList = await prisma.storeProduct.findMany({
-      where: { id: { in: uniqueStoreProductIds } },
-      include: {
-        product: {
-          include: {
-            category: true,
-            images: { orderBy: { sortOrder: "asc" }, take: 1 },
-            variants: true
-          }
-        },
-        store: {
-          include: {
-            sellerProfile: {
-              select: {
-                sellerId: true,
-                verificationStatus: true,
-                user: { select: { mobile: true } }
+    const uniqueStoreProductIds = Array.from(
+      new Set(
+        requestedLines
+          .filter((_, idx) => !plumbingResolvedByLineIdx.has(idx))
+          .map((l) => l.storeProductId)
+          .filter(Boolean)
+      )
+    );
+    const spList =
+      uniqueStoreProductIds.length > 0
+        ? await prisma.storeProduct.findMany({
+            where: { id: { in: uniqueStoreProductIds } },
+            include: {
+              product: {
+                include: {
+                  category: true,
+                  images: { orderBy: { sortOrder: "asc" }, take: 1 },
+                  variants: true
+                }
+              },
+              store: {
+                include: {
+                  sellerProfile: {
+                    select: {
+                      sellerId: true,
+                      verificationStatus: true,
+                      user: { select: { mobile: true } }
+                    }
+                  }
+                }
               }
             }
-          }
-        }
-      }
-    });
+          })
+        : [];
 
-    const spById = new Map(spList.map((sp) => [sp.id, sp]));
+    const spById = new Map<string, any>(spList.map((sp) => [sp.id, sp]));
+    for (const anchorSp of plumbingAnchorByStoreId.values()) {
+      spById.set(anchorSp.id, anchorSp);
+    }
 
     // Track aggregated stock demands per StoreProduct and per ProductVariant / metadata variant
     const requiredStockBySpId = new Map<string, number>();
@@ -1114,6 +1192,7 @@ ordersRouter.post("/", async (req, res, next) => {
 
     const linesBySpId = new Map<string, Array<{ idx: number; line: RequestedLine }>>();
     for (let idx = 0; idx < requestedLines.length; idx++) {
+      if (plumbingResolvedByLineIdx.has(idx)) continue;
       const line = requestedLines[idx];
       const sp = spById.get(line.storeProductId);
       if (!sp) {
@@ -1545,14 +1624,21 @@ ordersRouter.post("/", async (req, res, next) => {
     for (let idx = 0; idx < requestedLines.length; idx++) {
       const line = requestedLines[idx];
       const sp = spById.get(line.storeProductId)!;
+      const plumbingResolved = plumbingResolvedByLineIdx.get(idx);
       const special = resolvedSpecialByLineIdx.get(idx);
 
       let matchedVariant: (typeof sp.product.variants)[number] | undefined;
       let unitPriceMinor: number;
       let effectiveUnit: string;
       let effectiveProductName: string;
+      let effectiveSku = sp.sku;
 
-      if (special) {
+      if (plumbingResolved) {
+        unitPriceMinor = plumbingResolved.effectiveUnitPriceMinor;
+        effectiveUnit = plumbingResolved.unitLabel;
+        effectiveProductName = plumbingResolved.productName;
+        effectiveSku = plumbingResolved.skuCode;
+      } else if (special) {
         unitPriceMinor = special.unitPriceMinor;
         effectiveUnit = special.effectiveUnit;
         effectiveProductName = special.effectiveProductName;
@@ -1560,11 +1646,11 @@ ordersRouter.post("/", async (req, res, next) => {
         // Match TMT variant if product defines variants
         if (sp.product.variants.length > 0) {
           if (line.variantId) {
-            matchedVariant = sp.product.variants.find((v) => v.id === line.variantId);
+            matchedVariant = sp.product.variants.find((v: any) => v.id === line.variantId);
           }
           if (!matchedVariant && line.variantLabel) {
             const targetLabel = line.variantLabel.toLowerCase();
-            matchedVariant = sp.product.variants.find((v) => v.label.toLowerCase() === targetLabel);
+            matchedVariant = sp.product.variants.find((v: any) => v.label.toLowerCase() === targetLabel);
           }
           if (!matchedVariant && line.requestedName) {
             const lowerName = line.requestedName.toLowerCase();
@@ -1647,9 +1733,13 @@ ordersRouter.post("/", async (req, res, next) => {
       validatedItems.push({
         id: `item-${Date.now()}-${idx}`,
         storeProductId: sp.id,
-        variantId: special ? special.variant.id : matchedVariant?.id,
+        variantId: plumbingResolved
+          ? line.plumbingSkuId
+          : special
+          ? special.variant.id
+          : matchedVariant?.id,
         productName: effectiveProductName,
-        sku: sp.sku,
+        sku: effectiveSku,
         unit: effectiveUnit,
         quantity: line.quantity,
         priceMinor: unitPriceMinor,
