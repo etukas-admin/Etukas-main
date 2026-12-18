@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Search,
   ShoppingBag,
+  SlidersHorizontal,
   Sun,
   Timer,
   Trash2,
@@ -56,6 +57,7 @@ import { AdminOrdersTrackTable } from "./AdminOrdersTrackTable";
 import { AdminPartnersTable } from "./AdminPartnersTable";
 import { AdminCustomersTable } from "./AdminCustomersTable";
 import { AdminVisitAnalytics } from "./AdminVisitAnalytics";
+import { AdminRankingManager } from "./AdminRankingManager";
 import { AdminProfileCard } from "./AdminProfileCard";
 import {
   computeAdminOverviewMetrics,
@@ -81,6 +83,7 @@ const validSections = [
   "dashboard",
   "customers",
   "analytics",
+  "ranking",
   "partners",
   "orders",
   "banners",
@@ -93,6 +96,7 @@ const SECTION_TITLES: Record<AdminSection, string> = {
   dashboard: "Dashboard Overview",
   customers: "Customer Directory",
   analytics: "Visit & Brand Ad Analytics",
+  ranking: "Ranking, Subscriptions & Cross-Sell",
   partners: "Partner Network",
   orders: "Orders & Live Tracking",
   banners: "Homepage Banners",
@@ -714,6 +718,7 @@ export function AdminDashboard() {
       icon: BarChart3,
       badge: analyticsData?.summary.activeVisitorsNow
     },
+    { id: "ranking", label: "Ranking & Ads", icon: SlidersHorizontal },
     { id: "partners", label: "Partners", icon: Handshake, badge: metrics.pendingPartners },
     {
       id: "orders",
@@ -1303,6 +1308,11 @@ export function AdminDashboard() {
               onRefresh={() => void adminAnalyticsQuery.refetch()}
               onExportSuccess={(msg) => showToast("success", msg)}
             />
+          ) : null}
+
+          {/* ================= 1D. RANKING, SUBSCRIPTIONS & CROSS-SELL ================= */}
+          {activeSection === "ranking" ? (
+            <AdminRankingManager sellers={sellerList} showToast={showToast} />
           ) : null}
 
           {/* ================= 2. PARTNERS ================= */}

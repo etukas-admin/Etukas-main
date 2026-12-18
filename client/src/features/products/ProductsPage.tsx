@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Heart, MapPin, SlidersHorizontal, Sparkles, Truck } from "lucide-react";
+import { ArrowRight, Heart, MapPin, SlidersHorizontal, Sparkles, Star, Truck } from "lucide-react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { useProducts } from "../../hooks/useMarketplace";
 import { formatMoney } from "../../lib/utils";
-import { getProductImageUrl } from "../../services/api";
+import { getProductImageUrl, marketplaceApi, type ProductListParams } from "../../services/api";
 import { useWishlist } from "../account";
 import { ADDRESS_CHANGE_EVENT, getDeliveryLabel, getSelectedAddress } from "../location/locationStore";
 import { LocationRefreshingOverlay } from "../location/LocationRefreshingOverlay";
@@ -199,13 +199,26 @@ function BricksSpotlightBanner() {
     </section>
   );
 }
+const SORT_OPTIONS: Array<{ value: NonNullable<ProductListParams["sort"]>; label: string }> = [
+  { value: "recommended", label: "Recommended" },
+  { value: "price_asc", label: "Lowest Price" },
+  { value: "nearest", label: "Nearest" },
+  { value: "top_rated", label: "Top Rated" },
+  { value: "newest", label: "Newest" }
+];
+
 export function ProductsPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const category = searchParams.get("category");
   const brand = searchParams.get("brand");
   const storeId = searchParams.get("storeId");
   const storeNameParam = searchParams.get("storeName");
   const q = searchParams.get("q");
+  const rawSort = searchParams.get("sort");
+  const activeSort: NonNullable<ProductListParams["sort"]> =
+    rawSort === "price_asc" || rawSort === "price_desc" || rawSort === "nearest" || rawSort === "top_rated" || rawSort === "newest" || rawSort === "recommended"
+      ? rawSort
+      : "recommended";
   const [activeAddress, setActiveAddress] = useState(getSelectedAddress);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { isWishlisted, toggle: toggleWishlist } = useWishlist();
@@ -222,8 +235,40 @@ export function ProductsPage() {
     city: activeAddress?.city || activeAddress?.district,
     pageSize: 24,
     latitude: activeAddress?.latitude,
-    longitude: activeAddress?.longitude
+    longitude: activeAddress?.longitude,
+    sort: activeSort
   });
+
+  const handleSortChange = (nextSort: NonNullable<ProductListParams["sort"]>) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextSort === "recommended") {
+      next.delete("sort");
+    } else {
+      next.set("sort", nextSort);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const trackProductClick = (
+    storeProductId: string,
+    storeIdValue: string,
+    position: number,
+    isPromoted?: boolean,
+    campaignId?: string | null
+  ) => {
+    void marketplaceApi.logRankingEvents([
+      {
+        eventType: "CLICK",
+        surface: q ? "search" : "products",
+        storeProductId,
+        storeId: storeIdValue,
+        campaignId: campaignId ?? null,
+        categorySlug: apiCategory ?? null,
+        position,
+        isPromoted: Boolean(isPromoted)
+      }
+    ]);
+  };
 
   useEffect(() => {
     const handleAddressChange = () => {
@@ -335,6 +380,30 @@ export function ProductsPage() {
           <Button variant="secondary"><SlidersHorizontal size={18} /> Filters</Button>
         </div>
       </div>
+
+      {/* Ranking Sort Pills */}
+      <div className="no-scrollbar mb-5 flex items-center gap-2 overflow-x-auto pb-1">
+        <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-gray-500">
+          Sort:
+        </span>
+        {SORT_OPTIONS.map((opt) => {
+          const isActive = activeSort === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => handleSortChange(opt.value)}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                isActive
+                  ? "bg-etukas-black text-white shadow-xs"
+                  : "border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50"
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
       {isMachineryView ? (
         <div className="no-scrollbar mb-5 flex items-center gap-2 overflow-x-auto pb-1">
           <Link
@@ -371,10 +440,25 @@ export function ProductsPage() {
         </div>
       ) : products.data?.length ? (
         <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
-          {products.data.map((item) => {
+          {products.data.map((item, idx) => {
             const wishlisted = isWishlisted(item.id);
+            const isPromoted = Boolean(item.ranking?.isPromoted);
+            const ratingAvg = item.ranking?.verifiedRating ?? 0;
+            const reviewCount = item.ranking?.reviewsCount ?? 0;
+            const landedMinor = item.ranking?.estimatedLandedPriceMinor;
+            const campaignId = item.ranking?.campaignId;
             return (
-              <article key={item.id} className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-gray-100 bg-white shadow-xs transition-shadow hover:shadow-md">
+              <article
+                key={item.id}
+                className={`group relative flex flex-col justify-between overflow-hidden rounded-xl border bg-white shadow-xs transition-shadow hover:shadow-md ${
+                  isPromoted ? "border-amber-200 ring-1 ring-amber-100" : "border-gray-100"
+                }`}
+              >
+                {isPromoted && (
+                  <span className="absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full bg-amber-100/95 px-2 py-0.5 text-[10px] font-bold text-amber-900 shadow-xs">
+                    <Sparkles size={10} /> {item.ranking?.promotionBadge || "Featured"}
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => toggleWishlist(item)}
@@ -383,7 +467,11 @@ export function ProductsPage() {
                 >
                   <Heart size={15} className={wishlisted ? "fill-etukas-red text-etukas-red" : ""} />
                 </button>
-                <Link to={`/product/${item.id}`} className="block">
+                <Link
+                  to={`/product/${item.id}`}
+                  onClick={() => trackProductClick(item.id, item.store.id, idx + 1, isPromoted, campaignId)}
+                  className="block"
+                >
                   <img
                     className="aspect-[4/3] w-full bg-gray-50 object-cover"
                     src={getProductImageUrl(item.product.images[0], item.product.id, FALLBACK_PRODUCT_IMAGE)}
@@ -392,10 +480,22 @@ export function ProductsPage() {
                   />
                 </Link>
                 <div className="p-2.5 sm:p-4">
-                  <Link to={`/product/${item.id}`} className="block line-clamp-2 text-xs font-bold text-gray-900 group-hover:text-etukas-red sm:text-sm">
+                  <Link
+                    to={`/product/${item.id}`}
+                    onClick={() => trackProductClick(item.id, item.store.id, idx + 1, isPromoted, campaignId)}
+                    className="block line-clamp-2 text-xs font-bold text-gray-900 group-hover:text-etukas-red sm:text-sm"
+                  >
                     {item.product.name}
                   </Link>
-                  <p className="mt-1 truncate text-[11px] text-gray-500 sm:text-xs">{item.store.name}</p>
+                  <div className="mt-1 flex items-center justify-between gap-1">
+                    <p className="truncate text-[11px] text-gray-500 sm:text-xs">{item.store.name}</p>
+                    {reviewCount > 0 && (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-bold text-amber-700">
+                        <Star size={10} className="fill-amber-400 text-amber-400" />
+                        {ratingAvg.toFixed(1)} ({reviewCount})
+                      </span>
+                    )}
+                  </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] sm:text-[11px]">
                     {item.distanceKm != null && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
@@ -413,9 +513,17 @@ export function ProductsPage() {
                     Min: {item.minOrderQuantity} {item.product.unit} • Stock: {item.stockQuantity}
                   </p>
                   <div className="mt-3 flex items-center justify-between gap-2">
-                    <strong className="tabular-nums text-sm sm:text-base">{formatMoney(item.priceMinor)}</strong>
+                    <div>
+                      <strong className="tabular-nums text-sm sm:text-base">{formatMoney(item.priceMinor)}</strong>
+                      {landedMinor != null && landedMinor > item.priceMinor && (
+                        <span className="block text-[10px] text-gray-500">
+                          Est. {formatMoney(landedMinor)} w/ delivery
+                        </span>
+                      )}
+                    </div>
                     <Link
                       to={`/product/${item.id}`}
+                      onClick={() => trackProductClick(item.id, item.store.id, idx + 1, isPromoted, campaignId)}
                       className="inline-flex items-center justify-center rounded-md bg-etukas-red px-2.5 py-1 text-[11px] font-bold text-white shadow-xs hover:bg-red-700 sm:px-3.5 sm:py-1.5 sm:text-xs"
                     >
                       View

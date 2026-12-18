@@ -1,9 +1,16 @@
 import { Router } from "express";
+import type { StoreSortOption } from "@etukas/shared";
 import { prisma } from "../../config/prisma.js";
 import { calculateDistanceKm, isMissingColumnError, parseCoordinate } from "../../utils/geo.js";
 import { HttpError, sendOk } from "../../utils/http.js";
+import { rankNearbyStores } from "../ranking/ranking.service.js";
 
 export const storesRouter = Router();
+
+function parseStoreSort(raw: unknown): StoreSortOption {
+  if (raw === "nearest" || raw === "top_rated" || raw === "recommended") return raw;
+  return "recommended";
+}
 
 storesRouter.get("/", async (_req, res, next) => {
   try {
@@ -26,6 +33,19 @@ storesRouter.get("/nearby", async (req, res, next) => {
     const city = typeof req.query.city === "string" && req.query.city.trim() !== "" ? req.query.city.trim() : undefined;
     const customerLat = parseCoordinate(req.query.latitude);
     const customerLng = parseCoordinate(req.query.longitude);
+    const sort = parseStoreSort(req.query.sort);
+
+    const sellerSelect = {
+      businessName: true,
+      verificationStatus: true,
+      verifiedAt: true,
+      isSuspended: true,
+      fraudFlagged: true
+    };
+    const legacySellerSelect = {
+      businessName: true,
+      verificationStatus: true
+    };
 
     if (customerLat !== null && customerLng !== null) {
       let allStores: any[];
@@ -33,22 +53,30 @@ storesRouter.get("/nearby", async (req, res, next) => {
         allStores = await prisma.store.findMany({
           where: { isActive: true, sellerProfile: { verificationStatus: "APPROVED" } },
           include: {
-            sellerProfile: { select: { businessName: true, verificationStatus: true } },
-            storeProducts: { where: { isActive: true }, select: { deliveryRadiusKm: true } }
+            sellerProfile: { select: sellerSelect },
+            storeProducts: { where: { isActive: true, stockQuantity: { gt: 0 } }, select: { deliveryRadiusKm: true } }
           }
         });
       } catch (err) {
-        if (!isMissingColumnError(err, "deliveryRadiusKm")) throw err;
+        if (
+          !isMissingColumnError(err, "deliveryRadiusKm") &&
+          !isMissingColumnError(err, "verified_at") &&
+          !isMissingColumnError(err, "is_suspended") &&
+          !isMissingColumnError(err, "fraud_flagged")
+        ) {
+          throw err;
+        }
         allStores = await prisma.store.findMany({
           where: { isActive: true, sellerProfile: { verificationStatus: "APPROVED" } },
           include: {
-            sellerProfile: { select: { businessName: true, verificationStatus: true } }
+            sellerProfile: { select: legacySellerSelect }
           }
         });
       }
 
-      const nearby = allStores
+      const nearbyCandidates = allStores
         .map(({ storeProducts, ...store }) => {
+          if (store.sellerProfile?.isSuspended) return null;
           const sLat = parseCoordinate(store.latitude);
           const sLng = parseCoordinate(store.longitude);
           // Effective store reach is the max of its serviceRadiusKm and any active product's deliveryRadiusKm
@@ -77,30 +105,55 @@ storesRouter.get("/nearby", async (req, res, next) => {
             inRange: cityMatches
           };
         })
-        .filter((s) => s.inRange)
-        .sort((a, b) => (a.distanceKm ?? Number.POSITIVE_INFINITY) - (b.distanceKm ?? Number.POSITIVE_INFINITY))
-        .slice(0, 12)
+        .filter((s): s is NonNullable<typeof s> => Boolean(s && s.inRange))
         .map(({ inRange: _inRange, ...rest }) => rest);
 
-      return sendOk(res, nearby, 200, { provider: "geo", city: city || "Nearby" });
+      const rankedNearby = await rankNearbyStores(nearbyCandidates, { sort });
+      return sendOk(res, rankedNearby.slice(0, 12), 200, { provider: "geo", city: city || "Nearby", sort });
     }
 
-    let stores = city
-      ? await prisma.store.findMany({
-          where: { isActive: true, city: { contains: city, mode: "insensitive" }, sellerProfile: { verificationStatus: "APPROVED" } },
-          include: { sellerProfile: { select: { businessName: true, verificationStatus: true } } },
-          take: 12
-        })
-      : [];
+    let stores: any[] = [];
+    try {
+      stores = city
+        ? await prisma.store.findMany({
+            where: { isActive: true, city: { contains: city, mode: "insensitive" }, sellerProfile: { verificationStatus: "APPROVED" } },
+            include: { sellerProfile: { select: sellerSelect } },
+            take: 24
+          })
+        : [];
 
-    if (stores.length === 0) {
-      stores = await prisma.store.findMany({
-        where: { isActive: true, sellerProfile: { verificationStatus: "APPROVED" } },
-        include: { sellerProfile: { select: { businessName: true, verificationStatus: true } } },
-        take: 12
-      });
+      if (stores.length === 0) {
+        stores = await prisma.store.findMany({
+          where: { isActive: true, sellerProfile: { verificationStatus: "APPROVED" } },
+          include: { sellerProfile: { select: sellerSelect } },
+          take: 24
+        });
+      }
+    } catch {
+      stores = city
+        ? await prisma.store.findMany({
+            where: { isActive: true, city: { contains: city, mode: "insensitive" }, sellerProfile: { verificationStatus: "APPROVED" } },
+            include: { sellerProfile: { select: legacySellerSelect } },
+            take: 24
+          })
+        : [];
+
+      if (stores.length === 0) {
+        stores = await prisma.store.findMany({
+          where: { isActive: true, sellerProfile: { verificationStatus: "APPROVED" } },
+          include: { sellerProfile: { select: legacySellerSelect } },
+          take: 24
+        });
+      }
     }
-    return sendOk(res, stores, 200, { provider: "manual", city: city || "All" });
+
+    const rankedStores = await rankNearbyStores(
+      stores
+        .filter((s) => !s.sellerProfile?.isSuspended)
+        .map((s) => ({ ...s, distanceKm: null as number | null })),
+      { sort }
+    );
+    return sendOk(res, rankedStores.slice(0, 12), 200, { provider: "manual", city: city || "All", sort });
   } catch (error) {
     next(error);
   }

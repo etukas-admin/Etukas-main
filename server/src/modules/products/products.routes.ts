@@ -17,6 +17,7 @@ import {
 } from "../../utils/geo.js";
 import { HttpError, sendOk } from "../../utils/http.js";
 import { loadOrders } from "../orders/orders.routes.js";
+import { rankProductListings } from "../ranking/ranking.service.js";
 import { resolveBricksListingMetadata } from "../bricks/bricks.store.js";
 import { resolveCementListingMetadata } from "../cement/cement.store.js";
 import {
@@ -323,6 +324,8 @@ productsRouter.get("/", async (req, res, next) => {
 
     const where = {
       isActive: true,
+      stockQuantity: { gt: 0 },
+      priceMinor: { gt: 0 },
       ...(query.storeId ? { storeId: query.storeId } : {}),
       store: {
         isActive: true,
@@ -358,7 +361,11 @@ productsRouter.get("/", async (req, res, next) => {
         include: {
           sellerProfile: {
             select: {
+              id: true,
               verificationStatus: true,
+              verifiedAt: true,
+              isSuspended: true,
+              fraudFlagged: true,
               gstin: true,
               crusherOrMdlLicense: true
             }
@@ -444,6 +451,10 @@ productsRouter.get("/", async (req, res, next) => {
       } catch (err) {
         if (
           !isMissingColumnError(err, "deliveryRadiusKm") &&
+          !isMissingColumnError(err, "verified_at") &&
+          !isMissingColumnError(err, "is_suspended") &&
+          !isMissingColumnError(err, "fraud_flagged") &&
+          !isMissingColumnError(err, "rate_confirmed_at") &&
           !isMissingSandSchemaError(err) &&
           !isMissingAggregatesSchemaError(err) &&
           !isMissingTilesSchemaError(err)
@@ -521,24 +532,24 @@ productsRouter.get("/", async (req, res, next) => {
             includesLongRangeManufacturers: false
           };
 
-      const finalItems = finalDeliverable.items;
-      if (query.sort === "relevance") {
-        finalItems.sort((a, b) => {
-          const distA = a.distanceKm ?? Number.POSITIVE_INFINITY;
-          const distB = b.distanceKm ?? Number.POSITIVE_INFINITY;
-          if (distA !== distB) return distA - distB;
-          return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-        });
-      }
+      const rankedItems = await rankProductListings(finalDeliverable.items, {
+        sort: query.sort,
+        categorySlug: query.category,
+        searchQuery: query.q,
+        page: query.page,
+        pageSize: query.pageSize,
+        skipPromotions: Boolean(query.storeId)
+      });
 
-      const total = finalItems.length;
-      const paged = finalItems.slice(skip, skip + query.pageSize);
+      const total = rankedItems.length;
+      const paged = rankedItems.slice(skip, skip + query.pageSize);
       const enrichedPaged = isAggregatesQuery ? await attachAlsoSuppliesSand(paged) : paged;
       return sendOk(res, enrichedPaged, 200, {
         page: query.page,
         pageSize: query.pageSize,
         total,
         radiusFiltered: true,
+        sort: query.sort,
         ...(isBricksQuery
           ? {
               appliedRadiusKm: finalDeliverable.appliedRadiusKm,
@@ -573,6 +584,10 @@ productsRouter.get("/", async (req, res, next) => {
       } catch (err) {
         if (
           !isMissingColumnError(err, "deliveryRadiusKm") &&
+          !isMissingColumnError(err, "verified_at") &&
+          !isMissingColumnError(err, "is_suspended") &&
+          !isMissingColumnError(err, "fraud_flagged") &&
+          !isMissingColumnError(err, "rate_confirmed_at") &&
           !isMissingSandSchemaError(err) &&
           !isMissingAggregatesSchemaError(err) &&
           !isMissingTilesSchemaError(err)
@@ -620,11 +635,30 @@ productsRouter.get("/", async (req, res, next) => {
           }
           return true;
         });
-      const total = filtered.length;
-      const paged = filtered.slice(skip, skip + query.pageSize);
+      const rankedFiltered = await rankProductListings(filtered, {
+        sort: query.sort,
+        categorySlug: query.category,
+        searchQuery: query.q,
+        page: query.page,
+        pageSize: query.pageSize,
+        skipPromotions: Boolean(query.storeId)
+      });
+      const total = rankedFiltered.length;
+      const paged = rankedFiltered.slice(skip, skip + query.pageSize);
       const enrichedPaged = isAggregatesQuery ? await attachAlsoSuppliesSand(paged) : paged;
-      return sendOk(res, enrichedPaged, 200, { page: query.page, pageSize: query.pageSize, total });
+      return sendOk(res, enrichedPaged, 200, {
+        page: query.page,
+        pageSize: query.pageSize,
+        total,
+        sort: query.sort
+      });
     }
+
+    const useRankedPool =
+      query.sort === "recommended" ||
+      query.sort === "relevance" ||
+      query.sort === "top_rated" ||
+      query.sort === "nearest";
 
     let items: any[];
     let total: number;
@@ -634,14 +668,18 @@ productsRouter.get("/", async (req, res, next) => {
           where,
           include,
           orderBy,
-          skip,
-          take: query.pageSize
+          skip: useRankedPool ? undefined : skip,
+          take: useRankedPool ? 120 : query.pageSize
         }),
         prisma.storeProduct.count({ where })
       ]);
     } catch (err) {
       if (
         !isMissingColumnError(err, "deliveryRadiusKm") &&
+        !isMissingColumnError(err, "verified_at") &&
+        !isMissingColumnError(err, "is_suspended") &&
+        !isMissingColumnError(err, "fraud_flagged") &&
+        !isMissingColumnError(err, "rate_confirmed_at") &&
         !isMissingSandSchemaError(err) &&
         !isMissingAggregatesSchemaError(err) &&
         !isMissingTilesSchemaError(err)
@@ -653,8 +691,8 @@ productsRouter.get("/", async (req, res, next) => {
           where,
           select: legacySelect,
           orderBy,
-          skip,
-          take: query.pageSize
+          skip: useRankedPool ? undefined : skip,
+          take: useRankedPool ? 120 : query.pageSize
         }),
         prisma.storeProduct.count({ where })
       ]);
@@ -673,10 +711,28 @@ productsRouter.get("/", async (req, res, next) => {
       };
     });
 
+    const rankedFormatted = await rankProductListings(formatted, {
+      sort: query.sort,
+      categorySlug: query.category,
+      searchQuery: query.q,
+      page: query.page,
+      pageSize: query.pageSize,
+      skipPromotions: Boolean(query.storeId)
+    });
+
+    const pagedFormatted = useRankedPool
+      ? rankedFormatted.slice(skip, skip + query.pageSize)
+      : rankedFormatted;
+
     const enrichedFormatted = isAggregatesQuery
-      ? await attachAlsoSuppliesSand(formatted)
-      : formatted;
-    return sendOk(res, enrichedFormatted, 200, { page: query.page, pageSize: query.pageSize, total });
+      ? await attachAlsoSuppliesSand(pagedFormatted)
+      : pagedFormatted;
+    return sendOk(res, enrichedFormatted, 200, {
+      page: query.page,
+      pageSize: query.pageSize,
+      total: useRankedPool ? rankedFormatted.length : total,
+      sort: query.sort
+    });
   } catch (error) {
     next(error);
   }

@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   DEFAULT_AD_BANNER_PAGE_KEY,
-  type AdBannerPageKey
+  type AdBannerPageKey,
+  type ProductSortOption,
+  type StoreSortOption
 } from "@etukas/shared";
 import { marketplaceApi } from "../services/api";
 import { queryKeys } from "../lib/queryKeys";
@@ -26,7 +28,7 @@ export function useProducts(
     city?: string;
     pageSize?: number;
     q?: string;
-    sort?: "relevance" | "price_asc" | "price_desc" | "newest";
+    sort?: ProductSortOption;
     latitude?: number;
     longitude?: number;
   },
@@ -52,11 +54,38 @@ export function useProduct(
   });
 }
 
-export function useStores(params?: { city?: string; latitude?: number; longitude?: number }) {
+export function useStores(params?: {
+  city?: string;
+  latitude?: number;
+  longitude?: number;
+  sort?: StoreSortOption;
+}) {
   return useQuery({
     queryKey: queryKeys.stores.nearby(params),
     queryFn: ({ signal }) => marketplaceApi.stores(params, { signal }),
     staleTime: 5 * 60 * 1000 // 5 minutes
+  });
+}
+
+export function useComplementarySuggestions(
+  params: {
+    sourceCategory?: string;
+    sourceCategories?: string[];
+    excludeProductIds?: string[];
+    cartStoreIds?: string[];
+    latitude?: number;
+    longitude?: number;
+    city?: string;
+    limit?: number;
+  },
+  options?: { enabled?: boolean }
+) {
+  const hasSource = Boolean(params.sourceCategory || params.sourceCategories?.length);
+  return useQuery({
+    queryKey: queryKeys.ranking.suggestions(params),
+    queryFn: ({ signal }) => marketplaceApi.rankingSuggestions(params, { signal }),
+    enabled: (options?.enabled ?? true) && hasSource,
+    staleTime: 2 * 60 * 1000
   });
 }
 

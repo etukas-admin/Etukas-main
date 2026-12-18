@@ -59,7 +59,21 @@ import type {
   AdminDeviceAnalyticsItem,
   AdminTopPageItem,
   AdminRecentVisitItem,
-  AdminAnalyticsResponse
+  AdminAnalyticsResponse,
+  ProductSortOption,
+  StoreSortOption,
+  ProductRankingMeta,
+  SellerRankingMeta,
+  ComplementarySuggestionItem,
+  ComplementarySuggestionsResponse,
+  SellerVisibilityScoreResponse,
+  RankingWeightPreset,
+  RankingWeightUpdateInput,
+  AdminSellerSubscriptionRecord,
+  AdminPromotionCampaignRecord,
+  AdminCrossSellRuleRecord,
+  SubscriptionTier,
+  CampaignPlacement
 } from "@etukas/shared";
 
 export type {
@@ -87,7 +101,21 @@ export type {
   AdminDeviceAnalyticsItem,
   AdminTopPageItem,
   AdminRecentVisitItem,
-  AdminAnalyticsResponse
+  AdminAnalyticsResponse,
+  ProductSortOption,
+  StoreSortOption,
+  ProductRankingMeta,
+  SellerRankingMeta,
+  ComplementarySuggestionItem,
+  ComplementarySuggestionsResponse,
+  SellerVisibilityScoreResponse,
+  RankingWeightPreset,
+  RankingWeightUpdateInput,
+  AdminSellerSubscriptionRecord,
+  AdminPromotionCampaignRecord,
+  AdminCrossSellRuleRecord,
+  SubscriptionTier,
+  CampaignPlacement
 };
 
 export function normalizeApiBase(rawUrl?: string): string {
@@ -422,7 +450,7 @@ export type ProductListParams = {
   city?: string;
   pageSize?: number;
   q?: string;
-  sort?: "relevance" | "price_asc" | "price_desc" | "newest";
+  sort?: ProductSortOption;
   latitude?: number;
   longitude?: number;
 };
@@ -475,11 +503,15 @@ export const marketplaceApi = {
   },
   getProductReviews: (productId: string, options?: RequestOptions) =>
     api<ProductReviewsResult>(`/products/${encodeURIComponent(productId)}/reviews`, { signal: options?.signal }),
-  stores: (params?: { city?: string; latitude?: number; longitude?: number }, options?: RequestOptions) => {
+  stores: (
+    params?: { city?: string; latitude?: number; longitude?: number; sort?: StoreSortOption },
+    options?: RequestOptions
+  ) => {
     const query = new URLSearchParams();
     if (params?.city) query.set("city", params.city);
     if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
     if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    if (params?.sort) query.set("sort", params.sort);
     const qs = query.toString();
     return api<Store[]>(qs ? `/stores/nearby?${qs}` : "/stores/nearby", { signal: options?.signal });
   },
@@ -562,6 +594,135 @@ export const marketplaceApi = {
   adminAnalytics: (range: AdminAnalyticsRange = "30d", options?: RequestOptions) =>
     api<AdminAnalyticsResponse>(`/admin/analytics?range=${encodeURIComponent(range)}`, {
       signal: options?.signal
+    }),
+  rankingSuggestions: (
+    params: {
+      sourceCategory?: string;
+      sourceCategories?: string[];
+      excludeProductIds?: string[];
+      cartStoreIds?: string[];
+      latitude?: number;
+      longitude?: number;
+      city?: string;
+      limit?: number;
+    },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params.sourceCategory) query.set("sourceCategory", params.sourceCategory);
+    if (params.sourceCategories?.length) {
+      query.set("sourceCategories", params.sourceCategories.join(","));
+    }
+    if (params.excludeProductIds?.length) {
+      query.set("excludeProductIds", params.excludeProductIds.join(","));
+    }
+    if (params.cartStoreIds?.length) {
+      query.set("cartStoreIds", params.cartStoreIds.join(","));
+    }
+    if (params.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params.longitude !== undefined) query.set("longitude", String(params.longitude));
+    if (params.city) query.set("city", params.city);
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    return api<ComplementarySuggestionsResponse>(`/ranking/suggestions?${query.toString()}`, {
+      signal: options?.signal
+    });
+  },
+  logRankingEvents: (
+    events: Array<{
+      eventType: "IMPRESSION" | "CLICK" | "ADD_TO_CART" | "ORDER_PLACED" | "ORDER_CANCELLED";
+      visitorId?: string | null;
+      sessionKey?: string | null;
+      storeProductId?: string | null;
+      storeId?: string | null;
+      campaignId?: string | null;
+      categorySlug?: string | null;
+      surface?: "products" | "search" | "cement_hub" | "tmt_hub" | "bricks_hub" | "cross_sell" | "stores";
+      position?: number | null;
+      isPromoted?: boolean;
+      organicScore?: number | null;
+      distanceKm?: number | null;
+      landedPriceMinor?: number | null;
+    }>
+  ) =>
+    api<{ recorded: number }>("/ranking/events", {
+      method: "POST",
+      body: JSON.stringify({ events })
+    }).catch(() => ({ recorded: 0 })),
+  sellerVisibilityScore: (options?: RequestOptions) =>
+    api<SellerVisibilityScoreResponse>("/seller/visibility-score", { signal: options?.signal }),
+  sellerConfirmRates: () =>
+    api<{ updatedCount: number; confirmedAt: string }>("/seller/products/confirm-rates", {
+      method: "POST"
+    }),
+  adminRankingWeights: (options?: RequestOptions) =>
+    api<RankingWeightPreset[]>("/admin/ranking/weights", { signal: options?.signal }),
+  adminUpdateRankingWeight: (presetKey: string, body: RankingWeightUpdateInput) =>
+    api<RankingWeightPreset>(`/admin/ranking/weights/${encodeURIComponent(presetKey)}`, {
+      method: "PUT",
+      body: JSON.stringify(body)
+    }),
+  adminSubscriptions: (options?: RequestOptions) =>
+    api<AdminSellerSubscriptionRecord[]>("/admin/ranking/subscriptions", { signal: options?.signal }),
+  adminAssignSubscription: (body: {
+    sellerProfileId: string;
+    tier: SubscriptionTier;
+    startsAt?: string;
+    endsAt: string;
+    paymentReference?: string | null;
+    notes?: string | null;
+  }) =>
+    api("/admin/ranking/subscriptions", { method: "POST", body: JSON.stringify(body) }),
+  adminUpdateSubscriptionStatus: (id: string, body: { status?: string; endsAt?: string }) =>
+    api(`/admin/ranking/subscriptions/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body)
+    }),
+  adminCampaigns: (options?: RequestOptions) =>
+    api<AdminPromotionCampaignRecord[]>("/admin/ranking/campaigns", { signal: options?.signal }),
+  adminCreateCampaign: (body: {
+    sellerProfileId: string;
+    storeId: string;
+    storeProductId?: string | null;
+    categorySlug?: string | null;
+    placement: CampaignPlacement;
+    title?: string | null;
+    offerText?: string | null;
+    badgeLabel?: "Featured" | "Sponsored";
+    targetRadiusKm?: number;
+    startsAt?: string;
+    endsAt: string;
+  }) =>
+    api("/admin/ranking/campaigns", { method: "POST", body: JSON.stringify(body) }),
+  adminUpdateCampaign: (id: string, body: { status?: string; endsAt?: string }) =>
+    api(`/admin/ranking/campaigns/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body)
+    }),
+  adminDeleteCampaign: (id: string) =>
+    api<{ id: string; deleted: boolean }>(`/admin/ranking/campaigns/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    }),
+  adminCrossSellRules: (options?: RequestOptions) =>
+    api<AdminCrossSellRuleRecord[]>("/admin/ranking/cross-sell", { signal: options?.signal }),
+  adminUpsertCrossSellRule: (body: {
+    sourceCategorySlug: string;
+    targetCategorySlug: string;
+    priority: number;
+    reasonLabel: string;
+    isActive: boolean;
+  }) =>
+    api("/admin/ranking/cross-sell", { method: "POST", body: JSON.stringify(body) }),
+  adminUpdateCrossSellRule: (
+    id: string,
+    body: { priority?: number; reasonLabel?: string; isActive?: boolean }
+  ) =>
+    api(`/admin/ranking/cross-sell/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body)
+    }),
+  adminDeleteCrossSellRule: (id: string) =>
+    api<{ id: string; deleted: boolean }>(`/admin/ranking/cross-sell/${encodeURIComponent(id)}`, {
+      method: "DELETE"
     }),
   adminSellerEnquiries: (options?: RequestOptions) => api<SellerEnquiry[]>("/admin/seller-enquiries", { signal: options?.signal }),
   adminSellerEnquiry: (id: string, options?: RequestOptions) => api<SellerEnquiry>(`/admin/seller-enquiries/${encodeURIComponent(id)}`, { signal: options?.signal }),
@@ -1181,6 +1342,7 @@ export type Store = {
   serviceRadiusKm: number;
   distanceKm?: number | null;
   sellerProfile?: { businessName: string; verificationStatus: string };
+  ranking?: SellerRankingMeta;
 };
 
 export type ProductsResponseMeta = {
@@ -1212,6 +1374,7 @@ export type StoreProduct = {
   };
   updatedAt?: string;
   store: Store;
+  ranking?: ProductRankingMeta;
   conceptGroupItems?: StoreProduct[];
   product: {
     id: string;

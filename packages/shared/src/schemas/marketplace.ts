@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PRODUCT_SORT_OPTIONS } from "../ranking.js";
 
 export const paginationSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
@@ -12,7 +13,7 @@ export const productQuerySchema = paginationSchema.extend({
   brand: z.string().trim().optional(),
   storeId: z.string().trim().optional(),
   city: z.string().trim().optional(),
-  sort: z.enum(["relevance", "price_asc", "price_desc", "newest"]).default("relevance"),
+  sort: z.enum(PRODUCT_SORT_OPTIONS).default("recommended"),
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional()
 });

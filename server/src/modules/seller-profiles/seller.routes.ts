@@ -96,6 +96,8 @@ import {
   resolveTileMarbleListingMetadata,
   saveFallbackTileMarbleListing
 } from "../tiles/tiles.store.js";
+import { computeSellerVisibilitySummary, emptySellerMetrics } from "../ranking/ranking.math.js";
+import { loadSellerMetricsMap, refreshSellerMetricsSnapshot } from "../ranking/seller-metrics.service.js";
 
 export const sellerRouter = Router();
 sellerRouter.use(requireAuth, requireRole(Role.SELLER, Role.MANUFACTURER, Role.ADMIN));
@@ -3799,3 +3801,121 @@ sellerRouter.patch(
     }
   }
 );
+
+/**
+ * GET /api/v1/seller/visibility-score
+ * Returns Seller Visibility Score (0-100) + 3 Red/Amber/Green indicators + subscription summary.
+ */
+sellerRouter.get("/visibility-score", async (req, res, next) => {
+  try {
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const primaryStoreId = profile.stores?.[0]?.id;
+    const d7 = new Date(Date.now() - 7 * 86_400_000);
+
+    let totalActiveListings = 0;
+    let staleListingsCount = 0;
+    let metrics = emptySellerMetrics(primaryStoreId || profile.id, profile.id);
+    let subscriptionSummary: {
+      tier: "BASIC" | "PRO" | "PRO_ULTRA" | "FREE";
+      status: string;
+      endsAt: string | null;
+      impressionsCount: number;
+      clicksCount: number;
+    } = {
+      tier: "FREE",
+      status: "ORGANIC_ONLY",
+      endsAt: null,
+      impressionsCount: 0,
+      clicksCount: 0
+    };
+
+    if (primaryStoreId && !(profile as any).isTechnician) {
+      try {
+        const [listings, metricsMap, activeSub, campaigns] = await Promise.all([
+          prisma.storeProduct.findMany({
+            where: { storeId: primaryStoreId, isActive: true, stockQuantity: { gt: 0 } },
+            select: { rateConfirmedAt: true, updatedAt: true }
+          }),
+          loadSellerMetricsMap([primaryStoreId]),
+          prisma.sellerSubscription.findFirst({
+            where: {
+              sellerProfileId: profile.id,
+              status: "ACTIVE",
+              endsAt: { gt: new Date() }
+            },
+            orderBy: { endsAt: "desc" }
+          }),
+          prisma.promotionCampaign.findMany({
+            where: { sellerProfileId: profile.id },
+            select: { impressionsCount: true, clicksCount: true }
+          })
+        ]);
+
+        totalActiveListings = listings.length;
+        staleListingsCount = listings.filter((l) => (l.rateConfirmedAt ?? l.updatedAt) < d7).length;
+        metrics = metricsMap.get(primaryStoreId) ?? metrics;
+
+        if (activeSub) {
+          subscriptionSummary = {
+            tier: activeSub.tier,
+            status: activeSub.status,
+            endsAt: activeSub.endsAt.toISOString(),
+            impressionsCount: campaigns.reduce((s, c) => s + c.impressionsCount, 0),
+            clicksCount: campaigns.reduce((s, c) => s + c.clicksCount, 0)
+          };
+        }
+      } catch {
+        // Fallback cleanly when new columns/tables are not yet migrated
+      }
+    }
+
+    return sendOk(
+      res,
+      computeSellerVisibilitySummary({
+        metrics,
+        staleListingsCount,
+        totalActiveListings,
+        subscription: subscriptionSummary
+      })
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/v1/seller/products/confirm-rates
+ * One-tap daily rate & stock confirmation boosting Price & Stock Freshness.
+ */
+sellerRouter.post("/products/confirm-rates", async (req, res, next) => {
+  try {
+    const profile = await sellerProfile(req.user!.id, req.user?.email);
+    const storeIds = (profile.stores ?? []).map((s: { id: string }) => s.id).filter(Boolean);
+    if (storeIds.length === 0) {
+      return sendOk(res, { updatedCount: 0, confirmedAt: new Date().toISOString() });
+    }
+
+    const now = new Date();
+    let updatedCount = 0;
+    try {
+      const resUpdate = await prisma.storeProduct.updateMany({
+        where: { storeId: { in: storeIds }, isActive: true },
+        data: { rateConfirmedAt: now }
+      });
+      updatedCount = resUpdate.count;
+      for (const sid of storeIds) {
+        void refreshSellerMetricsSnapshot(sid);
+      }
+    } catch {
+      const resFallback = await prisma.storeProduct.updateMany({
+        where: { storeId: { in: storeIds }, isActive: true },
+        data: { updatedAt: now }
+      });
+      updatedCount = resFallback.count;
+    }
+
+    return sendOk(res, { updatedCount, confirmedAt: now.toISOString() });
+  } catch (error) {
+    next(error);
+  }
+});

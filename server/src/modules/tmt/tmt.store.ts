@@ -19,6 +19,7 @@ import {
 } from "@etukas/shared";
 import { prisma } from "../../config/prisma.js";
 import { evaluateProductDeliveryRange } from "../../utils/geo.js";
+import { sortCategoryOffersByScore } from "../ranking/ranking.service.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -352,13 +353,12 @@ export async function getMergedTmtBrands(filters?: {
     usedSlugs.add(master.slug);
     const matchingLive = liveBySlug.get(master.slug) ?? [];
     if (matchingLive.length > 0) {
-      // Pick closest or lowest-rate live yard offer for the brand card
-      const preferred = [...matchingLive].sort((a, b) => {
-        const distA = a.distance_km ?? Number.POSITIVE_INFINITY;
-        const distB = b.distance_km ?? Number.POSITIVE_INFINITY;
-        if (distA !== distB) return distA - distB;
-        return a.base_rate_per_ton_inr - b.base_rate_per_ton_inr;
-      })[0];
+      // Pick best locally ranked live yard offer for the brand card
+      const ranked = await sortCategoryOffersByScore(matchingLive, {
+        categorySlug: TMT_CATEGORY_SLUG,
+        getPriceInr: (o) => o.base_rate_per_ton_inr
+      });
+      const preferred = ranked[0];
 
       const unionGrades = Array.from(
         new Set([...master.available_grades, ...matchingLive.map((o) => o.default_grade)])

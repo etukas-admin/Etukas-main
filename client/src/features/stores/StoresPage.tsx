@@ -1,15 +1,23 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, MapPin, Store as StoreIcon, Truck } from "lucide-react";
+import { CheckCircle2, MapPin, Sparkles, Star, Store as StoreIcon, Truck } from "lucide-react";
 import { useStores } from "../../hooks/useMarketplace";
 import { recordRecentlyViewedStore } from "../account";
 import { ADDRESS_CHANGE_EVENT, getSelectedAddress } from "../location/locationStore";
 import { LocationRefreshingOverlay } from "../location/LocationRefreshingOverlay";
 
+type StoreSortOption = "recommended" | "nearest" | "top_rated";
+
 export function StoresPage() {
   const [address, setAddress] = useState(getSelectedAddress);
+  const [sortBy, setSortBy] = useState<StoreSortOption>("recommended");
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const stores = useStores({ city: address.city || address.district });
+  const stores = useStores({
+    city: address.city || address.district,
+    latitude: address.latitude,
+    longitude: address.longitude,
+    sort: sortBy
+  });
 
   useEffect(() => {
     const handleAddressChange = () => {
@@ -61,34 +69,83 @@ export function StoresPage() {
         </Link>
       </div>
 
-      <div className="mb-6">
-        <h1 className="text-3xl font-extrabold">Nearby Verified Stores</h1>
-        <p className="mt-1 text-sm text-gray-600">
-          Showing verified material suppliers, dealers, and depots serving {address.city || "your area"}.
-        </p>
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-3xl font-extrabold">Nearby Verified Stores</h1>
+          <p className="mt-1 text-sm text-gray-600">
+            Showing verified material suppliers, dealers, and depots serving {address.city || "your area"}.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {([
+            { id: "recommended", label: "Recommended" },
+            { id: "nearest", label: "Nearest" },
+            { id: "top_rated", label: "Top Rated" }
+          ] as const).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setSortBy(opt.id)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                sortBy === opt.id
+                  ? "bg-etukas-black text-white shadow-xs"
+                  : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
         {stores.data?.map((store) => (
-          <article key={store.id} className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm hover:border-etukas-red/40 hover:shadow-md transition">
+          <article
+            key={store.id}
+            className={`rounded-2xl border bg-white p-5 shadow-sm transition hover:border-etukas-red/40 hover:shadow-md ${
+              store.ranking?.isFeatured ? "border-amber-200 ring-1 ring-amber-100" : "border-gray-200"
+            }`}
+          >
             <div className="flex items-start justify-between gap-2">
-              <h2 className="text-base font-extrabold text-gray-900">{store.name}</h2>
+              <div>
+                {store.ranking?.isFeatured && (
+                  <span className="mb-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                    <Sparkles size={10} /> Featured Partner
+                  </span>
+                )}
+                <h2 className="text-base font-extrabold text-gray-900">{store.name}</h2>
+              </div>
               {store.sellerProfile?.verificationStatus === "APPROVED" && (
-                <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">
                   <CheckCircle2 size={11} /> VERIFIED
                 </span>
               )}
             </div>
 
-            <p className="mt-2 flex items-center gap-1.5 text-xs text-gray-600">
-              <MapPin size={14} className="text-etukas-red shrink-0" />
-              <span>{store.city}, {store.state}</span>
-            </p>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
+              <p className="flex items-center gap-1.5">
+                <MapPin size={14} className="text-etukas-red shrink-0" />
+                <span>{store.city}, {store.state}</span>
+              </p>
+              {store.ranking && store.ranking.reviewsCount > 0 && store.ranking.verifiedRating != null && (
+                <span className="inline-flex items-center gap-1 font-bold text-amber-700">
+                  <Star size={12} className="fill-amber-400 text-amber-400" />
+                  {store.ranking.verifiedRating.toFixed(1)} ({store.ranking.reviewsCount})
+                </span>
+              )}
+            </div>
 
             <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-3 text-xs text-gray-500">
-              <span className="flex items-center gap-1">
-                <Truck size={13} className="text-stone-700" />
-                <span>Radius: {store.serviceRadiusKm ?? 25} km</span>
+              <span className="flex items-center gap-2">
+                <span className="flex items-center gap-1">
+                  <Truck size={13} className="text-stone-700" />
+                  <span>Radius: {store.serviceRadiusKm ?? 25} km</span>
+                </span>
+                {store.distanceKm != null && (
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                    {store.distanceKm.toFixed(1)} km away
+                  </span>
+                )}
               </span>
               <Link
                 to={`/products?q=${encodeURIComponent(store.name)}`}

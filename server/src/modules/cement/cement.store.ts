@@ -17,6 +17,7 @@ import {
 import { prisma } from "../../config/prisma.js";
 import { isMissingTmtSchemaError } from "../tmt/tmt.store.js";
 import { evaluateProductDeliveryRange } from "../../utils/geo.js";
+import { sortCategoryOffersByScore } from "../ranking/ranking.service.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -326,26 +327,22 @@ export async function getMergedCementBrands(filters?: {
   const partnerListings: CementBrandCatalogItem[] = [];
   for (const offers of liveBySlug.values()) {
     if (offers.length === 0) continue;
-    const preferred = [...offers].sort((a, b) => {
-      const distA = a.distance_km ?? Number.POSITIVE_INFINITY;
-      const distB = b.distance_km ?? Number.POSITIVE_INFINITY;
-      if (distA !== distB) return distA - distB;
-      return a.starting_price_per_bag_inr - b.starting_price_per_bag_inr;
-    })[0];
-    partnerListings.push(preferred);
+    const sorted = await sortCategoryOffersByScore(offers, {
+      categorySlug: CEMENT_CATEGORY_SLUG,
+      getPriceInr: (o) => o.starting_price_per_bag_inr
+    });
+    partnerListings.push(sorted[0]);
   }
 
-  partnerListings.sort((a, b) => {
-    const distA = a.distance_km ?? Number.POSITIVE_INFINITY;
-    const distB = b.distance_km ?? Number.POSITIVE_INFINITY;
-    if (distA !== distB) return distA - distB;
-    return a.starting_price_per_bag_inr - b.starting_price_per_bag_inr;
+  const rankedPartnerListings = await sortCategoryOffersByScore(partnerListings, {
+    categorySlug: CEMENT_CATEGORY_SLUG,
+    getPriceInr: (o) => o.starting_price_per_bag_inr
   });
 
   const qLower = filters?.q?.trim().toLowerCase() ?? "";
   const stage: CementStageFilter = filters?.stage ?? "all";
 
-  return partnerListings.filter((brand) => {
+  return rankedPartnerListings.filter((brand) => {
     if (filters?.tier && filters.tier !== "all" && brand.tier !== filters.tier) {
       return false;
     }
@@ -376,11 +373,9 @@ export async function getCementBrandDetail(
     return null;
   }
 
-  const sortedOffers = [...matchingOffers].sort((a, b) => {
-    const distA = a.distance_km ?? Number.POSITIVE_INFINITY;
-    const distB = b.distance_km ?? Number.POSITIVE_INFINITY;
-    if (distA !== distB) return distA - distB;
-    return a.starting_price_per_bag_inr - b.starting_price_per_bag_inr;
+  const sortedOffers = await sortCategoryOffersByScore(matchingOffers, {
+    categorySlug: CEMENT_CATEGORY_SLUG,
+    getPriceInr: (o) => o.starting_price_per_bag_inr
   });
 
   return {

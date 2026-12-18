@@ -36,10 +36,12 @@ import { prisma } from "../../config/prisma.js";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { HttpError, sendOk } from "../../utils/http.js";
 import { adminAnalyticsRouter } from "../analytics/analytics.routes.js";
+import { adminRankingRouter } from "../ranking/ranking.routes.js";
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole(Role.ADMIN));
 adminRouter.use(adminAnalyticsRouter);
+adminRouter.use(adminRankingRouter);
 
 adminRouter.get("/dashboard", async (_req, res, next) => {
   try {
@@ -702,6 +704,9 @@ adminRouter.patch("/sellers/:id/status", async (req, res, next) => {
             where: { id: existingProfile.id },
             data: {
               verificationStatus: status,
+              ...(status === VerificationStatus.APPROVED && !existingProfile.verifiedAt
+                ? { verifiedAt: new Date() }
+                : {}),
               rejectionReason: status === VerificationStatus.REJECTED ? rejectionReason ?? null : null
             }
           });
