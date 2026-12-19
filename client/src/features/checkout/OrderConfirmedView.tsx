@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, Copy, Check, MapPin, Phone, ShoppingBag, ArrowRight, Info } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Copy, Check, MapPin, Phone, ShoppingBag, ArrowRight, Info } from "lucide-react";
 import type { OrderRecord } from "../../services/api";
 import { DeliveryStepsTracker, canCustomerCancelOrder } from "./DeliveryStepsTracker";
 import { formatMoney } from "../../lib/utils";
@@ -28,7 +28,24 @@ export function OrderConfirmedView({
   };
 
   return (
-    <div className="mx-auto max-w-3xl px-3 py-6 sm:px-4 sm:py-10 space-y-6">
+    <div className="min-h-screen bg-[#f1f2f4] pb-10">
+      {/* Minimal Sticky Top Bar (main site header hidden on order confirmation) */}
+      <header className="sticky top-0 z-40 border-b border-gray-200 bg-white shadow-2xs">
+        <div className="mx-auto flex max-w-3xl items-center justify-between px-3 py-3 sm:px-4">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs sm:text-sm font-bold text-gray-800 hover:bg-gray-100 active:scale-95 transition"
+          >
+            <ArrowLeft size={18} />
+            <span>Home</span>
+          </Link>
+          <span className="font-mono text-xs font-black tracking-wide text-etukas-red uppercase">
+            Etukas Order
+          </span>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-3xl px-3 py-6 sm:px-4 sm:py-10 space-y-6">
       {/* ─── Hero Success Banner ─── */}
       <div className="rounded-3xl border border-emerald-200 bg-gradient-to-b from-emerald-50/80 to-white p-6 sm:p-8 text-center shadow-xs">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600 shadow-inner">
@@ -162,12 +179,13 @@ export function OrderConfirmedView({
           <span>Continue Shopping</span>
         </Link>
         <Link
-          to="/customer"
+          to="/orders"
           className="flex-1 flex items-center justify-center gap-2 rounded-2xl bg-etukas-red px-5 py-3 text-xs sm:text-sm font-black text-white shadow-md hover:bg-red-700 active:scale-95 transition"
         >
           <span>View in My Orders</span>
           <ArrowRight size={16} />
         </Link>
+      </div>
       </div>
     </div>
   );

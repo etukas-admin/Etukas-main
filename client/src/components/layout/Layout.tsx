@@ -86,16 +86,18 @@ export function Layout() {
   const showCategoryStrip =
     !isPartnerPage &&
     !isAboutPage &&
+    !isCheckoutPage &&
+    !isOrderPage &&
     !isCategoriesPage &&
     !isAccountHubPage &&
     !isAccountSubPage &&
     shouldShowCategoryStrip(location.pathname, location.search);
 
   useEffect(() => {
-    if (!showCategoryStrip || isPartnerPage || isAboutPage) {
+    if (!showCategoryStrip || isPartnerPage || isAboutPage || isCheckoutPage || isOrderPage) {
       setIsHeaderCompact(false);
     }
-  }, [showCategoryStrip, isPartnerPage, isAboutPage]);
+  }, [showCategoryStrip, isPartnerPage, isAboutPage, isCheckoutPage, isOrderPage]);
 
   return (
     <div
@@ -107,10 +109,10 @@ export function Layout() {
           : "bg-white pb-16 md:pb-0"
       }`}
     >
-      {/* Dynamic Header: Dedicated PartnerHeader for Partner pages, none on About Us (uses its own minimized header), desktop-only Header on mobile Categories & Account views */}
+      {/* Dynamic Header: Dedicated PartnerHeader for Partner pages, none on About Us / Checkout / Order Confirmed (they render minimal headers), desktop-only Header on mobile Categories & Account views */}
       {isPartnerPage ? (
         <PartnerHeader />
-      ) : isAboutPage ? null : isCategoriesPage || isAccountHubPage || isAccountSubPage ? (
+      ) : isAboutPage || isCheckoutPage || isOrderPage ? null : isCategoriesPage || isAccountHubPage || isAccountSubPage ? (
         <Header className="hidden md:block" onCompactChange={setIsHeaderCompact} />
       ) : (
         <Header onCompactChange={setIsHeaderCompact} />

@@ -1836,6 +1836,11 @@ ordersRouter.post("/", async (req, res, next) => {
         throw new HttpError(400, "INVALID_LISTING_PRICE", `Listing "${sp.product.name}" has an invalid price.`);
       }
 
+      const itemDiscountMinor =
+        !plumbingResolved && !special && !matchedVariant
+          ? Math.max(0, (sp.discountMinor ?? 0) * line.quantity)
+          : 0;
+
       validatedItems.push({
         id: `item-${Date.now()}-${idx}`,
         storeProductId: sp.id,
@@ -1850,7 +1855,7 @@ ordersRouter.post("/", async (req, res, next) => {
         quantity: line.quantity,
         priceMinor: unitPriceMinor,
         taxMinor: 0,
-        discountMinor: 0,
+        discountMinor: itemDiscountMinor,
         totalMinor: unitPriceMinor * line.quantity,
         imageUrl: sp.product.images?.[0]?.url || line.imageUrl,
         category: sp.product.category?.name || "Building Material",
@@ -2000,7 +2005,7 @@ ordersRouter.post("/", async (req, res, next) => {
 
           const subtotalMinor = storeSubtotals[i];
           const taxMinor = 0;
-          const discountMinor = 0;
+          const discountMinor = cleanItems.reduce((sum, it) => sum + (it.discountMinor ?? 0), 0);
           const deliveryChargeMinor = deliveryAllocations[i];
           const unloadingChargeMinor = unloadingMinorByStoreId.get(groupStoreId) ?? 0;
           const protectFeeMinor = protectAllocations[i];
@@ -2069,7 +2074,7 @@ ordersRouter.post("/", async (req, res, next) => {
                   quantity: it.quantity,
                   priceMinorSnapshot: it.priceMinor,
                   taxMinorSnapshot: 0,
-                  discountMinorSnapshot: 0,
+                  discountMinorSnapshot: it.discountMinor ?? 0,
                   totalMinorSnapshot: it.totalMinor
                 }))
               },

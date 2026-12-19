@@ -17,6 +17,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { useUpdateCartItem, useRemoveCartItem } from "./useCart";
 import { getProductImageUrl } from "../../services/api";
 import { formatMoney as fmtMoney } from "../../lib/utils";
+import { resolveItemUnitOriginalMinor } from "../checkout/checkoutUtils";
 import type { CartItemData } from "./cartTypes";
 import { cn } from "../../lib/utils";
 
@@ -188,7 +189,14 @@ export function CartItemCard({ item }: CartItemCardProps) {
                       unit: product.unit || "piece",
                       quantity: quantity,
                       priceMinor: priceMinor,
-                      originalPriceMinor: Math.round(priceMinor * 1.3),
+                      originalPriceMinor: resolveItemUnitOriginalMinor(
+                        priceMinor,
+                        storeProduct.discountMinor
+                      ),
+                      discountMinor: storeProduct.discountMinor ?? 0,
+                      minOrderQuantity: storeProduct.minOrderQuantity,
+                      stockQuantity: storeProduct.stockQuantity,
+                      deliveryEta: storeProduct.deliveryEta,
                       imageUrl: getProductImageUrl(product.images[0], product.id, FALLBACK_IMG),
                       category: product.category?.name || "Building Material",
                       storeId: store.id,

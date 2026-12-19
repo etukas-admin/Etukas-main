@@ -3,14 +3,8 @@ import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
-  CheckCircle2,
-  MapPin,
   Phone,
   ShieldCheck,
-  Truck,
-  Package,
-  Plus,
-  Minus,
   ChevronDown,
   ChevronUp,
   Tag,
@@ -20,18 +14,20 @@ import {
   Building2,
   Lock,
   Sparkles,
-  Info,
   Check,
   ShoppingBag,
-  Clock
+  Clock,
+  FileText
 } from "lucide-react";
 import {
+  AUTH_CHANGE_EVENT,
   marketplaceApi,
   getStoredUser,
   getProductImageUrl,
   type Cart,
   type OrderRecord,
-  type CheckoutInput
+  type CheckoutInput,
+  type User
 } from "../../services/api";
 import { useCartQuery } from "../cart/useCart";
 import { clearTmtCartBatches } from "../tmt/tmtCartStore";
@@ -41,43 +37,40 @@ import { clearCementCartBatches } from "../cement/cementCartStore";
 import { clearPlumbingCartBatches } from "../plumbing/plumbingCartStore";
 import { clearElectricalCartBatches } from "../electricals/electricalCartStore";
 import { clearPaintsCartBatches } from "../paints/paintsCartStore";
-import {
-  calculateBricksDeliveryChargeInr,
-  calculateUnloadingChargeInr,
-  getApplicableBulkSlab,
-  type BricksBulkSlab,
-  type BricksSubCategory,
-  type BricksUnloadingConfig
-} from "../../types/bricks";
-import {
-  calculateCementUnloadingInr,
-  getApplicableCementBulkSlab,
-  type CementBulkSlab,
-  type CementPackaging,
-  type CementUnloadingConfig,
-  type CementUnloadingFloor
-} from "../../types/cement";
 import { getSelectedAddress, DEFAULT_CONSTRUCTION_SITE, type DeliveryAddress } from "../location/locationStore";
-import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
+import { FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 import { formatMoney } from "../../lib/utils";
 import { OrderConfirmedView } from "./OrderConfirmedView";
+import { CheckoutItemCard } from "./CheckoutItemCard";
+import {
+  clearPendingCheckout,
+  computeCheckoutPricing,
+  isValidGstin,
+  normalizeCheckoutItem,
+  readPendingCheckout,
+  resolveItemUnitOriginalMinor,
+  savePendingCheckout,
+  type NormalizedCheckoutItem
+} from "./checkoutUtils";
 
 function mapDbCartItemToCheckoutItem(
   item: Cart["items"][number],
   selectedAddress: DeliveryAddress | null
-) {
-  return {
+): NormalizedCheckoutItem {
+  const unitPriceMinor = item.storeProduct.priceMinor;
+  const discountMinor = item.storeProduct.discountMinor ?? 0;
+  return normalizeCheckoutItem({
     id: item.id,
     storeProductId: item.storeProduct.id,
-    variantId: undefined as string | undefined,
-    variantLabel: undefined as string | undefined,
-    brandSlug: undefined as string | undefined,
-    grade: undefined as string | undefined,
     productName: item.storeProduct.product.name,
     unit: item.storeProduct.product.unit || "piece",
     quantity: item.quantity,
-    priceMinor: item.storeProduct.priceMinor,
-    originalPriceMinor: Math.round(item.storeProduct.priceMinor * 1.3),
+    priceMinor: unitPriceMinor,
+    originalPriceMinor: resolveItemUnitOriginalMinor(unitPriceMinor, discountMinor),
+    discountMinor,
+    minOrderQuantity: item.storeProduct.minOrderQuantity,
+    stockQuantity: item.storeProduct.stockQuantity,
+    deliveryEta: item.storeProduct.deliveryEta,
     imageUrl: getProductImageUrl(
       item.storeProduct.product.images?.[0],
       item.storeProduct.product.id,
@@ -87,25 +80,88 @@ function mapDbCartItemToCheckoutItem(
     storeId: item.storeProduct.store.id,
     storeName: item.storeProduct.store.name || "Etukas Verified Partner Store",
     ...buildBricksCheckoutFields(item.storeProduct, selectedAddress)
-  };
+  });
 }
 
 export function CheckoutPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const directItem = (location.state as any)?.directItem;
-  const stateCartItems = (location.state as any)?.cartItems;
-  const initialNotes = (location.state as any)?.initialNotes as string | undefined;
+  const routeState = (location.state as {
+    directItem?: any;
+    cartItems?: any[];
+    hasTmtItems?: boolean;
+    hasBricksItems?: boolean;
+    hasCementItems?: boolean;
+    hasPlumbingItems?: boolean;
+    hasElectricalItems?: boolean;
+    hasPaintItems?: boolean;
+    initialNotes?: string;
+  } | null) ?? null;
+
+  const hasRouteItems = Boolean(
+    routeState?.directItem ||
+      (Array.isArray(routeState?.cartItems) && routeState.cartItems.length > 0)
+  );
+  const restoredPending = useMemo(
+    () => (hasRouteItems ? null : readPendingCheckout()),
+    [hasRouteItems, location.state]
+  );
+
+  const directItem = routeState?.directItem ?? restoredPending?.directItem;
+  const stateCartItems =
+    Array.isArray(routeState?.cartItems) && routeState.cartItems.length > 0
+      ? routeState.cartItems
+      : restoredPending?.cartItems;
+  const checkoutFlags = {
+    hasTmtItems: Boolean(routeState?.hasTmtItems ?? restoredPending?.hasTmtItems),
+    hasBricksItems: Boolean(routeState?.hasBricksItems ?? restoredPending?.hasBricksItems),
+    hasCementItems: Boolean(routeState?.hasCementItems ?? restoredPending?.hasCementItems),
+    hasPlumbingItems: Boolean(routeState?.hasPlumbingItems ?? restoredPending?.hasPlumbingItems),
+    hasElectricalItems: Boolean(
+      routeState?.hasElectricalItems ?? restoredPending?.hasElectricalItems
+    ),
+    hasPaintItems: Boolean(routeState?.hasPaintItems ?? restoredPending?.hasPaintItems)
+  };
+  const initialNotes = (routeState?.initialNotes ?? restoredPending?.initialNotes) as
+    | string
+    | undefined;
+
   const queryClient = useQueryClient();
   const cartQuery = useCartQuery();
-  const storedUser = getStoredUser();
+  const [currentUser, setCurrentUser] = useState<User | null>(() => getStoredUser());
+
+  useEffect(() => {
+    const syncAuth = () => setCurrentUser(getStoredUser());
+    window.addEventListener(AUTH_CHANGE_EVENT, syncAuth);
+    return () => window.removeEventListener(AUTH_CHANGE_EVENT, syncAuth);
+  }, []);
+
+  // Persist pending checkout for guests so items survive /login and /register
+  useEffect(() => {
+    if (!currentUser && hasRouteItems) {
+      savePendingCheckout({
+        directItem: routeState?.directItem
+          ? normalizeCheckoutItem(routeState.directItem)
+          : undefined,
+        cartItems:
+          Array.isArray(routeState?.cartItems) && routeState.cartItems.length > 0
+            ? routeState.cartItems.map((it) => normalizeCheckoutItem(it))
+            : undefined,
+        ...checkoutFlags,
+        initialNotes
+      });
+    } else if (currentUser && hasRouteItems) {
+      clearPendingCheckout();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser, hasRouteItems, location.state]);
 
   // ─── Address State ───
   const initialAddress = useMemo(() => {
     const loc = getSelectedAddress() || DEFAULT_CONSTRUCTION_SITE;
     return {
-      contactName: storedUser?.name || loc.recipient || "",
-      mobile: storedUser?.mobile || "",
+      contactName: currentUser?.name || loc.recipient || "",
+      mobile: currentUser?.mobile || "",
       line1: loc.line1 || "",
       line2: loc.line2 || "",
       landmark: loc.landmark || "",
@@ -116,10 +172,20 @@ export function CheckoutPage() {
       latitude: loc.latitude,
       longitude: loc.longitude
     };
-  }, [storedUser]);
+  }, [currentUser]);
 
   const [address, setAddress] = useState(initialAddress);
   const [isEditingAddress, setIsEditingAddress] = useState(false);
+
+  // Fill blank contact details after sign-in
+  useEffect(() => {
+    if (!currentUser) return;
+    setAddress((prev) => ({
+      ...prev,
+      contactName: prev.contactName.trim() ? prev.contactName : currentUser.name || "",
+      mobile: prev.mobile.trim() ? prev.mobile : currentUser.mobile || ""
+    }));
+  }, [currentUser]);
 
   const isAddressComplete = Boolean(
     address.contactName.trim().length >= 2 &&
@@ -132,37 +198,18 @@ export function CheckoutPage() {
 
   // ─── Step State: 1 = Address, 2 = Confirm details, 3 = Payments ───
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(() =>
-    storedUser?.mobile && (getSelectedAddress()?.line1 || DEFAULT_CONSTRUCTION_SITE.line1) ? 2 : 1
+    currentUser?.mobile && (getSelectedAddress()?.line1 || DEFAULT_CONSTRUCTION_SITE.line1)
+      ? 2
+      : 1
   );
 
   // ─── Item Quantities State ───
-  const initialItems = useMemo(() => {
+  const initialItems = useMemo<NormalizedCheckoutItem[]>(() => {
     if (directItem) {
-      return [directItem];
+      return [normalizeCheckoutItem(directItem)];
     }
     if (stateCartItems && Array.isArray(stateCartItems) && stateCartItems.length > 0) {
-      return stateCartItems.map((item: any) => ({
-        id: item.id || `cart-${item.storeProduct?.id || Date.now()}`,
-        storeProductId: item.storeProductId || item.storeProduct?.id,
-        variantId: item.variantId,
-        variantLabel: item.variantLabel,
-        brandSlug: item.brandSlug,
-        grade: item.grade,
-        productName: item.productName || item.storeProduct?.product?.name || "Material",
-        unit: item.unit || item.storeProduct?.product?.unit || "piece",
-        quantity: item.quantity,
-        priceMinor: item.priceMinor || item.storeProduct?.priceMinor || 0,
-        originalPriceMinor: item.originalPriceMinor || Math.round((item.priceMinor || item.storeProduct?.priceMinor || 0) * 1.3),
-        imageUrl: item.imageUrl || item.storeProduct?.product?.images?.[0]?.url || FALLBACK_PRODUCT_IMAGE,
-        category: item.category || item.storeProduct?.product?.category?.name || "Building Material",
-        storeId: item.storeId || item.storeProduct?.store?.id || "",
-        storeName: item.storeName || item.storeProduct?.store?.name || "Etukas Verified Partner Store",
-        packaging: item.packaging as CementPackaging | undefined,
-        includeUnloading: item.includeUnloading as boolean | undefined,
-        unloadingFloor: item.unloadingFloor as CementUnloadingFloor | undefined,
-        upperFloorNumber: item.upperFloorNumber as number | undefined,
-        _batchPricing: item._batchPricing
-      }));
+      return stateCartItems.map((item: any) => normalizeCheckoutItem(item));
     }
     if (cartQuery.data && cartQuery.data.items.length > 0) {
       const selectedAddress = getSelectedAddress();
@@ -173,12 +220,12 @@ export function CheckoutPage() {
     return [];
   }, [cartQuery.data, directItem, stateCartItems]);
 
-  const [items, setItems] = useState(initialItems);
+  const [items, setItems] = useState<NormalizedCheckoutItem[]>(initialItems);
 
   // Sync items when cart data arrives (unless direct buy item or passed cart items were provided)
   useEffect(() => {
     if (directItem) {
-      setItems([directItem]);
+      setItems([normalizeCheckoutItem(directItem)]);
       return;
     }
     if (stateCartItems && Array.isArray(stateCartItems) && stateCartItems.length > 0) {
@@ -197,14 +244,22 @@ export function CheckoutPage() {
   const updateItemQty = (id: string, newQty: number) => {
     if (newQty < 1) return;
     setItems((prev) =>
-      prev.map((it) => (it.id === id ? { ...it, quantity: newQty } : it))
+      prev.map((it) => {
+        if (it.id !== id) return it;
+        const clamped =
+          it.stockQuantity !== undefined ? Math.min(newQty, it.stockQuantity) : newQty;
+        return { ...it, quantity: Math.max(1, clamped) };
+      })
     );
   };
 
-  // ─── GSTIN & Notes State ───
-  const [showGstinModal, setShowGstinModal] = useState(false);
+  // ─── GSTIN, Summary & Notes State ───
+  const [showGstinForm, setShowGstinForm] = useState(false);
+  const [gstinDraft, setGstinDraft] = useState("");
+  const [gstinError, setGstinError] = useState<string | null>(null);
   const [gstinNumber, setGstinNumber] = useState("");
   const [orderNotes, setOrderNotes] = useState(initialNotes || "");
+  const [showStep3Summary, setShowStep3Summary] = useState(false);
 
   // ─── Payment Selection State (COD Enabled & Active First!) ───
   const [selectedPayment, setSelectedPayment] = useState<
@@ -215,182 +270,17 @@ export function CheckoutPage() {
   // ─── Placed Order State ───
   const [placedOrder, setPlacedOrder] = useState<OrderRecord | null>(null);
 
-  const resolvedPricing = useMemo(() => {
-    const groupBySp = new Map<string, any[]>();
-    for (const it of items) {
-      if (!it.storeProductId || !it._batchPricing) continue;
-      const list = groupBySp.get(it.storeProductId) ?? [];
-      list.push(it);
-      groupBySp.set(it.storeProductId, list);
-    }
+  const resolvedPricing = useMemo(() => computeCheckoutPricing(items), [items]);
 
-    const effectivePriceByItemId = new Map<string, number>();
-    const canDecrementByItemId = new Map<string, boolean>();
-    let unloadingTotalMinor = 0;
-    let bricksDeliveryTotalMinor = 0;
-    const customDeliveryItemIds = new Set<string>();
-
-    for (const [, group] of groupBySp.entries()) {
-      const sampleMeta = group[0]._batchPricing;
-      if (sampleMeta?.kind === "bricks") {
-        const meta = sampleMeta as {
-          kind: "bricks";
-          subCategory: BricksSubCategory;
-          basePiecePriceInr: number;
-          blocksPerCbm: number;
-          moq: number;
-          moqUnit: "Bricks" | "CBM" | "Blocks";
-          bulkSlabs: BricksBulkSlab[];
-          unloading: BricksUnloadingConfig;
-          deliveryChargePerBrickPerKmInr?: number;
-          distanceKm?: number | null;
-        };
-        const totalPieces = group.reduce((s, x) => s + x.quantity, 0);
-        const totalCbm = Number(
-          group
-            .reduce(
-              (s, x) => s + x.quantity / Math.max(1, x._batchPricing?.blocksPerCbm || 450),
-              0
-            )
-            .toFixed(2)
-        );
-        const slab = getApplicableBulkSlab({
-          totalPieces,
-          totalCbm,
-          slabs: meta.bulkSlabs ?? []
-        });
-        const factor = slab ? 1 - slab.discount_percent / 100 : 1;
-
-        for (const it of group) {
-          const pieceRate = it._batchPricing.basePiecePriceInr;
-          effectivePriceByItemId.set(
-            it.id,
-            Math.max(1, Math.round(pieceRate * factor * 100))
-          );
-          const candidateQty = it.quantity - 1;
-          const nextTotalPieces = totalPieces - 1;
-          const nextTotalCbm = Number(
-            group
-              .reduce(
-                (s, x) =>
-                  s +
-                  (x.id === it.id ? candidateQty : x.quantity) /
-                    Math.max(1, x._batchPricing?.blocksPerCbm || 450),
-                0
-              )
-              .toFixed(2)
-          );
-          const moqOk =
-            meta.moqUnit === "CBM"
-              ? nextTotalCbm + 0.001 >= meta.moq
-              : nextTotalPieces >= meta.moq;
-          canDecrementByItemId.set(it.id, candidateQty >= 1 && moqOk);
-        }
-
-        if (group.some((x) => x.includeUnloading !== false) && meta.unloading?.mode === "extra") {
-          unloadingTotalMinor +=
-            calculateUnloadingChargeInr({
-              totalPieces,
-              totalCbm,
-              subCategory: meta.subCategory,
-              unloading: meta.unloading
-            }) * 100;
-        }
-
-        const customBricksDeliveryInr = calculateBricksDeliveryChargeInr({
-          totalPieces,
-          distanceKm: meta.distanceKm,
-          ratePerBrickPerKmInr: meta.deliveryChargePerBrickPerKmInr
-        });
-        if (customBricksDeliveryInr > 0) {
-          bricksDeliveryTotalMinor += Math.round(customBricksDeliveryInr * 100);
-          for (const it of group) {
-            customDeliveryItemIds.add(it.id);
-          }
-        }
-      } else if (sampleMeta?.kind === "cement") {
-        const meta = sampleMeta as {
-          kind: "cement";
-          basePricePerBagInr: number;
-          laminatedExtraPerBagInr: number;
-          packaging: CementPackaging;
-          moqBags: number;
-          bulkSlabs: CementBulkSlab[];
-          unloading: CementUnloadingConfig;
-          unloadingFloor: CementUnloadingFloor;
-          upperFloorNumber: number;
-        };
-        const totalBags = group.reduce((s, x) => s + x.quantity, 0);
-        const slab = getApplicableCementBulkSlab(totalBags, meta.bulkSlabs ?? []);
-        const slabDiscount = slab?.discount_per_bag_inr ?? 0;
-
-        for (const it of group) {
-          const m = it._batchPricing;
-          const bagInr = Math.max(
-            1,
-            m.basePricePerBagInr +
-              (m.packaging === "laminated" ? m.laminatedExtraPerBagInr : 0) -
-              slabDiscount
-          );
-          effectivePriceByItemId.set(it.id, Math.round(bagInr * 100));
-          const candidateQty = it.quantity - 1;
-          canDecrementByItemId.set(
-            it.id,
-            candidateQty >= 1 && totalBags - 1 >= meta.moqBags
-          );
-        }
-
-        unloadingTotalMinor +=
-          calculateCementUnloadingInr({
-            totalBags,
-            floor: meta.unloadingFloor,
-            upperFloorNumber: meta.upperFloorNumber,
-            unloading: meta.unloading
-          }) * 100;
-      }
-    }
-
-    const sellingPriceMinor = items.reduce(
-      (sum, it) => sum + it.originalPriceMinor * it.quantity,
-      0
-    );
-    const discountedPriceMinor = items.reduce((sum, it) => {
-      const unitPrice = effectivePriceByItemId.get(it.id) ?? it.priceMinor;
-      return sum + unitPrice * it.quantity;
-    }, 0);
-    const nonCustomDeliverySubtotalMinor = items.reduce((sum, it) => {
-      if (customDeliveryItemIds.has(it.id)) return sum;
-      const unitPrice = effectivePriceByItemId.get(it.id) ?? it.priceMinor;
-      return sum + unitPrice * it.quantity;
-    }, 0);
-
-    return {
-      effectivePriceByItemId,
-      canDecrementByItemId,
-      sellingPriceMinor,
-      discountedPriceMinor,
-      nonCustomDeliverySubtotalMinor,
-      bricksDeliveryTotalMinor,
-      unloadingTotalMinor
-    };
-  }, [items]);
-
-  const sellingPriceMinor = resolvedPricing.sellingPriceMinor;
-  const discountedPriceMinor = resolvedPricing.discountedPriceMinor;
-  const unloadingTotalMinor = resolvedPricing.unloadingTotalMinor;
-  const discountMinor = Math.max(0, sellingPriceMinor - discountedPriceMinor);
-  const protectPromiseFeeMinor = 4900; // ₹49 nominal protection & site inspection fee
-  const standardDeliveryFeeMinor =
-    resolvedPricing.nonCustomDeliverySubtotalMinor > 0
-      ? resolvedPricing.nonCustomDeliverySubtotalMinor > 500000
-        ? 0
-        : 25000
-      : 0;
-  const deliveryFeeMinor =
-    resolvedPricing.bricksDeliveryTotalMinor + standardDeliveryFeeMinor; // Free standard delivery above ₹5000
-  const totalAmountMinor =
-    discountedPriceMinor + unloadingTotalMinor + protectPromiseFeeMinor + deliveryFeeMinor;
-  const totalSavingsMinor = discountMinor;
+  const {
+    sellingPriceMinor,
+    unloadingTotalMinor,
+    discountMinor,
+    protectPromiseFeeMinor,
+    deliveryFeeMinor,
+    totalAmountMinor,
+    totalSavingsMinor
+  } = resolvedPricing;
 
   // ─── Order Creation Mutation ───
   const orderMutation = useMutation({
@@ -399,23 +289,24 @@ export function CheckoutPage() {
       return res;
     },
     onSuccess: (data) => {
+      clearPendingCheckout();
       if (!directItem) {
-        if ((location.state as any)?.hasTmtItems) {
+        if (checkoutFlags.hasTmtItems) {
           clearTmtCartBatches();
         }
-        if ((location.state as any)?.hasBricksItems) {
+        if (checkoutFlags.hasBricksItems) {
           clearBricksCartBatches();
         }
-        if ((location.state as any)?.hasCementItems) {
+        if (checkoutFlags.hasCementItems) {
           clearCementCartBatches();
         }
-        if ((location.state as any)?.hasPlumbingItems) {
+        if (checkoutFlags.hasPlumbingItems) {
           clearPlumbingCartBatches();
         }
-        if ((location.state as any)?.hasElectricalItems) {
+        if (checkoutFlags.hasElectricalItems) {
           clearElectricalCartBatches();
         }
-        if ((location.state as any)?.hasPaintItems) {
+        if (checkoutFlags.hasPaintItems) {
           clearPaintsCartBatches();
         }
       }
@@ -434,6 +325,23 @@ export function CheckoutPage() {
   });
 
   const handlePlaceOrder = () => {
+    if (!getStoredUser()) {
+      savePendingCheckout({
+        directItem: directItem ? normalizeCheckoutItem(directItem) : undefined,
+        cartItems:
+          !directItem && items.length > 0 ? items : undefined,
+        ...checkoutFlags,
+        initialNotes: orderNotes || initialNotes
+      });
+      navigate("/login", {
+        state: {
+          returnTo: "/checkout",
+          toastMessage: "Your session expired. Please sign in to place your order."
+        }
+      });
+      return;
+    }
+
     if (!isAddressComplete) {
       setCurrentStep(1);
       return;
@@ -494,6 +402,118 @@ export function CheckoutPage() {
   // If order is placed, show OrderConfirmedView
   if (placedOrder) {
     return <OrderConfirmedView order={placedOrder} />;
+  }
+
+  // Gate checkout immediately for guests (preserve items across /login and /register)
+  if (!currentUser) {
+    const firstItem = items[0];
+    const extraCount = Math.max(0, items.length - 1);
+    const goToLogin = () => {
+      if (items.length > 0) {
+        savePendingCheckout({
+          directItem: directItem ? normalizeCheckoutItem(directItem) : undefined,
+          cartItems: !directItem ? items : undefined,
+          ...checkoutFlags,
+          initialNotes: orderNotes || initialNotes
+        });
+      }
+      navigate("/login", {
+        state: {
+          returnTo: "/checkout",
+          toastMessage: "Please sign in to complete your order."
+        }
+      });
+    };
+    const goToRegister = () => {
+      if (items.length > 0) {
+        savePendingCheckout({
+          directItem: directItem ? normalizeCheckoutItem(directItem) : undefined,
+          cartItems: !directItem ? items : undefined,
+          ...checkoutFlags,
+          initialNotes: orderNotes || initialNotes
+        });
+      }
+      navigate("/register", { state: { returnTo: "/checkout" } });
+    };
+
+    return (
+      <div className="min-h-screen bg-[#f1f2f4] text-gray-900">
+        <header className="sticky top-0 z-40 border-b border-gray-200 bg-white shadow-2xs">
+          <div className="mx-auto flex max-w-4xl items-center justify-between px-3 py-3 sm:px-6">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-xs sm:text-sm font-bold text-gray-800 hover:bg-gray-100 active:scale-95 transition"
+              aria-label="Back"
+            >
+              <ArrowLeft size={19} />
+              <span>Back</span>
+            </button>
+            <span className="font-mono text-xs font-black tracking-wide text-etukas-red uppercase">
+              Etukas Checkout
+            </span>
+          </div>
+        </header>
+
+        <main className="mx-auto flex max-w-lg flex-col items-center px-4 py-10 sm:py-16">
+          <div className="w-full rounded-3xl border border-gray-200 bg-white p-6 sm:p-8 shadow-sm text-center space-y-5">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-red-50 text-etukas-red">
+              <Lock size={30} />
+            </div>
+
+            <div className="space-y-1.5">
+              <h1 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+                Sign in to place your order
+              </h1>
+              <p className="text-xs sm:text-sm text-gray-500 leading-relaxed">
+                Sign in or create a customer account to confirm your delivery address, track live updates, and complete your order.
+              </p>
+            </div>
+
+            {firstItem && (
+              <div className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-gray-50 p-3 text-left">
+                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-gray-200 bg-white p-1 flex items-center justify-center">
+                  <img
+                    src={firstItem.imageUrl}
+                    alt={firstItem.productName}
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                    Saved for checkout ({items.length} {items.length === 1 ? "item" : "items"})
+                  </p>
+                  <p className="truncate text-xs sm:text-sm font-extrabold text-gray-900">
+                    {firstItem.productName}
+                    {extraCount > 0 ? ` +${extraCount} more` : ""}
+                  </p>
+                  <p className="text-xs font-bold text-gray-600 tabular-nums">
+                    Total: {formatMoney(totalAmountMinor)}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={goToLogin}
+                className="w-full min-h-[44px] rounded-2xl bg-etukas-red px-5 py-3 text-sm font-black text-white shadow-md hover:bg-red-700 active:scale-95 transition"
+              >
+                Sign In to Continue
+              </button>
+              <button
+                type="button"
+                onClick={goToRegister}
+                className="w-full min-h-[44px] rounded-2xl border border-gray-300 bg-white px-5 py-3 text-sm font-bold text-gray-900 hover:bg-gray-50 active:scale-95 transition"
+              >
+                Create Customer Account
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
   }
 
   if (items.length === 0 && !cartQuery.isLoading) {
@@ -816,167 +836,76 @@ export function CheckoutPage() {
               </div>
             </div>
 
-            {/* Product Item Cards (Screenshot 1) */}
+            {/* Reusable Product Item Cards */}
             <div className="space-y-3">
               {items.map((item) => {
                 const effectiveItemPriceMinor =
                   resolvedPricing.effectivePriceByItemId.get(item.id) ?? item.priceMinor;
                 const canDecrementItem =
-                  resolvedPricing.canDecrementByItemId.get(item.id) ?? item.quantity > 1;
+                  resolvedPricing.canDecrementByItemId.get(item.id) ??
+                  item.quantity > item.minOrderQuantity;
+                const canIncrementItem =
+                  resolvedPricing.canIncrementByItemId.get(item.id) ?? true;
                 return (
-                <div
-                  key={item.id}
-                  className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 shadow-xs space-y-3.5"
-                >
-                  {/* Top discount / assured banner */}
-                  <div className="text-[11px] font-extrabold text-emerald-700">
-                    Top Discount of the Sale
-                  </div>
-
-                  <div className="flex gap-3.5">
-                    {/* Product Image */}
-                    <div className="relative h-20 w-20 sm:h-24 sm:w-24 shrink-0 overflow-hidden rounded-xl bg-gray-50 border border-gray-100 p-1 flex items-center justify-center">
-                      <img
-                        src={item.imageUrl}
-                        alt={item.productName}
-                        className="h-full w-full object-contain"
-                        onError={createSafeImageHandler(FALLBACK_PRODUCT_IMAGE)}
-                      />
-                    </div>
-
-                    {/* Details */}
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <h4 className="font-extrabold text-xs sm:text-sm text-gray-900 line-clamp-2 leading-tight">
-                        {item.productName}
-                      </h4>
-                      <p className="text-[11px] text-gray-500 font-medium">
-                        Unit: {item.unit} • {item.category}
-                      </p>
-
-                      {/* Rating and Assured Pill (Screenshot 1) */}
-                      <div className="flex items-center gap-2 pt-0.5">
-                        <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-700 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-                          4.5 ★
-                        </span>
-                        <span className="text-[10px] text-gray-500 font-semibold">
-                          19.8K+
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-black text-blue-700">
-                          <ShieldCheck size={14} className="fill-blue-600 text-white" />
-                          <span>Assured</span>
-                        </span>
-                      </div>
-
-                      {/* Pricing Row (Screenshot 1) */}
-                      <div className="flex items-baseline gap-2 pt-1">
-                        <span className="text-xs font-black text-emerald-700">
-                          ↓ 20%
-                        </span>
-                        <span className="text-xs text-gray-400 line-through">
-                          {formatMoney(item.originalPriceMinor * item.quantity)}
-                        </span>
-                        <span className="text-sm sm:text-base font-black text-gray-900">
-                          {formatMoney(effectiveItemPriceMinor * item.quantity)}
-                        </span>
-                      </div>
-
-                      <div className="text-[11px] text-gray-500">
-                        +₹49 Protect Promise &amp; Unloading Fee &gt;
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Quantity Stepper (Screenshot 1: [ - ] 1 [ + ]) */}
-                  <div className="flex items-center justify-between border-t border-gray-100 pt-3">
-                    <div className="flex items-center gap-1 rounded-xl border border-gray-300 bg-white p-1">
-                      <button
-                        type="button"
-                        onClick={() => updateItemQty(item.id, item.quantity - 1)}
-                        disabled={!canDecrementItem}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 disabled:opacity-30 active:scale-95"
-                      >
-                        <Minus size={14} />
-                      </button>
-                      <span className="w-8 text-center font-black text-xs text-gray-900">
-                        {item.quantity}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => updateItemQty(item.id, item.quantity + 1)}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 active:scale-95"
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
-
-                    <div className="text-right text-xs font-bold text-gray-500">
-                      Total: <span className="font-black text-gray-900">{formatMoney(effectiveItemPriceMinor * item.quantity)}</span>
-                    </div>
-                  </div>
-
-                  {/* Delivery Date Notice (Screenshot 1) */}
-                  <div className="flex items-center gap-2 rounded-xl bg-gray-50 p-2.5 text-xs font-medium text-gray-700">
-                    <Truck size={16} className="text-etukas-red shrink-0" />
-                    <span>
-                      Delivery by <strong>Tomorrow, 4:00 PM</strong> (Direct Site Unloading)
-                    </span>
-                  </div>
-
-                  {/* Open Box Delivery will be done (Screenshot 1) */}
-                  <div className="flex items-center justify-between rounded-xl bg-gray-50 p-2.5 text-xs text-gray-700">
-                    <div className="flex items-center gap-2">
-                      <Package size={15} className="text-gray-600 shrink-0" />
-                      <span className="font-semibold">Site Quality Inspection will be done</span>
-                    </div>
-                    <span className="text-gray-400 font-bold">&gt;</span>
-                  </div>
-                </div>
+                  <CheckoutItemCard
+                    key={item.id}
+                    item={item}
+                    effectiveUnitPriceMinor={effectiveItemPriceMinor}
+                    canDecrement={canDecrementItem}
+                    canIncrement={canIncrementItem}
+                    onQuantityChange={(nextQty) => updateItemQty(item.id, nextQty)}
+                  />
                 );
               })}
             </div>
 
-            {/* WOW! Savings Zone (Screenshot 1) */}
-            <div className="rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50/70 to-white p-4 shadow-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-lg bg-blue-600 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
-                    WOW!
-                  </span>
-                  <span className="text-xs font-bold text-gray-900">Savings zone</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => alert("Coupon 'ETUKAS10' auto-applied! 10% discount included.")}
-                  className="text-xs font-bold text-blue-700 hover:underline flex items-center gap-1"
-                >
-                  <span>View all coupons and offers</span>
-                  <span>&gt;</span>
-                </button>
-              </div>
+            {/* Site Delivery Instructions / Notes */}
+            <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-xs space-y-2">
+              <label
+                htmlFor="checkout-order-notes"
+                className="flex items-center gap-2 text-xs font-bold text-gray-900"
+              >
+                <FileText size={14} className="text-etukas-red shrink-0" />
+                <span>Site Delivery Instructions (Optional)</span>
+              </label>
+              <textarea
+                id="checkout-order-notes"
+                rows={2}
+                value={orderNotes}
+                onChange={(e) => setOrderNotes(e.target.value)}
+                placeholder="e.g. Unload near gate, call site engineer 30 mins before arrival, tractor road width notes..."
+                className="w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-2 text-xs text-gray-800 outline-none focus:border-etukas-red focus:bg-white focus:ring-1 focus:ring-etukas-red resize-none"
+              />
             </div>
 
-            {/* Price Details Section (Screenshot 2) */}
+            {/* Price Details Section */}
             <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 shadow-xs space-y-3">
               <h3 className="font-extrabold text-sm sm:text-base text-gray-900 border-b border-gray-100 pb-2.5">
                 Price Details
               </h3>
 
-              <div className="space-y-2 text-xs sm:text-sm text-gray-600">
+              <div className="space-y-2 text-xs sm:text-sm text-gray-600 tabular-nums">
                 <div className="flex justify-between">
-                  <span>Selling Price (incl. of all taxes)</span>
+                  <span>
+                    {discountMinor > 0
+                      ? "List Price (incl. of all taxes)"
+                      : "Items Subtotal (incl. of all taxes)"}
+                  </span>
                   <span className="font-semibold text-gray-900">{formatMoney(sellingPriceMinor)}</span>
                 </div>
+                {discountMinor > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-medium">
+                    <span>Partner Discount</span>
+                    <span className="font-bold">-{formatMoney(discountMinor)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between">
-                  <span>Protect Promise &amp; Handling Fee (1)</span>
+                  <span>Protect Promise &amp; Handling Fee</span>
                   <span className="font-semibold text-gray-900">{formatMoney(protectPromiseFeeMinor)}</span>
-                </div>
-                <div className="flex justify-between text-emerald-700 font-medium">
-                  <span>Discount on Selling Price</span>
-                  <span className="font-bold">-{formatMoney(discountMinor)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Delivery Charges</span>
-                  <span className="font-semibold text-emerald-700">
+                  <span className={`font-semibold ${deliveryFeeMinor === 0 ? "text-emerald-700" : "text-gray-900"}`}>
                     {deliveryFeeMinor === 0 ? "FREE" : formatMoney(deliveryFeeMinor)}
                   </span>
                 </div>
@@ -995,24 +924,26 @@ export function CheckoutPage() {
                 </div>
               </div>
 
-              {/* Green Savings Banner (Screenshot 2) */}
-              <div className="flex items-center gap-1.5 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800">
-                <Sparkles size={14} className="text-emerald-600" />
-                <span>You'll Save {formatMoney(totalSavingsMinor)} on this order</span>
-              </div>
+              {/* Green Savings Banner — shown only when real savings exist */}
+              {totalSavingsMinor > 0 && (
+                <div className="flex items-center gap-1.5 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 tabular-nums">
+                  <Sparkles size={14} className="text-emerald-600 shrink-0" />
+                  <span>You'll save {formatMoney(totalSavingsMinor)} on this order</span>
+                </div>
+              )}
 
-              {/* Safe and secure payments trust badge (Screenshot 2) */}
+              {/* Safe and secure payments trust badge */}
               <div className="flex items-center gap-2 rounded-xl bg-gray-50 p-2.5 text-[11px] text-gray-600">
                 <ShieldCheck size={18} className="text-gray-500 shrink-0" />
-                <span>Safe and secure site fulfillment. 100% Authentic building materials.</span>
+                <span>Safe and secure site fulfillment. 100% authentic building materials.</span>
               </div>
 
-              {/* GST Input Credit Option (Screenshot 2) */}
-              <div className="rounded-xl border border-dashed border-gray-300 p-3 bg-gray-50/50">
-                <div className="flex items-center justify-between">
-                  <div>
+              {/* Inline Collapsible GST Input Credit Option */}
+              <div className="rounded-xl border border-dashed border-gray-300 p-3 bg-gray-50/50 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
                     <p className="text-xs font-bold text-gray-900">
-                      Claim up to 28% GST input credit on business purchases
+                      Add GSTIN for B2B input tax invoice
                     </p>
                     {gstinNumber && (
                       <p className="font-mono text-xs font-bold text-emerald-700 mt-0.5">
@@ -1020,20 +951,81 @@ export function CheckoutPage() {
                       </p>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const input = window.prompt("Enter GSTIN Number for B2B input tax invoice:", gstinNumber || "37AAAAA0000A1Z5");
-                      if (input !== null) setGstinNumber(input.trim());
-                    }}
-                    className="text-xs font-bold text-blue-700 underline shrink-0 ml-2"
-                  >
-                    {gstinNumber ? "Change GSTIN" : "Add GSTIN number"}
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {gstinNumber && !showGstinForm && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGstinNumber("");
+                          setGstinDraft("");
+                          setGstinError(null);
+                        }}
+                        className="text-[11px] font-semibold text-gray-500 hover:text-red-600"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGstinDraft(gstinNumber);
+                        setGstinError(null);
+                        setShowGstinForm((prev) => !prev);
+                      }}
+                      className="text-xs font-bold text-blue-700 underline"
+                    >
+                      {showGstinForm
+                        ? "Cancel"
+                        : gstinNumber
+                        ? "Change GSTIN"
+                        : "Add GSTIN"}
+                    </button>
+                  </div>
                 </div>
+
+                {showGstinForm && (
+                  <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                    <input
+                      type="text"
+                      maxLength={15}
+                      value={gstinDraft}
+                      onChange={(e) => {
+                        setGstinDraft(e.target.value.toUpperCase());
+                        if (gstinError) setGstinError(null);
+                      }}
+                      placeholder="15-character GSTIN (e.g. 37AAAAA0000A1Z5)"
+                      className="h-9 flex-1 rounded-lg border border-gray-300 bg-white px-3 font-mono text-xs uppercase outline-none focus:border-etukas-red focus:ring-1 focus:ring-etukas-red"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const normalized = gstinDraft.trim().toUpperCase();
+                        if (!normalized) {
+                          setGstinNumber("");
+                          setShowGstinForm(false);
+                          setGstinError(null);
+                          return;
+                        }
+                        if (!isValidGstin(normalized)) {
+                          setGstinError("Enter a valid 15-character alphanumeric GSTIN.");
+                          return;
+                        }
+                        setGstinNumber(normalized);
+                        setShowGstinForm(false);
+                        setGstinError(null);
+                      }}
+                      className="h-9 rounded-lg bg-gray-900 px-4 text-xs font-bold text-white hover:bg-black"
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+                {gstinError && (
+                  <p className="text-[11px] font-semibold text-red-600">{gstinError}</p>
+                )}
               </div>
 
-              {/* Terms of Use Disclaimer (Screenshot 2) */}
+              {/* Terms of Use Disclaimer */}
               <p className="text-[10px] text-gray-400 text-center leading-normal">
                 By proceeding, you confirm that you agree to Etukas{" "}
                 <Link to="/terms" className="text-blue-600 underline">Terms of Use</Link> and{" "}
@@ -1048,15 +1040,57 @@ export function CheckoutPage() {
         {/* ═══════════════════════════════════════════════════════════════════ */}
         {currentStep === 3 && (
           <div className="space-y-3.5 animate-fadeIn">
-            {/* Total Amount Dropdown Banner (Screenshot 3) */}
-            <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-3.5 shadow-xs flex items-center justify-between">
-              <span className="text-xs sm:text-sm font-extrabold text-gray-900 flex items-center gap-1">
-                <span>Total Amount</span>
-                <ChevronDown size={16} className="text-gray-500" />
-              </span>
-              <span className="text-base sm:text-lg font-black text-gray-900">
-                {formatMoney(totalAmountMinor)}
-              </span>
+            {/* Interactive Total Amount Breakdown Dropdown */}
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/70 shadow-xs overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowStep3Summary((prev) => !prev)}
+                aria-expanded={showStep3Summary}
+                className="flex w-full items-center justify-between p-3.5 text-left"
+              >
+                <span className="text-xs sm:text-sm font-extrabold text-gray-900 flex items-center gap-1">
+                  <span>Total Amount ({items.length} {items.length === 1 ? "item" : "items"})</span>
+                  {showStep3Summary ? (
+                    <ChevronUp size={16} className="text-gray-600" />
+                  ) : (
+                    <ChevronDown size={16} className="text-gray-600" />
+                  )}
+                </span>
+                <span className="text-base sm:text-lg font-black text-gray-900 tabular-nums">
+                  {formatMoney(totalAmountMinor)}
+                </span>
+              </button>
+
+              {showStep3Summary && (
+                <div className="border-t border-blue-200/80 bg-white/80 px-3.5 py-2.5 space-y-1.5 text-xs text-gray-700 tabular-nums">
+                  <div className="flex justify-between">
+                    <span>{discountMinor > 0 ? "List Price" : "Items Subtotal"}</span>
+                    <span className="font-semibold text-gray-900">{formatMoney(sellingPriceMinor)}</span>
+                  </div>
+                  {discountMinor > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-medium">
+                      <span>Partner Discount</span>
+                      <span className="font-bold">-{formatMoney(discountMinor)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span>Protect Promise &amp; Handling Fee</span>
+                    <span className="font-semibold text-gray-900">{formatMoney(protectPromiseFeeMinor)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Delivery Charges</span>
+                    <span className={`font-semibold ${deliveryFeeMinor === 0 ? "text-emerald-700" : "text-gray-900"}`}>
+                      {deliveryFeeMinor === 0 ? "FREE" : formatMoney(deliveryFeeMinor)}
+                    </span>
+                  </div>
+                  {unloadingTotalMinor > 0 && (
+                    <div className="flex justify-between">
+                      <span>Site Unloading &amp; Floor Shifting</span>
+                      <span className="font-semibold text-gray-900">{formatMoney(unloadingTotalMinor)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Instant discount promo banner (Screenshot 3) */}
@@ -1113,7 +1147,7 @@ export function CheckoutPage() {
                 {isCodExpanded && (
                   <div className="border-t border-gray-100 bg-gray-50/70 p-4 space-y-3.5">
                     <p className="text-xs text-gray-600 leading-relaxed">
-                      Due to handling costs, a nominal fee of ₹49 is included for orders placed using Cash on Delivery. Pay at your construction site once material is inspected and unloaded.
+                      Due to handling costs, a nominal fee of {formatMoney(protectPromiseFeeMinor)} is included for orders placed using Cash on Delivery. Pay at your construction site once material is received and checked.
                     </p>
 
                     {orderMutation.error && (
@@ -1240,25 +1274,29 @@ export function CheckoutPage() {
         )}
       </main>
 
-      {/* ─── Bottom Floating Sticky Bar (Flipkart Style matching Screenshot 1 & 2) ─── */}
+      {/* ─── Bottom Floating Sticky Bar ─── */}
       {currentStep === 2 && (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white shadow-[0_-8px_20px_rgba(0,0,0,0.08)]">
-          {/* Green Savings Banner Strip (Screenshot 1 & 2) */}
-          <div className="bg-emerald-50/90 border-b border-emerald-100 px-4 py-1.5 text-center text-[11px] font-bold text-emerald-800">
-            You'll save {formatMoney(totalSavingsMinor)} on this order
-          </div>
+          {/* Green Savings Banner Strip — only when real savings exist */}
+          {totalSavingsMinor > 0 && (
+            <div className="bg-emerald-50/90 border-b border-emerald-100 px-4 py-1.5 text-center text-[11px] font-bold text-emerald-800 tabular-nums">
+              You'll save {formatMoney(totalSavingsMinor)} on this order
+            </div>
+          )}
 
           <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3 sm:px-6">
-            <div>
-              <div className="text-xs text-gray-400 line-through">
-                {formatMoney(sellingPriceMinor)}
-              </div>
+            <div className="tabular-nums">
+              {totalSavingsMinor > 0 && (
+                <div className="text-xs text-gray-400 line-through">
+                  {formatMoney(sellingPriceMinor)}
+                </div>
+              )}
               <div className="text-lg sm:text-xl font-black text-gray-900 tracking-tight">
                 {formatMoney(totalAmountMinor)}
               </div>
             </div>
 
-            {/* Yellow / Etukas Red "Continue" Button (Screenshot 1 & 2) */}
+            {/* Etukas Red "Continue" Button */}
             <button
               type="button"
               onClick={() => setCurrentStep(isAddressComplete ? 3 : 1)}

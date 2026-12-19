@@ -6,16 +6,17 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { marketplaceApi } from "../../services/api";
-import { api } from "../../services/api";
+import { api, getStoredUser, marketplaceApi } from "../../services/api";
 
 export const CART_QUERY_KEY = ["cart"] as const;
 
 /** Fetch cart data – returns raw Cart shape including totals */
 export function useCartQuery() {
+  const isSignedIn = Boolean(getStoredUser());
   return useQuery({
     queryKey: CART_QUERY_KEY,
     queryFn: ({ signal }) => marketplaceApi.cart({ signal }),
+    enabled: isSignedIn,
     retry: false,
   });
 }

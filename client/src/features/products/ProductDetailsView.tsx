@@ -23,6 +23,11 @@ import {
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { StoreProduct, getProductImageUrl } from "../../services/api";
 import { formatMoney } from "../../lib/utils";
+import {
+  computeDiscountPercent,
+  normalizeCheckoutItem,
+  resolveItemUnitOriginalMinor
+} from "../checkout/checkoutUtils";
 import { getSelectedAddress } from "../location/locationStore";
 import { useAddToCart } from "../../hooks/useAddToCart";
 import { useCartQuery } from "../cart/useCart";
@@ -321,15 +326,14 @@ export function ProductDetailsView({
       : 0;
   const bricksDeliveryChargeMinor = Math.round(bricksDeliveryChargeInr * 100);
 
-  const originalUnitPrice =
-    (product.discountMinor ?? 0) > 0
-      ? adjustedUnitBasePrice + (product.discountMinor || 0)
-      : Math.round(adjustedUnitBasePrice * 1.15);
-
+  const originalUnitPrice = resolveItemUnitOriginalMinor(
+    adjustedUnitBasePrice,
+    product.discountMinor
+  );
   const totalOriginalPriceMinor = originalUnitPrice * effectiveQuantity;
-  const discountPercent = Math.max(
-    5,
-    Math.round(((totalOriginalPriceMinor - totalPriceMinor) / totalOriginalPriceMinor) * 100)
+  const discountPercent = computeDiscountPercent(
+    totalOriginalPriceMinor,
+    totalPriceMinor
   );
 
   // Handle Quantity Change
@@ -502,7 +506,7 @@ export function ProductDetailsView({
   // Instant Buy Now handler (navigates directly to Checkout)
   const handleBuyNow = async () => {
     setIsBuying(true);
-    const directItem = {
+    const directItem = normalizeCheckoutItem({
       id: `direct-${product.id}`,
       storeProductId: product.id,
       productName: product.product.name,
@@ -510,6 +514,12 @@ export function ProductDetailsView({
       quantity: effectiveQuantity,
       priceMinor: adjustedUnitBasePrice,
       originalPriceMinor: originalUnitPrice,
+      discountMinor: product.discountMinor ?? 0,
+      minOrderQuantity: product.minOrderQuantity,
+      stockQuantity: product.stockQuantity,
+      deliveryEta: product.deliveryEta,
+      rating: averageRating ?? undefined,
+      reviewCount: reviewsCount,
       imageUrl: getProductImageUrl(
         product.product.images[0],
         product.product.id,
@@ -575,7 +585,7 @@ export function ProductDetailsView({
             }
           }
         : {})
-    };
+    });
 
     try {
       if (currentUser) {
@@ -1073,16 +1083,20 @@ export function ProductDetailsView({
                     <div className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                       Total Calculated Price ({effectiveQuantity} {product.product.unit}s)
                     </div>
-                    <div className="mt-1 flex items-baseline gap-2">
+                    <div className="mt-1 flex items-baseline gap-2 tabular-nums">
                       <span className="text-2xl font-black tracking-tight text-gray-900 sm:text-3xl">
                         {formatMoney(totalPriceMinor)}
                       </span>
-                      <span className="text-sm font-semibold text-gray-400 line-through">
-                        {formatMoney(totalOriginalPriceMinor)}
-                      </span>
-                      <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-extrabold text-etukas-red">
-                        {discountPercent}% OFF
-                      </span>
+                      {discountPercent > 0 && (
+                        <>
+                          <span className="text-sm font-semibold text-gray-400 line-through">
+                            {formatMoney(totalOriginalPriceMinor)}
+                          </span>
+                          <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-extrabold text-etukas-red">
+                            {discountPercent}% OFF
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div className="text-right text-xs font-semibold text-gray-500">
@@ -1433,13 +1447,15 @@ export function ProductDetailsView({
             <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">
               Total ({effectiveQuantity} {product.product.unit}{effectiveQuantity > 1 ? "s" : ""})
             </div>
-            <div className="flex items-baseline gap-1.5">
+            <div className="flex items-baseline gap-1.5 tabular-nums">
               <span className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
                 {formatMoney(totalPriceMinor)}
               </span>
-              <span className="text-xs text-gray-400 line-through">
-                {formatMoney(totalOriginalPriceMinor)}
-              </span>
+              {totalOriginalPriceMinor > totalPriceMinor && (
+                <span className="text-xs text-gray-400 line-through">
+                  {formatMoney(totalOriginalPriceMinor)}
+                </span>
+              )}
             </div>
           </div>
 

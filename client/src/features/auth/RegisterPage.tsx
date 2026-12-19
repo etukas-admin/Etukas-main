@@ -14,16 +14,21 @@ import {
   UserPlus
 } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { useCountdown } from "../../hooks/useCountdown";
 import { detectCurrentGpsLocation } from "../location/gpsLocation";
 import { DEFAULT_CONSTRUCTION_SITE, getSelectedAddress } from "../location/locationStore";
 import { marketplaceApi } from "../../services/api";
+import { sanitizeReturnTo } from "../checkout/checkoutUtils";
 
 export function RegisterPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo = sanitizeReturnTo(
+    (location.state as { returnTo?: string } | null)?.returnTo
+  );
 
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
@@ -173,7 +178,10 @@ export function RegisterPage() {
     onSuccess: () => {
       navigate("/login", {
         replace: true,
-        state: { toastMessage: "Account created successfully! Please sign in." }
+        state: {
+          toastMessage: "Account created successfully! Please sign in.",
+          ...(returnTo ? { returnTo } : {})
+        }
       });
     },
     onError: (err: Error) => {
@@ -288,6 +296,13 @@ export function RegisterPage() {
           }}
           className="space-y-4"
         >
+          {returnTo === "/checkout" && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
+              <ShoppingBag size={15} className="shrink-0 text-emerald-600" />
+              <span>Create your account to continue to checkout — your selected items are saved.</span>
+            </div>
+          )}
+
           <div>
             <h2 className="text-2xl font-black text-gray-900">Create Account</h2>
             <p className="mt-1 text-xs text-gray-500">
@@ -562,7 +577,11 @@ export function RegisterPage() {
 
           <div className="border-t border-gray-100 pt-4 text-center text-xs text-gray-500">
             Already have an account?{" "}
-            <Link to="/login" className="font-bold text-etukas-red hover:underline">
+            <Link
+              to="/login"
+              state={returnTo ? { returnTo } : undefined}
+              className="font-bold text-etukas-red hover:underline"
+            >
               Sign in to Customer Account
             </Link>
           </div>

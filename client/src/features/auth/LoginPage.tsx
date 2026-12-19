@@ -23,6 +23,7 @@ import { Toast } from "../../components/ui/Toast";
 import { useCountdown } from "../../hooks/useCountdown";
 import { marketplaceApi } from "../../services/api";
 import { isAdminUser, isPartnerUser } from "../../lib/authRoles";
+import { sanitizeReturnTo } from "../checkout/checkoutUtils";
 
 type ResetStep = "email" | "otp" | "password";
 
@@ -32,6 +33,9 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isResetMode, setIsResetMode] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [returnTo, setReturnTo] = useState<string | null>(() =>
+    sanitizeReturnTo((location.state as { returnTo?: string } | null)?.returnTo)
+  );
 
   // 3-Step Email OTP Password Reset state
   const [resetStep, setResetStep] = useState<ResetStep>("email");
@@ -47,12 +51,20 @@ export function LoginPage() {
   const { secondsLeft, start: startCountdown, reset: resetCountdown } = useCountdown(0);
 
   useEffect(() => {
-    const state = location.state as { toastMessage?: string } | null;
+    const state = location.state as { toastMessage?: string; returnTo?: string } | null;
+    const nextReturnTo = sanitizeReturnTo(state?.returnTo);
+    if (nextReturnTo) {
+      setReturnTo(nextReturnTo);
+    }
     if (state?.toastMessage) {
       setToastMessage(state.toastMessage);
-      navigate(location.pathname, { replace: true, state: null });
+      const preservedReturnTo = nextReturnTo ?? returnTo;
+      navigate(location.pathname, {
+        replace: true,
+        state: preservedReturnTo ? { returnTo: preservedReturnTo } : null
+      });
     }
-  }, [location.pathname, location.state, navigate]);
+  }, [location.pathname, location.state, navigate, returnTo]);
 
   const form = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
@@ -85,7 +97,7 @@ export function LoginPage() {
     onSuccess: (user) => {
       if (isAdminUser(user)) navigate("/admin-dashboard", { replace: true });
       else if (isPartnerUser(user)) navigate("/partner-dashboard", { replace: true });
-      else navigate("/customer", { replace: true });
+      else navigate(returnTo || "/customer", { replace: true });
     }
   });
 
@@ -252,6 +264,13 @@ export function LoginPage() {
           {!isResetMode ? (
             /* CUSTOMER LOGIN FORM */
             <form onSubmit={form.handleSubmit((values) => login.mutate(values))} className="space-y-5">
+              {returnTo === "/checkout" && (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
+                  <ShoppingBag size={15} className="shrink-0 text-emerald-600" />
+                  <span>Sign in to continue to checkout — your selected items are saved.</span>
+                </div>
+              )}
+
               <div>
                 <h2 className="text-2xl font-black text-gray-900">Customer Sign In</h2>
                 <p className="mt-1 text-xs text-gray-500">
@@ -329,7 +348,11 @@ export function LoginPage() {
 
               <div className="border-t border-gray-100 pt-4 text-center text-xs text-gray-500">
                 New to Etukas?{" "}
-                <Link to="/register" className="font-bold text-etukas-red hover:underline">
+                <Link
+                  to="/register"
+                  state={returnTo ? { returnTo } : undefined}
+                  className="font-bold text-etukas-red hover:underline"
+                >
                   Create Customer Account
                 </Link>
               </div>
