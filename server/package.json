@@ -15,6 +15,7 @@
     "db:seed": "tsx ../prisma/seed.ts",
     "db:seed:plumbing": "tsx ../prisma/seed-plumbing.ts",
     "db:seed:electricals": "tsx ../prisma/seed-electricals.ts",
+    "db:seed:paints": "tsx ../prisma/seed-paints.ts",
     "admin:create": "tsx ../prisma/create-admin.ts"
   },
   "dependencies": {

@@ -76,6 +76,7 @@ import { PartnerPromotionsSection } from "./PartnerPromotionsSection";
 import { SellerVisibilityScoreCard } from "./SellerVisibilityScoreCard";
 import { PlumbingSellerManager } from "./PlumbingSellerManager";
 import { ElectricalSellerManager } from "./ElectricalSellerManager";
+import { PaintsSellerManager } from "./PaintsSellerManager";
 import { PartnerPwaInstallPrompt } from "./PartnerPwaInstallPrompt";
 import { PartnerStandaloneLoginView } from "../../components/auth/PartnerStandaloneLoginView";
 import { isPartnerStandalonePwa } from "../../lib/partnerPwa";
@@ -92,7 +93,8 @@ const MATERIAL_CATEGORIES = [
   { id: "sand", name: "Sand & M-Sand", unit: "Tons / Brass", icon: Layers },
   { id: "stones", name: "Crushed Stone / Aggregates", unit: "Tonne / Load", icon: Layers },
   { id: "tiles", name: "Tiles & Marbles", unit: "Boxes / Sq.Ft", icon: Boxes },
-  { id: "plumbing", name: "Plumbing & Sanitary", unit: "Units", icon: SlidersHorizontal }
+  { id: "plumbing", name: "Plumbing & Sanitary", unit: "Units", icon: SlidersHorizontal },
+  { id: "paints", name: "Paints, Putty & Waterproofing", unit: "Buckets / Bags", icon: SlidersHorizontal }
 ];
 
 const categoryIdBySlug: Record<string, string> = {
@@ -103,7 +105,8 @@ const categoryIdBySlug: Record<string, string> = {
   "sand-aggregates": "sand",
   "stones-aggregates": "stones",
   "tiles-flooring": "tiles",
-  plumbing: "plumbing"
+  plumbing: "plumbing",
+  paints: "paints"
 };
 
 type InventoryRow = {
@@ -141,6 +144,8 @@ function defaultUnitForCategory(catId: string): string {
       return "Unit";
     case "plumbing":
       return "Piece";
+    case "paints":
+      return "Bucket";
     default:
       return "Unit";
   }
@@ -2469,6 +2474,7 @@ function SellerDashboardContent() {
 
             {selectedCategory === "plumbing" && <PlumbingSellerManager />}
             {selectedCategory === "electricals" && <ElectricalSellerManager />}
+            {selectedCategory === "paints" && <PaintsSellerManager />}
 
             {toggleProductMutation.error ? <p role="alert" className="text-sm text-red-700">{toggleProductMutation.error.message}</p> : null}
 

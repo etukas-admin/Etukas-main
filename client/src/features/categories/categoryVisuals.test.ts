@@ -225,7 +225,7 @@ describe("categoryVisuals", () => {
     expect(getCategoryHref("sand-aggregates")).toBe("/products/sand-aggregates");
     expect(getCategoryHref("stones-aggregates")).toBe("/products/stones-aggregates");
     expect(getCategoryHref("tiles-flooring")).toBe("/products/tiles-flooring");
-    expect(getCategoryHref("paints")).toBe("/products?category=paints");
+    expect(getCategoryHref("paints")).toBe("/products/paints");
     expect(getCategoryHref("waterproofing")).toBe("/products?category=waterproofing");
   });
 

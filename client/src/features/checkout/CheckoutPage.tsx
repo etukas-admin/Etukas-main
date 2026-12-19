@@ -40,6 +40,7 @@ import { buildBricksCheckoutFields } from "../bricks/bricksCheckoutHelper";
 import { clearCementCartBatches } from "../cement/cementCartStore";
 import { clearPlumbingCartBatches } from "../plumbing/plumbingCartStore";
 import { clearElectricalCartBatches } from "../electricals/electricalCartStore";
+import { clearPaintsCartBatches } from "../paints/paintsCartStore";
 import {
   calculateBricksDeliveryChargeInr,
   calculateUnloadingChargeInr,
@@ -414,6 +415,9 @@ export function CheckoutPage() {
         if ((location.state as any)?.hasElectricalItems) {
           clearElectricalCartBatches();
         }
+        if ((location.state as any)?.hasPaintItems) {
+          clearPaintsCartBatches();
+        }
       }
       setPlacedOrder(data.order);
       void queryClient.invalidateQueries({ queryKey: ["cart"] });
@@ -460,6 +464,11 @@ export function CheckoutPage() {
         plumbingFamilyId: it.plumbingFamilyId,
         electricalSkuId: it.electricalSkuId,
         electricalFamilyId: it.electricalFamilyId,
+        paintSkuId: it.paintSkuId,
+        paintFamilyId: it.paintFamilyId,
+        shadeCode: it.shadeCode,
+        shadeName: it.shadeName,
+        shadeConfirmationId: it.shadeConfirmationId,
         selectedVariantOption: it.selectedVariantOption,
         partnerId: it.partnerId,
         leadTimeHours: it.leadTimeHours,

@@ -16,3 +16,4 @@ export * from "./ranking.js";
 export * from "./tradePricing.js";
 export * from "./plumbing.js";
 export * from "./electricals.js";
+export * from "./paints.js";

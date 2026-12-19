@@ -90,6 +90,7 @@ model User {
   sandCallbackRequests SandCallbackRequest[]
   siteVisitSessions    SiteVisitSession[]
   plumbingQuoteRequests PlumbingQuoteRequest[]
+  paintShadeConfirmations PaintShadeConfirmation[]
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
 }
@@ -139,6 +140,10 @@ model SellerProfile {
   electricalCustomFamilies ElectricalMasterFamily[]
   electricalRules          PartnerElectricalRule[]
   electricalSkuOverrides   PartnerElectricalSkuOverride[]
+  tradeCustomFamilies      TradeMasterFamily[]
+  tradeRules               PartnerTradeRule[]
+  tradeSkuOverrides        PartnerTradeSkuOverride[]
+  paintShadeConfirmations  PaintShadeConfirmation[]
   createdAt           DateTime                       @default(now())
   updatedAt           DateTime                       @updatedAt
 
@@ -1232,4 +1237,178 @@ model PartnerElectricalSkuOverride {
   @@unique([partnerId, masterSkuId])
   @@index([masterSkuId, isInStock])
   @@map("partner_electrical_sku_overrides")
+}
+
+// ─── Unified Trade Catalog (domain = 'paints') & Custom Shade Confirmations ──
+
+enum PaintMode {
+  finishes
+  prep_waterproofing
+}
+
+enum PaintSubCategory {
+  interior_paints
+  exterior_paints
+  wood_metal
+  putty_primers
+  waterproofing
+  tools_sundries
+}
+
+enum PaintTier {
+  economy
+  mid
+  luxury
+  standard
+}
+
+enum PaintFinishType {
+  matte
+  soft_sheen
+  high_sheen
+  gloss
+  satin
+  primer
+  putty
+  coating
+}
+
+enum PaintBaseType {
+  water_based
+  solvent_based
+  cement_based
+  accessory
+}
+
+enum ShadePricingMode {
+  fixed_white
+  one_price
+  tint_quote_required
+}
+
+enum ShadeTier {
+  light
+  mid
+  dark
+  custom
+}
+
+enum ShadeConfirmationStatus {
+  pending_dealer
+  quoted_awaiting_buyer
+  buyer_confirmed_locked
+  mixed_dispatched
+  rejected
+  expired
+}
+
+model TradeMasterFamily {
+  id                  String           @id @default(cuid())
+  domain              String           @default("paints")
+  slug                String           @unique
+  mode                PaintMode
+  subCategory         PaintSubCategory @map("sub_category")
+  brandName           String           @map("brand_name")
+  seriesName          String?          @map("series_name")
+  tier                PaintTier        @default(standard)
+  finishType          PaintFinishType  @default(matte) @map("finish_type")
+  baseType            PaintBaseType    @default(water_based) @map("base_type")
+  coverageSqftPerUnit Decimal?         @map("coverage_sqft_per_unit") @db.Decimal(7, 2)
+  recommendedCoats    Int              @default(2) @map("recommended_coats")
+  warrantyYears       Int?             @map("warranty_years")
+  shadePricingMode    ShadePricingMode @default(fixed_white) @map("shade_pricing_mode")
+  isSealedFactoryPack Boolean          @default(true) @map("is_sealed_factory_pack")
+  name                String
+  imageUrl            String?          @map("image_url")
+  specsJson           Json?            @map("specs_json")
+  partnerId           String?          @map("partner_id")
+  partner             SellerProfile?   @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+  isActive            Boolean          @default(true) @map("is_active")
+  skus                TradeMasterSku[]
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @updatedAt @map("updated_at")
+
+  @@index([domain, mode, subCategory, isActive])
+  @@index([brandName, subCategory, tier])
+  @@index([partnerId])
+  @@map("trade_master_families")
+}
+
+model TradeMasterSku {
+  id                 String                    @id @default(cuid())
+  familyId           String                    @map("family_id")
+  family             TradeMasterFamily         @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  skuCode            String                    @unique @map("sku_code")
+  variantLabel       String                    @map("variant_label")
+  packSizeValue      Decimal                   @map("pack_size_value") @db.Decimal(8, 2)
+  packUnit           String                    @map("pack_unit")
+  mrp                Decimal                   @db.Decimal(10, 2)
+  weightKg           Decimal?                  @map("weight_kg") @db.Decimal(8, 3)
+  sortOrder          Int                       @default(0) @map("sort_order")
+  overrides          PartnerTradeSkuOverride[]
+  shadeConfirmations PaintShadeConfirmation[]
+
+  @@index([familyId, sortOrder])
+  @@map("trade_master_skus")
+}
+
+model PartnerTradeRule {
+  id                 String           @id @default(cuid())
+  partnerId          String           @map("partner_id")
+  partner            SellerProfile    @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  domain             String           @default("paints")
+  brandName          String           @map("brand_name")
+  subCategory        PaintSubCategory @map("sub_category")
+  defaultDiscountPct Decimal          @default(0) @map("default_discount_pct") @db.Decimal(5, 2)
+  hasTintingMachine  Boolean          @default(false) @map("has_tinting_machine")
+  isActive           Boolean          @default(true) @map("is_active")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  @@unique([partnerId, domain, brandName, subCategory])
+  @@index([domain, brandName, subCategory, isActive])
+  @@index([partnerId, isActive])
+  @@map("partner_trade_rules")
+}
+
+model PartnerTradeSkuOverride {
+  id                String         @id @default(cuid())
+  partnerId         String         @map("partner_id")
+  partner           SellerProfile  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  masterSkuId       String         @map("master_sku_id")
+  masterSku         TradeMasterSku @relation(fields: [masterSkuId], references: [id], onDelete: Cascade)
+  customPrice       Decimal?       @map("custom_price") @db.Decimal(10, 2)
+  isInStock         Boolean        @default(true) @map("is_in_stock")
+  leadTimeHours     Int            @default(0) @map("lead_time_hours")
+  deliveryAvailable Boolean        @default(true) @map("delivery_available")
+  pickupAvailable   Boolean        @default(true) @map("pickup_available")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  @@unique([partnerId, masterSkuId])
+  @@index([masterSkuId, isInStock])
+  @@map("partner_trade_sku_overrides")
+}
+
+model PaintShadeConfirmation {
+  id                String                  @id @default(cuid())
+  customerId        String                  @map("customer_id")
+  customer          User                    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  partnerId         String                  @map("partner_id")
+  partner           SellerProfile           @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  masterSkuId       String                  @map("master_sku_id")
+  masterSku         TradeMasterSku          @relation(fields: [masterSkuId], references: [id], onDelete: Cascade)
+  quantity          Int
+  shadeCode         String                  @map("shade_code")
+  shadeName         String?                 @map("shade_name")
+  shadeTier         ShadeTier               @default(light) @map("shade_tier")
+  baseUnitPrice     Decimal                 @map("base_unit_price") @db.Decimal(10, 2)
+  tintChargePerUnit Decimal?                @map("tint_charge_per_unit") @db.Decimal(10, 2)
+  finalTotalAmount  Decimal?                @map("final_total_amount") @db.Decimal(12, 2)
+  status            ShadeConfirmationStatus @default(pending_dealer)
+  nonReturnableAck  Boolean                 @default(false) @map("non_returnable_ack")
+  createdAt         DateTime                @default(now()) @map("created_at")
+  updatedAt         DateTime                @updatedAt @map("updated_at")
+
+  @@index([customerId, status, createdAt])
+  @@index([partnerId, status, createdAt])
+  @@map("paint_shade_confirmations")
 }

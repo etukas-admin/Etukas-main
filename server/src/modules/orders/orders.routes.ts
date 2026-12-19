@@ -53,6 +53,10 @@ import {
   ensureElectricalAnchorStoreProduct,
   resolveAuthoritativeElectricalLine
 } from "../electricals/electricals.store.js";
+import {
+  ensurePaintAnchorStoreProduct,
+  resolveAuthoritativePaintLine
+} from "../paints/paints.store.js";
 import { resolveSandListingMetadata } from "../sand/sand.store.js";
 import { deactivateOrderTripSessions } from "../tracking/tracking.service.js";
 import { refreshSellerMetricsSnapshot } from "../ranking/seller-metrics.service.js";
@@ -1006,6 +1010,11 @@ ordersRouter.post("/", async (req, res, next) => {
       plumbingStoreId?: string;
       electricalSkuId?: string;
       electricalStoreId?: string;
+      paintSkuId?: string;
+      paintStoreId?: string;
+      shadeCode?: string;
+      shadeName?: string;
+      shadeConfirmationId?: string;
       selectedVariantOption?: string;
       variantId?: string;
       variantLabel?: string;
@@ -1052,6 +1061,27 @@ ordersRouter.post("/", async (req, res, next) => {
             electricalSkuId: item.electricalSkuId.trim(),
             electricalStoreId: item.storeId.trim(),
             selectedVariantOption: item.selectedVariantOption?.trim() || undefined,
+            requestedName: item.productName,
+            imageUrl: item.imageUrl
+          });
+          continue;
+        }
+        if (item.paintSkuId && item.paintSkuId.trim()) {
+          if (!item.storeId || !item.storeId.trim()) {
+            throw new HttpError(
+              400,
+              "STORE_REQUIRED",
+              `Select a verified paint dealer store for "${item.productName}".`
+            );
+          }
+          requestedLines.push({
+            storeProductId: item.storeProductId?.trim() || "",
+            quantity: item.quantity,
+            paintSkuId: item.paintSkuId.trim(),
+            paintStoreId: item.storeId.trim(),
+            shadeCode: item.shadeCode?.trim() || undefined,
+            shadeName: item.shadeName?.trim() || undefined,
+            shadeConfirmationId: item.shadeConfirmationId?.trim() || undefined,
             requestedName: item.productName,
             imageUrl: item.imageUrl
           });
@@ -1153,6 +1183,32 @@ ordersRouter.post("/", async (req, res, next) => {
         if (!anchorSp) {
           anchorSp = await ensureElectricalAnchorStoreProduct(resolved.storeId);
           plumbingAnchorByStoreId.set(`elec:${resolved.storeId}`, anchorSp);
+        }
+        line.storeProductId = anchorSp.id;
+        plumbingResolvedByLineIdx.set(idx, resolved);
+      } else if (line.paintSkuId && line.paintStoreId) {
+        let resolved;
+        try {
+          resolved = await resolveAuthoritativePaintLine({
+            paintSkuId: line.paintSkuId,
+            storeId: line.paintStoreId,
+            customerId: user.id,
+            shadeCode: line.shadeCode,
+            shadeName: line.shadeName,
+            shadeConfirmationId: line.shadeConfirmationId
+          });
+        } catch (err: any) {
+          const code = err?.message || "PAINT_ITEM_UNAVAILABLE";
+          throw new HttpError(
+            code === "PAINT_SKU_NOT_FOUND" ? 404 : 400,
+            code,
+            `Paint item "${line.requestedName || line.paintSkuId}" is currently unavailable or shade quote is not locked.`
+          );
+        }
+        let anchorSp = plumbingAnchorByStoreId.get(`paint:${resolved.storeId}`);
+        if (!anchorSp) {
+          anchorSp = await ensurePaintAnchorStoreProduct(resolved.storeId);
+          plumbingAnchorByStoreId.set(`paint:${resolved.storeId}`, anchorSp);
         }
         line.storeProductId = anchorSp.id;
         plumbingResolvedByLineIdx.set(idx, resolved);
@@ -1784,7 +1840,7 @@ ordersRouter.post("/", async (req, res, next) => {
         id: `item-${Date.now()}-${idx}`,
         storeProductId: sp.id,
         variantId: plumbingResolved
-          ? line.plumbingSkuId || line.electricalSkuId
+          ? line.plumbingSkuId || line.electricalSkuId || line.paintSkuId
           : special
           ? special.variant.id
           : matchedVariant?.id,

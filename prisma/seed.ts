@@ -13,6 +13,7 @@ import {
 } from "@etukas/shared";
 import { seedPlumbingMasterCatalog } from "./seed-plumbing.js";
 import { seedElectricalMasterCatalog } from "./seed-electricals.js";
+import { seedPaintsMasterCatalog } from "./seed-paints.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
@@ -956,6 +957,7 @@ async function main() {
 
   await seedPlumbingMasterCatalog(prisma);
   await seedElectricalMasterCatalog(prisma);
+  await seedPaintsMasterCatalog(prisma);
 }
 
 main()

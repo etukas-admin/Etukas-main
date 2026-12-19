@@ -35,3 +35,16 @@ export function computeEffectiveTradePrice(
     isCustomOverride: false
   };
 }
+
+/**
+ * Unit measure price matching SQL:
+ * ROUND(effective_base_price / NULLIF(pack_size_value, 0))
+ */
+export function computeUnitMeasurePrice(
+  effectiveBasePrice: number,
+  packSizeValue?: number | null
+): number | null {
+  const size = Number(packSizeValue ?? 0);
+  if (!Number.isFinite(size) || size <= 0) return null;
+  return Math.round(Math.max(0, Number(effectiveBasePrice) || 0) / size);
+}

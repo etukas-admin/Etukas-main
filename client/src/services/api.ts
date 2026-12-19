@@ -91,7 +91,19 @@ import type {
   ElectricalFamilyDetailResponse,
   PartnerElectricalSetupResponse,
   PartnerElectricalRuleDto,
-  PartnerElectricalSkuOverrideDto
+  PartnerElectricalSkuOverrideDto,
+  PaintMode,
+  PaintSubCategory,
+  PaintTier,
+  PaintFinishType,
+  PaintBaseType,
+  ShadeTier,
+  PaintFamilyCatalogCard,
+  PaintFamilyDetailResponse,
+  PaintShadeConfirmationDto,
+  PartnerPaintSetupResponse,
+  PartnerPaintRuleDto,
+  PartnerPaintSkuOverrideDto
 } from "@etukas/shared";
 
 export type {
@@ -151,7 +163,19 @@ export type {
   ElectricalFamilyDetailResponse,
   PartnerElectricalSetupResponse,
   PartnerElectricalRuleDto,
-  PartnerElectricalSkuOverrideDto
+  PartnerElectricalSkuOverrideDto,
+  PaintMode,
+  PaintSubCategory,
+  PaintTier,
+  PaintFinishType,
+  PaintBaseType,
+  ShadeTier,
+  PaintFamilyCatalogCard,
+  PaintFamilyDetailResponse,
+  PaintShadeConfirmationDto,
+  PartnerPaintSetupResponse,
+  PartnerPaintRuleDto,
+  PartnerPaintSkuOverrideDto
 };
 
 export function normalizeApiBase(rawUrl?: string): string {
@@ -991,6 +1015,158 @@ export const marketplaceApi = {
   ) =>
     api<PlumbingQuoteResponseDto>(
       `/seller/electricals/quotes/${encodeURIComponent(requestId)}/respond`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  // ─── Paints, Putty & Waterproofing Master Catalog & Shade Confirmations ──
+  paintCatalog: (
+    params?: {
+      mode?: PaintMode;
+      subCategory?: string;
+      brand?: string;
+      tier?: string;
+      finishType?: string;
+      baseType?: string;
+      waterproofingProblem?: string;
+      tintingOnly?: boolean;
+      q?: string;
+      city?: string;
+      latitude?: number;
+      longitude?: number;
+      sort?: "recommended" | "nearest" | "price_asc" | "unit_price_asc";
+    },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.mode) query.set("mode", params.mode);
+    if (params?.subCategory && params.subCategory !== "all") query.set("subCategory", params.subCategory);
+    if (params?.brand && params.brand !== "all") query.set("brand", params.brand);
+    if (params?.tier && params.tier !== "all") query.set("tier", params.tier);
+    if (params?.finishType && params.finishType !== "all") query.set("finishType", params.finishType);
+    if (params?.baseType && params.baseType !== "all") query.set("baseType", params.baseType);
+    if (params?.waterproofingProblem && params.waterproofingProblem !== "all") {
+      query.set("waterproofingProblem", params.waterproofingProblem);
+    }
+    if (params?.tintingOnly) query.set("tintingOnly", "true");
+    if (params?.q) query.set("q", params.q);
+    if (params?.city) query.set("city", params.city);
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    if (params?.sort) query.set("sort", params.sort);
+    const qs = query.toString();
+    return api<{ items: PaintFamilyCatalogCard[]; brands: string[] }>(
+      `/paints/catalog${qs ? `?${qs}` : ""}`,
+      { signal: options?.signal }
+    );
+  },
+  paintFamilyDetail: (
+    slug: string,
+    params?: { latitude?: number; longitude?: number },
+    options?: RequestOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.latitude !== undefined) query.set("latitude", String(params.latitude));
+    if (params?.longitude !== undefined) query.set("longitude", String(params.longitude));
+    const qs = query.toString();
+    return api<PaintFamilyDetailResponse>(
+      `/paints/families/${encodeURIComponent(slug)}${qs ? `?${qs}` : ""}`,
+      { signal: options?.signal }
+    );
+  },
+  paintCreateShadeConfirmation: (body: {
+    partnerId: string;
+    masterSkuId: string;
+    quantity: number;
+    shadeCode: string;
+    shadeName?: string;
+    shadeTier: ShadeTier;
+  }) =>
+    api<PaintShadeConfirmationDto>("/paints/shade-confirmations", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  paintMyShadeConfirmations: (options?: RequestOptions) =>
+    api<PaintShadeConfirmationDto[]>("/paints/shade-confirmations/my", { signal: options?.signal }),
+  paintConfirmShade: (id: string, nonReturnableAck: true) =>
+    api<PaintShadeConfirmationDto>(
+      `/paints/shade-confirmations/${encodeURIComponent(id)}/confirm`,
+      { method: "PATCH", body: JSON.stringify({ nonReturnableAck }) }
+    ),
+  paintCreateQuote: (body: {
+    imageUrl: string;
+    notes?: string;
+    locationText: string;
+    lat?: number | null;
+    lng?: number | null;
+  }) =>
+    api<PlumbingQuoteRequestDto>("/paints/quotes", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  paintMyQuotes: (options?: RequestOptions) =>
+    api<PlumbingQuoteRequestDto[]>("/paints/quotes/my", { signal: options?.signal }),
+  paintAcceptQuote: (id: string) =>
+    api<PlumbingQuoteRequestDto>(`/paints/quotes/${encodeURIComponent(id)}/accept`, {
+      method: "PATCH"
+    }),
+  sellerPaintSetup: (options?: RequestOptions) =>
+    api<PartnerPaintSetupResponse>("/seller/paints/catalog-setup", { signal: options?.signal }),
+  sellerPaintSaveRules: (
+    rules: Array<{
+      brandName: string;
+      subCategory: PaintSubCategory;
+      defaultDiscountPct: number;
+      hasTintingMachine: boolean;
+      isActive: boolean;
+    }>
+  ) =>
+    api<PartnerPaintRuleDto[]>("/seller/paints/rules", {
+      method: "PUT",
+      body: JSON.stringify({ rules })
+    }),
+  sellerPaintSaveOverridesBatch: (
+    overrides: Array<{
+      masterSkuId: string;
+      customPrice?: number | null;
+      isInStock: boolean;
+      leadTimeHours: number;
+      deliveryAvailable: boolean;
+      pickupAvailable: boolean;
+    }>
+  ) =>
+    api<PartnerPaintSkuOverrideDto[]>("/seller/paints/sku-overrides", {
+      method: "PUT",
+      body: JSON.stringify({ overrides })
+    }),
+  sellerPaintCreateCustomFamily: (body: Record<string, unknown>) =>
+    api("/seller/paints/custom-families", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  sellerPaintShades: (options?: RequestOptions) =>
+    api<PaintShadeConfirmationDto[]>("/seller/paints/shade-confirmations", { signal: options?.signal }),
+  sellerPaintQuoteShade: (id: string, tintChargePerUnit: number) =>
+    api<PaintShadeConfirmationDto>(
+      `/seller/paints/shade-confirmations/${encodeURIComponent(id)}/quote`,
+      { method: "PATCH", body: JSON.stringify({ tintChargePerUnit }) }
+    ),
+  sellerPaintUpdateShadeStatus: (id: string, status: "mixed_dispatched" | "rejected") =>
+    api<PaintShadeConfirmationDto>(
+      `/seller/paints/shade-confirmations/${encodeURIComponent(id)}/status`,
+      { method: "PATCH", body: JSON.stringify({ status }) }
+    ),
+  sellerPaintQuotes: (options?: RequestOptions) =>
+    api<PlumbingQuoteRequestDto[]>("/seller/paints/quotes", { signal: options?.signal }),
+  sellerPaintRespondQuote: (
+    requestId: string,
+    body: {
+      totalQuoteAmount: number;
+      estimateImageUrl?: string | null;
+      partnerNotes?: string | null;
+      deliveryEta: string;
+    }
+  ) =>
+    api<PlumbingQuoteResponseDto>(
+      `/seller/paints/quotes/${encodeURIComponent(requestId)}/respond`,
       { method: "POST", body: JSON.stringify(body) }
     ),
   adminSellerEnquiries: (options?: RequestOptions) => api<SellerEnquiry[]>("/admin/seller-enquiries", { signal: options?.signal }),
