@@ -4,7 +4,6 @@ import { prisma } from "../../config/prisma.js";
 import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
 import { Role, AdminNotificationType } from "@prisma/client";
-import { loadTechnicians } from "../technicians/technicians.routes.js";
 
 export const chatRouter = Router();
 
@@ -27,82 +26,27 @@ async function resolveChatUser(authUser: { id: string; email?: string; roles: Ro
     include: {
       sellerProfile: {
         include: {
-          stores: { select: { name: true, city: true }, take: 1 }
+          stores: { select: { name: true, city: true }, take: 1 },
+          technicianProfile: { select: { id: true, categories: true } }
         }
       }
     }
   });
   if (byId) return byId;
 
-  // Try matching by email (e.g., technician whose JWT id came from technicians.json)
   if (authUser.email) {
     const byEmail = await prisma.user.findFirst({
       where: { email: { equals: authUser.email, mode: "insensitive" } },
       include: {
         sellerProfile: {
           include: {
-            stores: { select: { name: true, city: true }, take: 1 }
+            stores: { select: { name: true, city: true }, take: 1 },
+            technicianProfile: { select: { id: true, categories: true } }
           }
         }
       }
     });
     if (byEmail) return byEmail;
-  }
-
-  // Fallback for file-backed technician accounts not yet mirrored in Postgres
-  const technicians = loadTechnicians();
-  const tech = technicians.find(
-    (t) =>
-      t.id === authUser.id ||
-      (authUser.email && t.email?.toLowerCase() === authUser.email.toLowerCase())
-  );
-  if (tech) {
-    const existingByContact = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { email: { equals: tech.email, mode: "insensitive" } },
-          { mobile: tech.mobile }
-        ]
-      },
-      include: {
-        sellerProfile: {
-          include: {
-            stores: { select: { name: true, city: true }, take: 1 }
-          }
-        }
-      }
-    });
-    if (existingByContact) return existingByContact;
-
-    return prisma.user.create({
-      data: {
-        name: tech.name || tech.businessName || "Etukas Partner",
-        email: tech.email || `${tech.partnerId.toLowerCase()}@etukas.partner`,
-        mobile: tech.mobile || `9${Date.now().toString().slice(-9)}`,
-        passwordHash: tech.passwordHash || "file-backed-partner",
-        roles: [Role.SELLER],
-        sellerProfile: {
-          create: {
-            sellerId: tech.partnerId,
-            contactPerson: tech.name || "Partner",
-            businessName: tech.businessName || tech.name || "Technician Service",
-            verificationStatus:
-              tech.verificationStatus === "APPROVED"
-                ? "APPROVED"
-                : tech.verificationStatus === "REJECTED"
-                ? "REJECTED"
-                : "PENDING"
-          }
-        }
-      },
-      include: {
-        sellerProfile: {
-          include: {
-            stores: { select: { name: true, city: true }, take: 1 }
-          }
-        }
-      }
-    });
   }
 
   return null;
@@ -119,43 +63,35 @@ function buildPartnerChatInfo(
       sellerId: string | null;
       businessName: string;
       stores?: { name: string; city: string }[];
+      technicianProfile?: { id: string; categories?: string[] } | null;
     } | null;
-  } | null | undefined,
-  technicians: ReturnType<typeof loadTechnicians>
+  } | null | undefined
 ): PartnerChatInfo | null {
   if (!user) return null;
-
-  const tech = technicians.find(
-    (t) =>
-      t.id === user.id ||
-      (user.sellerProfile?.sellerId && t.partnerId?.toLowerCase() === user.sellerProfile.sellerId.toLowerCase()) ||
-      (user.email && t.email?.toLowerCase() === user.email.toLowerCase()) ||
-      (user.mobile && t.mobile === user.mobile)
-  );
 
   const hasPartnerRole = user.roles.some(
     (r) => r === Role.SELLER || r === Role.MANUFACTURER
   );
 
-  if (!user.sellerProfile && !tech && !hasPartnerRole) {
+  if (!user.sellerProfile && !hasPartnerRole) {
     return null;
   }
 
-  const partnerId = user.sellerProfile?.sellerId || tech?.partnerId || null;
-  const isTechnician = Boolean(tech || partnerId?.toUpperCase().startsWith("TECH"));
+  const partnerId = user.sellerProfile?.sellerId || null;
+  const techProfile = user.sellerProfile?.technicianProfile;
+  const isTechnician = Boolean(techProfile || partnerId?.toUpperCase().startsWith("TECH"));
   const primaryStore = user.sellerProfile?.stores?.[0];
 
   if (isTechnician) {
     const serviceName =
-      tech?.businessName ||
       user.sellerProfile?.businessName ||
-      (tech?.categories?.length ? tech.categories.join(", ") : null);
+      (techProfile?.categories?.length ? techProfile.categories.join(", ") : null);
     return {
       partnerId,
       storeName: primaryStore?.name || null,
       serviceName: serviceName || null,
       partnerType: "TECHNICIAN",
-      city: tech?.city || primaryStore?.city || null
+      city: primaryStore?.city || null
     };
   }
 
@@ -193,8 +129,7 @@ chatRouter.post("/sessions", requireAuth, async (req, res, next) => {
       throw new HttpError(404, "USER_NOT_FOUND", "Unable to locate your account for support chat.");
     }
 
-    const technicians = loadTechnicians();
-    const partnerInfo = buildPartnerChatInfo(resolvedUser, technicians);
+    const partnerInfo = buildPartnerChatInfo(resolvedUser);
 
     // Return existing open session if one exists
     let session = await prisma.chatSession.findFirst({
@@ -347,8 +282,7 @@ chatRouter.post("/sessions/:id/messages", requireAuth, async (req, res, next) =>
 
     // If user/partner sends message, create admin notification with partner details when applicable
     if (!isAdmin && resolvedUser) {
-      const technicians = loadTechnicians();
-      const partnerInfo = buildPartnerChatInfo(resolvedUser, technicians);
+      const partnerInfo = buildPartnerChatInfo(resolvedUser);
       const label = formatPartnerLabel(resolvedUser.name, partnerInfo);
 
       await prisma.adminNotification.create({
@@ -378,7 +312,6 @@ adminChatRouter.use(requireAuth, requireRole(Role.ADMIN));
 /** Get all chat sessions enriched with Partner ID, Store/Service name, and unread count */
 adminChatRouter.get("/sessions", async (_req, res, next) => {
   try {
-    const technicians = loadTechnicians();
     const sessions = await prisma.chatSession.findMany({
       include: {
         user: {
@@ -394,6 +327,7 @@ adminChatRouter.get("/sessions", async (_req, res, next) => {
                 businessName: true,
                 businessType: true,
                 verificationStatus: true,
+                technicianProfile: { select: { id: true, categories: true } },
                 stores: {
                   select: { name: true, city: true },
                   take: 1
@@ -419,7 +353,7 @@ adminChatRouter.get("/sessions", async (_req, res, next) => {
     });
 
     const enriched = sessions.map((session) => {
-      const partnerInfo = buildPartnerChatInfo(session.user, technicians);
+      const partnerInfo = buildPartnerChatInfo(session.user);
       return {
         id: session.id,
         userId: session.userId,

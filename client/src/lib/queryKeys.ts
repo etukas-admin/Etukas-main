@@ -45,7 +45,9 @@ export const queryKeys = {
     detail: (id: string) => ["technician-profile", id] as const,
     myBookings: () => ["technician-bookings", "me"] as const,
     sellerBookings: (sellerId: string) => ["technician-bookings", sellerId] as const,
-    customerBookings: () => ["customer-service-bookings"] as const
+    customerBookings: () => ["customer-service-bookings"] as const,
+    myQuotes: () => ["technicians", "quotes", "my"] as const,
+    sellerQuotes: () => ["technicians", "quotes", "seller"] as const
   },
   cart: {
     all: ["cart"] as const

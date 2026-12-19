@@ -19,7 +19,7 @@ import { requireAuth, signAccessToken, signRefreshToken } from "../../middleware
 import { clearAuthCookies, cookieOptions, issueCsrf, loginLimiter } from "../../middleware/security.js";
 import { emailService } from "../../services/email.service.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
-import { cleanPhone, loadTechnicians, saveTechnicians } from "../technicians/technicians.routes.js";
+import { cleanPhone } from "../technicians/technicians.routes.js";
 import {
   OTP_MAX_ATTEMPTS,
   OTP_RESEND_COOLDOWN_MS,
@@ -52,16 +52,6 @@ function hashOtp(otp: string): Buffer {
 
 async function lookupAccountByIdentifier(rawIdentifier: string) {
   const loginId = rawIdentifier.trim();
-  const technicians = loadTechnicians();
-  const techIndex = technicians.findIndex(
-    (t) =>
-      t.partnerId?.toLowerCase() === loginId.toLowerCase() ||
-      t.email?.toLowerCase() === loginId.toLowerCase() ||
-      (cleanPhone(loginId).length >= 10 && cleanPhone(t.mobile) === cleanPhone(loginId)) ||
-      t.mobile === loginId
-  );
-  const tech = techIndex >= 0 ? technicians[techIndex] : null;
-
   let user: {
     id: string;
     name: string;
@@ -75,7 +65,6 @@ async function lookupAccountByIdentifier(rawIdentifier: string) {
   let sellerId: string | undefined;
 
   try {
-    // 1. By Partner / Seller ID
     const sellerProfile = await prisma.sellerProfile.findFirst({
       where: { sellerId: { equals: loginId, mode: "insensitive" } },
       include: { user: true }
@@ -85,10 +74,12 @@ async function lookupAccountByIdentifier(rawIdentifier: string) {
       sellerId = sellerProfile.sellerId ?? undefined;
     }
 
-    // 2. By mobile number
     if (!user && /^\+?\d{7,15}$/.test(loginId)) {
+      const digits = cleanPhone(loginId);
       user = await prisma.user.findFirst({
-        where: { mobile: loginId },
+        where: {
+          OR: [{ mobile: loginId }, ...(digits.length >= 10 ? [{ mobile: digits }] : [])]
+        },
         include: { sellerProfile: { select: { sellerId: true } } }
       });
       if (user?.sellerProfile?.sellerId) {
@@ -96,26 +87,9 @@ async function lookupAccountByIdentifier(rawIdentifier: string) {
       }
     }
 
-    // 3. By email
     if (!user) {
       user = await prisma.user.findFirst({
         where: { email: { equals: loginId, mode: "insensitive" } },
-        include: { sellerProfile: { select: { sellerId: true } } }
-      });
-      if (user?.sellerProfile?.sellerId) {
-        sellerId = user.sellerProfile.sellerId;
-      }
-    }
-
-    // 4. If user entered a Technician Partner ID, resolve their linked DB account if one exists
-    if (!user && tech) {
-      user = await prisma.user.findFirst({
-        where: {
-          OR: [
-            { email: { equals: tech.email, mode: "insensitive" } },
-            { mobile: tech.mobile }
-          ]
-        },
         include: { sellerProfile: { select: { sellerId: true } } }
       });
       if (user?.sellerProfile?.sellerId) {
@@ -126,7 +100,7 @@ async function lookupAccountByIdentifier(rawIdentifier: string) {
     console.warn("Database lookup error during auth:", dbErr);
   }
 
-  return { user, sellerId, tech, techIndex, technicians };
+  return { user, sellerId };
 }
 
 /**
@@ -140,15 +114,15 @@ export async function createPasswordResetChallenge(identifier: string): Promise<
     if (v.expiresAt <= now) passwordResetChallenges.delete(k);
   }
 
-  const { user, tech } = await lookupAccountByIdentifier(identifier);
+  const { user } = await lookupAccountByIdentifier(identifier);
   if (user?.roles.includes(Role.ADMIN)) {
     return null;
   }
-  if (!user && !tech) {
+  if (!user) {
     return null;
   }
 
-  const key = user ? `user:${user.id}` : `tech:${tech!.id}`;
+  const key = `user:${user.id}`;
   const otp = crypto.randomInt(100000, 1000000).toString();
   passwordResetChallenges.set(key, {
     otpHash: hashOtp(otp),
@@ -162,7 +136,7 @@ authRouter.get("/csrf", (_req, res) => {
   return sendOk(res, { csrfToken: issueCsrf(res) });
 });
 
-async function findAccountForOtp(email: string, role: OtpRole) {
+async function findAccountForOtp(email: string, _role: OtpRole) {
   const normalizedEmail = normalizeOtpEmail(email);
   const user = await prisma.user.findFirst({
     where: { email: { equals: normalizedEmail, mode: "insensitive" } },
@@ -172,30 +146,19 @@ async function findAccountForOtp(email: string, role: OtpRole) {
     }
   });
 
-  const technicians = role === "partner" ? loadTechnicians() : [];
-  const techIndex =
-    role === "partner"
-      ? technicians.findIndex((t) => t.email?.toLowerCase() === normalizedEmail)
-      : -1;
-  const tech = techIndex >= 0 ? technicians[techIndex] : null;
-
   const isCustomerAccount = Boolean(
     user && (user.roles.includes(Role.CUSTOMER) || user.customerProfile)
   );
   const isPartnerAccount = Boolean(
-    (user &&
+    user &&
       (user.roles.includes(Role.SELLER) ||
         user.roles.includes(Role.MANUFACTURER) ||
-        user.sellerProfile)) ||
-      tech
+        user.sellerProfile)
   );
   const isAdminAccount = Boolean(user?.roles.includes(Role.ADMIN));
 
   return {
     user,
-    tech,
-    techIndex,
-    technicians,
     isCustomerAccount,
     isPartnerAccount,
     isAdminAccount
@@ -208,11 +171,11 @@ authRouter.post("/send-otp", async (req, res, next) => {
     const email = normalizeOtpEmail(input.email);
     const { role, purpose } = input;
 
-    const { user, tech, isCustomerAccount, isPartnerAccount, isAdminAccount } =
+    const { user, isCustomerAccount, isPartnerAccount, isAdminAccount } =
       await findAccountForOtp(email, role);
 
     if (purpose === "registration") {
-      if (user || (role === "partner" && tech)) {
+      if (user) {
         throw new HttpError(
           400,
           "EMAIL_ALREADY_REGISTERED",
@@ -492,9 +455,8 @@ authRouter.post("/login", loginLimiter, async (req, res, next) => {
       throw new HttpError(400, "MISSING_IDENTIFIER", missingIdMsg);
     }
 
-    const { user, sellerId, tech, techIndex, technicians } = await lookupAccountByIdentifier(loginId);
+    const { user, sellerId } = await lookupAccountByIdentifier(loginId);
 
-    // 1. Primary path: Database user exists — NEVER allow file-store technician records to bypass DB passwordHash
     if (user) {
       if (!user.isActive) {
         throw new HttpError(401, "INVALID_CREDENTIALS", invalidCredsMsg);
@@ -531,43 +493,9 @@ authRouter.post("/login", loginLimiter, async (req, res, next) => {
           email: user.email,
           mobile: user.mobile,
           roles: user.roles,
-          sellerId: sellerId || (!user.roles.includes(Role.ADMIN) ? tech?.partnerId : undefined)
+          sellerId
         }
       });
-    }
-
-    // 2. File-only technician fallback (only when no DB user owns this email/mobile, strictly SELLER role)
-    if (tech && tech.passwordHash) {
-      const isPasswordValid = await bcrypt.compare(input.password, tech.passwordHash);
-      if (isPasswordValid) {
-        const authUser = { id: tech.id, email: tech.email, roles: [Role.SELLER] };
-        const accessToken = signAccessToken(authUser);
-        const refreshToken = signRefreshToken(authUser);
-
-        technicians[techIndex] = {
-          ...tech,
-          refreshTokenHash: await bcrypt.hash(refreshToken, 12),
-          tempPassword: undefined
-        };
-        saveTechnicians(technicians);
-
-        res.cookie("etukas_refresh", refreshToken, cookieOptions(30 * 24 * 60 * 60 * 1000));
-        res.cookie("etukas_access", accessToken, cookieOptions(7 * 24 * 60 * 60 * 1000));
-        const csrfToken = issueCsrf(res);
-
-        return sendOk(res, {
-          accessToken,
-          csrfToken,
-          user: {
-            id: tech.id,
-            name: tech.name,
-            email: tech.email,
-            mobile: tech.mobile,
-            roles: [Role.SELLER],
-            sellerId: tech.partnerId
-          }
-        });
-      }
     }
 
     throw new HttpError(401, "INVALID_CREDENTIALS", invalidCredsMsg);
@@ -610,9 +538,6 @@ authRouter.post("/reset-password", loginLimiter, async (req, res, next) => {
 
       const {
         user,
-        tech,
-        techIndex,
-        technicians,
         isCustomerAccount,
         isPartnerAccount,
         isAdminAccount
@@ -642,14 +567,6 @@ authRouter.post("/reset-password", loginLimiter, async (req, res, next) => {
         });
       }
 
-      if (input.role === "partner" && tech) {
-        const updatedTech = { ...tech, passwordHash: newHash };
-        delete updatedTech.tempPassword;
-        delete updatedTech.refreshTokenHash;
-        technicians[techIndex] = updatedTech;
-        saveTechnicians(technicians);
-      }
-
       await consumeEmailOtp(email, input.role, "forgot_password");
 
       return sendOk(res, {
@@ -659,7 +576,7 @@ authRouter.post("/reset-password", loginLimiter, async (req, res, next) => {
 
     // Legacy identifier-based reset flow (preserved for backward compatibility)
     const identifier = input.identifier!.trim();
-    const { user, tech, techIndex, technicians } = await lookupAccountByIdentifier(identifier);
+    const { user } = await lookupAccountByIdentifier(identifier);
 
     if (user?.roles.includes(Role.ADMIN)) {
       throw new HttpError(
@@ -669,7 +586,7 @@ authRouter.post("/reset-password", loginLimiter, async (req, res, next) => {
       );
     }
 
-    if (!user && !tech) {
+    if (!user) {
       throw new HttpError(
         400,
         "INVALID_RESET_CODE",
@@ -677,14 +594,12 @@ authRouter.post("/reset-password", loginLimiter, async (req, res, next) => {
       );
     }
 
-    // Verify ownership via currentPassword OR out-of-band 6-digit OTP
     if (input.currentPassword) {
-      const existingHash = user ? user.passwordHash : tech?.passwordHash;
-      if (!existingHash || !(await bcrypt.compare(input.currentPassword, existingHash))) {
+      if (!user.passwordHash || !(await bcrypt.compare(input.currentPassword, user.passwordHash))) {
         throw new HttpError(401, "INVALID_CREDENTIALS", "Current password is incorrect.");
       }
     } else if (input.otp) {
-      const key = user ? `user:${user.id}` : `tech:${tech!.id}`;
+      const key = `user:${user.id}`;
       const challenge = passwordResetChallenges.get(key);
       if (!challenge || Date.now() > challenge.expiresAt || challenge.attempts >= RESET_OTP_MAX_ATTEMPTS) {
         passwordResetChallenges.delete(key);
@@ -710,21 +625,10 @@ authRouter.post("/reset-password", loginLimiter, async (req, res, next) => {
     }
 
     const newHash = await bcrypt.hash(input.newPassword, 12);
-
-    if (user) {
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { passwordHash: newHash, refreshTokenHash: null }
-      });
-    }
-
-    if (tech && (!user || tech.email.toLowerCase() === user.email.toLowerCase())) {
-      const updatedTech = { ...tech, passwordHash: newHash };
-      delete updatedTech.tempPassword;
-      delete updatedTech.refreshTokenHash;
-      technicians[techIndex] = updatedTech;
-      saveTechnicians(technicians);
-    }
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: newHash, refreshTokenHash: null }
+    });
 
     return sendOk(res, {
       message: "Password reset successful! You can now log in with your new password."
@@ -738,14 +642,8 @@ authRouter.post("/change-password", requireAuth, async (req, res, next) => {
   try {
     const input = changePasswordSchema.parse(req.body);
     const userId = req.user!.id;
-    const emailLower = (req.user?.email || "").trim().toLowerCase();
 
-    let user = null;
-    try {
-      user = await prisma.user.findUnique({ where: { id: userId } });
-    } catch {
-      user = null;
-    }
+    const user = await prisma.user.findUnique({ where: { id: userId } });
 
     if (user?.roles.includes(Role.ADMIN)) {
       throw new HttpError(
@@ -755,38 +653,19 @@ authRouter.post("/change-password", requireAuth, async (req, res, next) => {
       );
     }
 
-    const technicians = loadTechnicians();
-    const techIndex = technicians.findIndex(
-      (t) =>
-        t.id === userId ||
-        (emailLower && t.email.toLowerCase() === emailLower)
-    );
-    const tech = techIndex >= 0 ? technicians[techIndex] : undefined;
-
-    if (!user && !tech) {
+    if (!user) {
       throw new HttpError(404, "ACCOUNT_NOT_FOUND", "Account not found");
     }
 
-    const existingHash = user ? user.passwordHash : tech?.passwordHash;
-    if (!existingHash || !(await bcrypt.compare(input.currentPassword, existingHash))) {
+    if (!user.passwordHash || !(await bcrypt.compare(input.currentPassword, user.passwordHash))) {
       throw new HttpError(401, "INVALID_CREDENTIALS", "Current password is incorrect.");
     }
 
     const newHash = await bcrypt.hash(input.newPassword, 12);
-
-    if (user) {
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { passwordHash: newHash }
-      });
-    }
-
-    if (tech && (!user || tech.email.toLowerCase() === user.email.toLowerCase())) {
-      const updatedTech = { ...tech, passwordHash: newHash };
-      delete updatedTech.tempPassword;
-      technicians[techIndex] = updatedTech;
-      saveTechnicians(technicians);
-    }
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: newHash }
+    });
 
     return sendOk(res, { message: "Password updated successfully." });
   } catch (error) {
@@ -814,17 +693,6 @@ authRouter.post("/refresh", async (req, res, next) => {
       return sendOk(res, { accessToken, csrfToken: issueCsrf(res) });
     }
 
-    // Check file-backed technician (must match stored refreshTokenHash)
-    if (typeof payload.id === "string" && payload.id.startsWith("tech-")) {
-      const tech = loadTechnicians().find((t) => t.id === payload.id);
-      if (tech?.refreshTokenHash && (await bcrypt.compare(token, tech.refreshTokenHash))) {
-        const authUser = { id: tech.id, email: tech.email, roles: [Role.SELLER] };
-        const accessToken = signAccessToken(authUser);
-        res.cookie("etukas_access", accessToken, cookieOptions(7 * 24 * 60 * 60 * 1000));
-        return sendOk(res, { accessToken, csrfToken: issueCsrf(res) });
-      }
-    }
-
     throw new HttpError(401, "UNAUTHENTICATED", "Refresh token invalid");
   } catch (error) {
     next(error);
@@ -838,18 +706,7 @@ authRouter.post("/logout", async (req, res, next) => {
     if (token) {
       try {
         const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as { id: string };
-        if (payload.id.startsWith("tech-")) {
-          const technicians = loadTechnicians();
-          const idx = technicians.findIndex((t) => t.id === payload.id);
-          if (idx >= 0) {
-            const copy = { ...technicians[idx] };
-            delete copy.refreshTokenHash;
-            technicians[idx] = copy;
-            saveTechnicians(technicians);
-          }
-        } else {
-          await prisma.user.update({ where: { id: payload.id }, data: { refreshTokenHash: null } }).catch(() => {});
-        }
+        await prisma.user.update({ where: { id: payload.id }, data: { refreshTokenHash: null } }).catch(() => {});
       } catch {}
     }
     clearAuthCookies(res);
@@ -861,66 +718,33 @@ authRouter.post("/logout", async (req, res, next) => {
 
 authRouter.get("/me", requireAuth, async (req, res, next) => {
   try {
-    let user = null;
-    try {
-      user = await prisma.user.findUnique({
-        where: { id: req.user!.id },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          mobile: true,
-          roles: true,
-          sellerProfile: { select: { verificationStatus: true, businessName: true, sellerId: true } }
-        }
-      });
-    } catch {
-      // DB offline
-    }
-
-    const tech = loadTechnicians().find(
-      (t) =>
-        t.id === req.user!.id ||
-        (user?.email && t.email.toLowerCase() === user.email.toLowerCase()) ||
-        (req.user?.email && t.email.toLowerCase() === req.user.email.toLowerCase())
-    );
-
-    if (user && tech) {
-      const isApproved =
-        user.sellerProfile?.verificationStatus === "APPROVED" ||
-        tech.verificationStatus === "APPROVED";
-      const resolvedStatus = isApproved
-        ? "APPROVED"
-        : tech.verificationStatus === "REJECTED" || user.sellerProfile?.verificationStatus === "REJECTED"
-        ? "REJECTED"
-        : "PENDING";
-
-      return sendOk(res, {
-        ...user,
+    const user = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        mobile: true,
+        roles: true,
         sellerProfile: {
-          verificationStatus: resolvedStatus,
-          businessName: user.sellerProfile?.businessName || tech.businessName,
-          sellerId: user.sellerProfile?.sellerId || tech.partnerId
+          select: {
+            verificationStatus: true,
+            businessName: true,
+            sellerId: true,
+            technicianProfile: { select: { id: true } }
+          }
         }
-      });
+      }
+    });
+
+    if (!user) {
+      throw new HttpError(401, "UNAUTHENTICATED", "User not found");
     }
 
-    if (!user && tech) {
-      return sendOk(res, {
-        id: tech.id,
-        name: tech.name,
-        email: tech.email,
-        mobile: tech.mobile,
-        roles: [Role.SELLER],
-        sellerProfile: {
-          verificationStatus: tech.verificationStatus || "PENDING",
-          businessName: tech.businessName,
-          sellerId: tech.partnerId
-        }
-      });
-    }
-
-    return sendOk(res, user);
+    return sendOk(res, {
+      ...user,
+      isTechnician: Boolean(user.sellerProfile?.technicianProfile)
+    });
   } catch (error) {
     next(error);
   }

@@ -1,64 +1,20 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, MapPin, Wrench } from "lucide-react";
+import { TECHNICIAN_TRADES } from "@etukas/shared";
 import { getSelectedAddress, DEFAULT_CONSTRUCTION_SITE, ADDRESS_CHANGE_EVENT } from "../location/locationStore";
 import { createSafeImageHandler, FALLBACK_TECHNICIAN_IMAGE } from "../../utils/imageFallback";
 
 /**
- * Professional / technician trade categories on the homepage.
- * Tapping any trade or View All navigates directly to the dedicated 2-column TechniciansPage.
+ * Single-source-of-truth trade categories derived from @etukas/shared.
+ * Featured 8 trades show on the homepage; all 12 live on /technicians.
  */
-
-export const TECHNICIAN_PROFESSIONS = [
-  {
-    name: "Plumber",
-    slug: "plumber",
-    image: "/images/technicians/plumber.webp?v=2",
-    tagline: "Pipes & Taps"
-  },
-  {
-    name: "Painter",
-    slug: "painter",
-    image: "/images/technicians/painter.webp?v=2",
-    tagline: "Home Painting"
-  },
-  {
-    name: "Electrician",
-    slug: "electrician",
-    image: "/images/technicians/electrician.webp?v=2",
-    tagline: "Wiring & Power"
-  },
-  {
-    name: "Mason Worker",
-    slug: "mason-worker",
-    image: "/images/technicians/mason-worker.webp?v=3",
-    tagline: "Civil & Bricks"
-  },
-  {
-    name: "Welder",
-    slug: "welder",
-    image: "/images/technicians/welder.webp?v=2",
-    tagline: "Grills & Gates"
-  },
-  {
-    name: "Carpenter",
-    slug: "carpenter",
-    image: "/images/technicians/carpenter.webp?v=2",
-    tagline: "Wood & Furniture"
-  },
-  {
-    name: "Civil Engineer",
-    slug: "civil-engineer",
-    image: "/images/technicians/civil-engineer.webp?v=1",
-    tagline: "Site Plans & Design"
-  },
-  {
-    name: "Others",
-    slug: "others",
-    image: "/images/technicians/others.webp?v=5",
-    tagline: "Site & Heavy Work"
-  }
-] as const;
+export const TECHNICIAN_PROFESSIONS = TECHNICIAN_TRADES.filter((t) => t.featuredOnHome).map((t) => ({
+  name: t.name,
+  slug: t.slug,
+  image: t.avatar,
+  tagline: t.tagline
+}));
 
 export function TechniciansGrid() {
   const [userAddress, setUserAddress] = useState(() => getSelectedAddress() || DEFAULT_CONSTRUCTION_SITE);

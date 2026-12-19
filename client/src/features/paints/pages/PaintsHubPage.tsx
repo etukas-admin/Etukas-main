@@ -24,6 +24,7 @@ import { marketplaceApi } from "../../../services/api";
 import { PaintsPageBanners } from "../../banners";
 import { ADDRESS_CHANGE_EVENT, getDeliveryLabel, getSelectedAddress } from "../../location/locationStore";
 import { PaintersListModal } from "../components/PaintersListModal";
+import { NearbyProsStrip } from "../../technicians/components/NearbyProsStrip";
 
 type SortOption = "recommended" | "nearest" | "price_asc" | "unit_price_asc";
 
@@ -454,6 +455,7 @@ export function PaintsHubPage() {
         </div>
       )}
 
+      <NearbyProsStrip tradeSlug="painter" className="mt-8" />
       <PaintersListModal isOpen={isListModalOpen} onClose={() => setIsListModalOpen(false)} />
     </main>
   );

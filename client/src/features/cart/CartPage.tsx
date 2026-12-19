@@ -53,6 +53,7 @@ import { FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 import { getSelectedAddress } from "../location/locationStore";
 import { buildBricksCheckoutFields } from "../bricks/bricksCheckoutHelper";
 import { ComplementaryProductsStrip } from "../products/ComplementaryProductsStrip";
+import { NearbyProsStrip } from "../technicians/components/NearbyProsStrip";
 
 // ─── Empty State ──────────────────────────────────────────────────────────────
 
@@ -765,6 +766,20 @@ export function CartPage() {
                   cartStoreIds={suggestionContext.cartStoreIds}
                   title="Complete Your Construction Order"
                   subtitle="In-stock materials frequently ordered together for your site"
+                />
+              )}
+
+              {hasAnyItems && (
+                <NearbyProsStrip
+                  tradeSlug={
+                    hasPlumbingBatches
+                      ? "plumber"
+                      : hasElectricalBatches
+                      ? "electrician"
+                      : hasPaintBatches
+                      ? "painter"
+                      : "mason-worker"
+                  }
                 />
               )}
 

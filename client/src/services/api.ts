@@ -8,6 +8,10 @@ import type {
   Technician,
   TechnicianRegistrationInput,
   TechnicianBookingInput,
+  TechnicianBookingDto,
+  TechnicianReviewDto,
+  TechnicianReviewInput,
+  TechnicianPricingMode,
   CheckoutInput,
   OrderTrackingUpdateInput,
   TruckLocationPayload,
@@ -110,6 +114,10 @@ export type {
   Technician,
   TechnicianRegistrationInput,
   TechnicianBookingInput,
+  TechnicianBookingDto,
+  TechnicianReviewDto,
+  TechnicianReviewInput,
+  TechnicianPricingMode,
   CheckoutInput,
   OrderTrackingUpdateInput,
   TruckLocationPayload,
@@ -1393,12 +1401,21 @@ export const marketplaceApi = {
   sellerDashboard: (options?: RequestOptions) => api<SellerDashboardData>("/seller/dashboard", { signal: options?.signal }),
   sellerProfile: (options?: RequestOptions) => api<SellerProfileFull>("/seller/profile", { signal: options?.signal }),
   updateTechnicianProfile: (body: Record<string, unknown>) => api<Technician>("/technicians/me", { method: "PATCH", body: JSON.stringify(body) }),
-  getTechnicianMyBookings: (options?: RequestOptions) => api<Record<string, unknown>[]>("/technicians/me/bookings", { signal: options?.signal }),
-  getTechnicianBookings: (id: string, options?: RequestOptions) => api<Record<string, unknown>[]>(`/technicians/${encodeURIComponent(id)}/bookings`, { signal: options?.signal }),
-  updateTechnicianBookingStatus: (id: string, status: string) =>
-    api<Record<string, unknown>>(`/technicians/bookings/${encodeURIComponent(id)}/status`, {
+  getTechnicianMyBookings: (options?: RequestOptions) => api<TechnicianBookingDto[]>("/technicians/me/bookings", { signal: options?.signal }),
+  getTechnicianBookings: (id: string, options?: RequestOptions) => api<TechnicianBookingDto[]>(`/technicians/${encodeURIComponent(id)}/bookings`, { signal: options?.signal }),
+  updateTechnicianBookingStatus: (
+    id: string,
+    status: string,
+    extra?: { arrivalEta?: string; cancellationReason?: string; completionPin?: string }
+  ) =>
+    api<TechnicianBookingDto>(`/technicians/bookings/${encodeURIComponent(id)}/status`, {
       method: "PATCH",
-      body: JSON.stringify({ status })
+      body: JSON.stringify({ status, ...(extra ?? {}) })
+    }),
+  submitTechnicianReview: (bookingId: string, body: TechnicianReviewInput) =>
+    api<TechnicianReviewDto>(`/technicians/bookings/${encodeURIComponent(bookingId)}/review`, {
+      method: "POST",
+      body: JSON.stringify(body)
     }),
   createOrder: (body: CheckoutInput) =>
     api<{ order: OrderRecord; orderNumber: string; parentCheckoutId: string; message: string }>("/orders", {
@@ -1419,7 +1436,39 @@ export const marketplaceApi = {
       method: "PATCH",
       body: JSON.stringify(body)
     }),
-  getCustomerServiceBookings: (options?: RequestOptions) => api<Record<string, unknown>[]>("/technicians/customer/bookings", { signal: options?.signal }),
+  getCustomerServiceBookings: (options?: RequestOptions) => api<TechnicianBookingDto[]>("/technicians/customer/bookings", { signal: options?.signal }),
+  createSiteJobQuote: (body: {
+    imageUrl: string;
+    notes?: string;
+    locationText: string;
+    lat?: number | null;
+    lng?: number | null;
+  }) =>
+    api<PlumbingQuoteRequestDto>("/technicians/quotes", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  getMySiteJobQuotes: (options?: RequestOptions) =>
+    api<PlumbingQuoteRequestDto[]>("/technicians/quotes/my", { signal: options?.signal }),
+  acceptSiteJobQuote: (id: string) =>
+    api<PlumbingQuoteRequestDto>(`/technicians/quotes/${encodeURIComponent(id)}/accept`, {
+      method: "PATCH"
+    }),
+  getTechnicianSiteJobQuotes: (options?: RequestOptions) =>
+    api<PlumbingQuoteRequestDto[]>("/technicians/me/quotes", { signal: options?.signal }),
+  respondSiteJobQuote: (
+    requestId: string,
+    body: {
+      totalQuoteAmount: number;
+      estimateImageUrl?: string | null;
+      partnerNotes?: string | null;
+      deliveryEta: string;
+    }
+  ) =>
+    api<PlumbingQuoteResponseDto>(
+      `/technicians/quotes/${encodeURIComponent(requestId)}/respond`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
   sellerProducts: (options?: RequestOptions) => api<SellerProductListing[]>("/seller/products", { signal: options?.signal }),
   sellerAddProduct: (body: { name: string; category: string; unit: string; priceMinor: number; discountMinor?: number; stockQuantity: number; minOrderQuantity?: number; deliveryRadiusKm?: number; imageBase64?: string; description?: string }) =>
     api<SellerProductListing>("/seller/products", { method: "POST", body: JSON.stringify(body) }),
@@ -1700,20 +1749,26 @@ export const marketplaceApi = {
   // ─── Technicians & Professionals ───────────────────────────────────────────
   getTechnicians: (params?: {
     category?: string;
+    group?: string;
     q?: string;
     lat?: number;
     lng?: number;
     maxDistance?: number;
     maxCharge?: number;
+    pricingMode?: string;
+    availableToday?: boolean;
     sort?: string;
   }, options?: RequestOptions) => {
     const query = new URLSearchParams();
     if (params?.category) query.set("category", params.category);
+    if (params?.group) query.set("group", params.group);
     if (params?.q) query.set("q", params.q);
     if (params?.lat !== undefined) query.set("lat", String(params.lat));
     if (params?.lng !== undefined) query.set("lng", String(params.lng));
     if (params?.maxDistance) query.set("maxDistance", String(params.maxDistance));
     if (params?.maxCharge) query.set("maxCharge", String(params.maxCharge));
+    if (params?.pricingMode) query.set("pricingMode", params.pricingMode);
+    if (params?.availableToday) query.set("availableToday", "true");
     if (params?.sort) query.set("sort", params.sort);
     const qs = query.toString();
     return api<Technician[]>(`/technicians${qs ? `?${qs}` : ""}`, { signal: options?.signal });
@@ -1740,7 +1795,7 @@ export const marketplaceApi = {
     }),
   bookTechnician: (id: string, body: TechnicianBookingInput) =>
     api<{
-      booking: Record<string, unknown>;
+      booking: TechnicianBookingDto;
       message: string;
     }>(`/technicians/${encodeURIComponent(id)}/book`, {
       method: "POST",

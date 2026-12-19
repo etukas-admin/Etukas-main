@@ -20,6 +20,7 @@ import { marketplaceApi } from "../../../services/api";
 import { ElectricalsPageBanners } from "../../banners";
 import { ADDRESS_CHANGE_EVENT, getDeliveryLabel, getSelectedAddress } from "../../location/locationStore";
 import { ElectriciansSlipModal } from "../components/ElectriciansSlipModal";
+import { NearbyProsStrip } from "../../technicians/components/NearbyProsStrip";
 
 type SortOption = "recommended" | "nearest" | "price_asc" | "price_desc";
 
@@ -409,6 +410,7 @@ export function ElectricalsHubPage() {
         </div>
       )}
 
+      <NearbyProsStrip tradeSlug="electrician" className="mt-8" />
       <ElectriciansSlipModal isOpen={isSlipModalOpen} onClose={() => setIsSlipModalOpen(false)} />
     </main>
   );

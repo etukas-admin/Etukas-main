@@ -36,6 +36,7 @@ import {
 } from "../../checkout/DeliveryStepsTracker";
 import { AccountSubPageHeader } from "../components/AccountSubPageHeader";
 import { OrderReviewModal } from "../components/OrderReviewModal";
+import { CustomerServiceBookingsList } from "../../technicians/components/CustomerServiceBookingsList";
 
 type OrderFilterChip = "all" | "active" | "delivered" | "cancelled" | "services";
 
@@ -366,101 +367,10 @@ export function MyOrdersPage() {
 
         {/* SERVICES VIEW */}
         {activeChip === "services" ? (
-          <section className="space-y-3">
-            {loadingServices ? (
-              <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">
-                Loading your technician bookings...
-              </div>
-            ) : serviceBookings.length === 0 ? (
-              <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center shadow-xs">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-etukas-pink text-etukas-red">
-                  <Wrench size={24} />
-                </div>
-                <h3 className="mt-3 text-base font-extrabold text-etukas-black">No Technician Services Booked</h3>
-                <p className="mx-auto mt-1 max-w-sm text-xs text-gray-500">
-                  Book trusted plumbers, electricians, masons, painters, and site engineers near you.
-                </p>
-                <Link
-                  to="/technicians"
-                  className="mt-5 inline-flex items-center gap-2 rounded-xl bg-etukas-red px-5 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-red-700"
-                >
-                  <Wrench size={14} />
-                  <span>Find Technicians</span>
-                </Link>
-              </div>
-            ) : (
-              <div className="grid gap-3.5 sm:grid-cols-2">
-                {serviceBookings.map((booking: Record<string, unknown>, idx: number) => {
-                  const reqId = String(booking.serviceRequestId || booking.bookingId || booking.id || idx);
-                  const status = String(booking.status || "CONFIRMED");
-                  const isCompleted = status === "COMPLETED";
-                  const phone = booking.technicianPhone ? String(booking.technicianPhone) : "";
-                  return (
-                    <article
-                      key={reqId}
-                      className="space-y-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-xs"
-                    >
-                      <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                        <span className="rounded bg-etukas-pink px-2 py-0.5 font-mono text-xs font-black text-etukas-red">
-                          #{reqId}
-                        </span>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                            isCompleted
-                              ? "bg-emerald-100 text-etukas-green"
-                              : "bg-amber-100 text-amber-800"
-                          }`}
-                        >
-                          {status}
-                        </span>
-                      </div>
-
-                      <div>
-                        <span className="inline-block rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-700">
-                          {String(booking.serviceCategory || "Technician Service")}
-                        </span>
-                        <h3 className="mt-1 text-sm font-extrabold text-etukas-black">
-                          {String(booking.technicianName || "Certified Partner")}
-                        </h3>
-                      </div>
-
-                      <div className="space-y-1.5 border-t border-gray-100 pt-2.5 text-xs text-gray-600">
-                        <p className="flex items-center gap-2">
-                          <Calendar size={13} className="text-gray-400" />
-                          <span>{String(booking.bookingDate || "Scheduled")}</span>
-                        </p>
-                        <p className="flex items-center gap-2">
-                          <Clock size={13} className="text-gray-400" />
-                          <span>{String(booking.timeSlot || "Standard slot")}</span>
-                        </p>
-                        <p className="flex items-start gap-2">
-                          <MapPin size={13} className="mt-0.5 shrink-0 text-gray-400" />
-                          <span className="line-clamp-2">
-                            {String(booking.customerAddress || booking.address || "On-site")}
-                          </span>
-                        </p>
-                      </div>
-
-                      <div className="flex items-center justify-between border-t border-gray-100 pt-2.5 text-xs">
-                        <span className="font-extrabold text-etukas-black">
-                          Est. ₹{Number(booking.estimatedTotal || 350).toLocaleString("en-IN")}
-                        </span>
-                        {phone ? (
-                          <a
-                            href={`tel:${phone}`}
-                            className="inline-flex items-center gap-1 rounded-lg bg-etukas-red px-3 py-1.5 text-[11px] font-bold text-white hover:bg-red-700"
-                          >
-                            <Phone size={11} />
-                            <span>Call Partner</span>
-                          </a>
-                        ) : null}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+          <CustomerServiceBookingsList
+            bookings={serviceBookings as any}
+            isLoading={loadingServices}
+          />
         ) : loadingOrders ? (
           <div className="space-y-3">
             {[1, 2, 3].map((n) => (

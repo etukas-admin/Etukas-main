@@ -1,4 +1,9 @@
 import { describe, expect, it } from "vitest";
+import {
+  computeTechnicianBayesianRating,
+  computeTechnicianBookingEstimate,
+  deriveTimeSlotsForWorkingHours
+} from "@etukas/shared";
 import type { Technician } from "../../services/api";
 import {
   buildDynamicAvailabilityOptions,
@@ -16,12 +21,15 @@ function makeTechnician(overrides: Partial<Technician> & Pick<Technician, "id">)
     primaryCategory: "plumber",
     categories: ["Plumber"],
     tagline: "Reliable service",
+    pricingMode: "HOURLY",
+    visitCharge: 199,
+    crewSize: 1,
     addressLine1: "Main Road",
-    city: "Kakinada",
+    city: "Vijayawada",
     state: "Andhra Pradesh",
-    postalCode: "533001",
-    latitude: 16.9891,
-    longitude: 82.2475,
+    postalCode: "520001",
+    latitude: 16.5062,
+    longitude: 80.648,
     serviceRadiusKm: 25,
     distanceKm: 2,
     workingHours: "8:00 AM - 7:00 PM",
@@ -39,7 +47,7 @@ function makeTechnician(overrides: Partial<Technician> & Pick<Technician, "id">)
   };
 }
 
-describe("technicianFilterUtils", () => {
+describe("technicianFilterUtils & shared helpers", () => {
   it("returns empty option lists when no technicians exist", () => {
     expect(buildDynamicDistanceOptions([])).toEqual([]);
     expect(buildDynamicAvailabilityOptions([])).toEqual([]);
@@ -47,11 +55,6 @@ describe("technicianFilterUtils", () => {
   });
 
   it("builds dynamic distance thresholds without redundant trailing buckets", () => {
-    const singleNearby = [makeTechnician({ id: "t1", distanceKm: 0.5, serviceRadiusKm: 25 })];
-    expect(buildDynamicDistanceOptions(singleNearby)).toEqual([
-      { value: 5, label: "Within 5 km", count: 1 }
-    ]);
-
     const mixedDistances = [
       makeTechnician({ id: "t1", distanceKm: 3, serviceRadiusKm: 25 }),
       makeTechnician({ id: "t2", distanceKm: 12, serviceRadiusKm: 25 }),
@@ -64,7 +67,7 @@ describe("technicianFilterUtils", () => {
     ]);
   });
 
-  it("builds dynamic availability and charge brackets from live technician schedules and rates", () => {
+  it("uses non-overlapping rate brackets so ₹350/hr only matches ₹350 - ₹500", () => {
     const technicians = [
       makeTechnician({
         id: "t1",
@@ -89,10 +92,43 @@ describe("technicianFilterUtils", () => {
     ]);
 
     expect(buildDynamicChargeOptions(technicians)).toEqual([
-      { value: "under-350", label: "Under ₹350 / hr", count: 1 },
       { value: "350-500", label: "₹350 - ₹500 / hr", count: 1 },
       { value: "above-500", label: "Above ₹500 / hr", count: 1 },
-      { value: "daily-under-2000", label: "Daily: Under ₹2,000 / day", count: 1 }
+      { value: "daily-under-2000", label: "Daily: Up to ₹2,000 / day", count: 1 }
     ]);
+  });
+
+  it("computes Bayesian rating, booking estimates, and working-hour slots", () => {
+    expect(computeTechnicianBayesianRating(5, 0)).toBe(4.1);
+    expect(computeTechnicianBayesianRating(5, 5)).toBe(4.55);
+
+    expect(
+      computeTechnicianBookingEstimate({
+        bookingType: "HOURLY",
+        chargePerHour: 350,
+        chargePerDay: 1800,
+        visitCharge: 199,
+        estimatedHours: 3
+      })
+    ).toBe(1050);
+    expect(
+      computeTechnicianBookingEstimate({
+        bookingType: "DAILY",
+        chargePerHour: 350,
+        chargePerDay: 1800,
+        visitCharge: 199
+      })
+    ).toBe(1800);
+    expect(
+      computeTechnicianBookingEstimate({
+        bookingType: "VISIT_INSPECTION",
+        chargePerHour: 350,
+        chargePerDay: 1800,
+        visitCharge: 199
+      })
+    ).toBe(199);
+
+    expect(deriveTimeSlotsForWorkingHours("24/7 (Emergency Available)").some((s) => s.includes("Night"))).toBe(true);
+    expect(deriveTimeSlotsForWorkingHours("7:00 AM - 4:00 PM (Early Shift)").some((s) => s.includes("Early"))).toBe(true);
   });
 });

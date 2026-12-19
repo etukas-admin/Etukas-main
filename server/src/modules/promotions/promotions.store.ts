@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import type { PartnerPromotion } from "@etukas/shared";
 import { prisma } from "../../config/prisma.js";
 import { calculateDistanceKm, parseCoordinate } from "../../utils/geo.js";
-import { loadTechnicians } from "../technicians/technicians.routes.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -272,7 +271,6 @@ export async function getSpotlightPromotions(params: {
     }
   }
 
-  const technicians = loadTechnicians();
   const matched: PartnerPromotion[] = [];
 
   for (const promo of activePromos) {
@@ -297,21 +295,6 @@ export async function getSpotlightPromotions(params: {
       resolvedLogoUrl = liveStore.storeImageUrl || resolvedLogoUrl;
       resolvedImageUrl = resolvedImageUrl || liveStore.sampleProductImageUrl || liveStore.storeImageUrl;
       isVerifiedAndActive = liveStore.isActive && liveStore.verificationStatus === "APPROVED";
-    } else if (promo.isTechnician) {
-      const tech = technicians.find(
-        (t) =>
-          t.id === promo.sellerProfileId ||
-          (promo.sellerId && t.partnerId.toLowerCase() === promo.sellerId.toLowerCase())
-      );
-      if (tech) {
-        resolvedLat = parseCoordinate(tech.latitude) ?? resolvedLat;
-        resolvedLng = parseCoordinate(tech.longitude) ?? resolvedLng;
-        resolvedCity = tech.city || resolvedCity;
-        resolvedState = tech.state || resolvedState;
-        resolvedLogoUrl = tech.avatar || resolvedLogoUrl;
-        resolvedImageUrl = resolvedImageUrl || tech.avatar;
-        isVerifiedAndActive = (tech.verificationStatus ?? "APPROVED") === "APPROVED";
-      }
     } else if (dbConnected && !promo.storeId.startsWith("demo-")) {
       // Store was deleted or missing in connected DB
       isVerifiedAndActive = (promo.verificationStatus ?? "PENDING") === "APPROVED";

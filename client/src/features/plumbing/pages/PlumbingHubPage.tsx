@@ -23,6 +23,7 @@ import { queryKeys } from "../../../lib/queryKeys";
 import { marketplaceApi } from "../../../services/api";
 import { ADDRESS_CHANGE_EVENT, getDeliveryLabel, getSelectedAddress } from "../../location/locationStore";
 import { PlumbersSlipModal } from "../components/PlumbersSlipModal";
+import { NearbyProsStrip } from "../../technicians/components/NearbyProsStrip";
 
 type SortOption = "recommended" | "nearest" | "price_asc" | "price_desc";
 
@@ -452,6 +453,7 @@ export function PlumbingHubPage() {
         </div>
       )}
 
+      <NearbyProsStrip tradeSlug="plumber" className="mt-8" />
       <PlumbersSlipModal isOpen={isSlipModalOpen} onClose={() => setIsSlipModalOpen(false)} />
     </main>
   );

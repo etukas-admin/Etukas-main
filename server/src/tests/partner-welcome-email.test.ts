@@ -220,6 +220,64 @@ describe("Partner Welcome Congratulations Email", () => {
   it("sends congratulations welcome email on technician partner registration and stays resilient on SMTP failure", async () => {
     vi.spyOn(prisma.user, "findMany").mockResolvedValue([]);
     vi.spyOn(prisma.adminNotification, "create").mockResolvedValue({ id: "an-tech-1" } as any);
+    let callNum = 0;
+    vi.spyOn(prisma, "$transaction").mockImplementation((async (fn: any) => {
+      callNum += 1;
+      const isSecond = callNum === 2;
+      const email = isSecond ? "mahesh.welcome2@example.test" : "mahesh.welcome@example.test";
+      const name = isSecond ? "Mahesh Plumber" : "Mahesh Electrician";
+      const biz = isSecond ? "Mahesh Plumbing Services" : "Mahesh Power Services";
+      let capturedSellerId = "TECH54321";
+      const tx = {
+        user: { create: vi.fn().mockResolvedValue({ id: `tech-u-${callNum}` }) },
+        sellerProfile: {
+          create: vi.fn().mockImplementation(async (args: any) => {
+            capturedSellerId = args.data.sellerId;
+            return { id: `sp-${callNum}`, sellerId: capturedSellerId };
+          })
+        },
+        store: { create: vi.fn().mockResolvedValue({ id: `st-${callNum}` }) },
+        technicianProfile: {
+          create: vi.fn().mockImplementation(async () => ({
+            id: `tp-${callNum}`,
+            sellerProfileId: `sp-${callNum}`,
+            categories: isSecond ? ["Plumber"] : ["Electrician"],
+            primaryCategory: isSecond ? "plumber" : "electrician",
+            tagline: "",
+            pricingMode: "HOURLY",
+            visitCharge: 199,
+            chargePerHour: 400,
+            chargePerDay: 2000,
+            crewSize: 1,
+            availableDays: ["Mon"],
+            workingHours: "8:00 AM - 6:00 PM",
+            isAvailableToday: true,
+            serviceRadiusKm: 25,
+            experienceYears: 3,
+            avgRating: 0,
+            reviewCount: 0,
+            completedJobs: 0,
+            cancelledJobs: 0,
+            acceptedJobs: 0,
+            totalRequests: 0,
+            createdAt: new Date(),
+            sellerProfile: {
+              id: `sp-${callNum}`,
+              sellerId: capturedSellerId,
+              contactPerson: name,
+              businessName: biz,
+              verificationStatus: "PENDING",
+              isSuspended: false,
+              fraudFlagged: false,
+              user: { id: `tech-u-${callNum}`, name, email, mobile: isSecond ? "9333222112" : "9333222111" },
+              stores: [{ id: `st-${callNum}`, name: biz, city: "Kakinada", state: "Andhra Pradesh", postalCode: "533001", addressLine1: "45 Main St", phone: "9333222111", latitude: null, longitude: null, serviceRadiusKm: 25 }],
+              subscriptions: []
+            }
+          }))
+        }
+      };
+      return fn(tx);
+    }) as any);
 
     const sendWelcomeSpy = vi.spyOn(emailService, "sendPartnerWelcomeEmail").mockResolvedValue(undefined);
 

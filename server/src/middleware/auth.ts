@@ -66,7 +66,7 @@ async function resolveAuthUserFromRequest(req: Request): Promise<AuthUser | null
       select: { id: true, email: true, roles: true, isActive: true }
     });
   } catch {
-    // Allow file-only technician fallback when DB is unreachable
+    throw new HttpError(401, "UNAUTHENTICATED", "Authentication required");
   }
 
   if (dbUser) {
@@ -74,15 +74,6 @@ async function resolveAuthUserFromRequest(req: Request): Promise<AuthUser | null
       throw new HttpError(401, "UNAUTHENTICATED", "Authentication required");
     }
     return { id: dbUser.id, email: dbUser.email, roles: dbUser.roles };
-  }
-
-  // Support file-backed technician accounts (strictly scoped to tech-* IDs and SELLER role)
-  if (typeof payload.id === "string" && payload.id.startsWith("tech-")) {
-    const { loadTechnicians } = await import("../modules/technicians/technicians.routes.js");
-    const tech = loadTechnicians().find((t) => t.id === payload.id);
-    if (tech) {
-      return { id: tech.id, email: tech.email, roles: [Role.SELLER] };
-    }
   }
 
   throw new HttpError(401, "UNAUTHENTICATED", "Authentication required");

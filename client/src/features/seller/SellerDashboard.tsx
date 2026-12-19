@@ -77,6 +77,11 @@ import { SellerVisibilityScoreCard } from "./SellerVisibilityScoreCard";
 import { PlumbingSellerManager } from "./PlumbingSellerManager";
 import { ElectricalSellerManager } from "./ElectricalSellerManager";
 import { PaintsSellerManager } from "./PaintsSellerManager";
+import {
+  TechnicianBookingsPanel,
+  TechnicianProfileEditor,
+  TechnicianQuotesInbox
+} from "./TechnicianBookingsAndProfile";
 import { PartnerPwaInstallPrompt } from "./PartnerPwaInstallPrompt";
 import { PartnerStandaloneLoginView } from "../../components/auth/PartnerStandaloneLoginView";
 import { isPartnerStandalonePwa } from "../../lib/partnerPwa";
@@ -349,7 +354,7 @@ function SellerDashboardContent() {
     }
   });
 
-  const [techTab, setTechTab] = useState<"overview" | "bookings" | "promotions" | "profile">("overview");
+  const [techTab, setTechTab] = useState<"overview" | "bookings" | "quotes" | "promotions" | "profile">("overview");
 
   const [isRefreshingPartnerTracking, setIsRefreshingPartnerTracking] = useState(false);
 
@@ -1067,6 +1072,7 @@ function SellerDashboardContent() {
               {[
                 { id: "overview", label: "Overview", icon: Layers },
                 { id: "bookings", label: `Customer Bookings (${bookings.length})`, icon: ShoppingBag },
+                { id: "quotes", label: "Site Job Quotes", icon: PackageCheck },
                 { id: "promotions", label: "Promotions", icon: Megaphone },
                 { id: "profile", label: "Service Profile & Availability", icon: Wrench }
               ].map(({ id, label, icon: Icon }) => (
@@ -1260,162 +1266,18 @@ function SellerDashboardContent() {
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-2xl font-bold text-gray-900">Customer Service Bookings</h2>
-                  <p className="text-sm text-gray-500">Service requests submitted by customers through the marketplace</p>
+                  <p className="text-sm text-gray-500">Accept, schedule, track, and complete customer site visits</p>
                 </div>
                 <span className="rounded-full bg-orange-100 px-3 py-1 text-xs font-bold text-orange-800">
                   {bookings.length} Bookings
                 </span>
               </div>
-
-              {bookings.length === 0 ? (
-                <div className="rounded-2xl border border-gray-200 bg-white p-12 text-center shadow-sm">
-                  <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-50 text-orange-500">
-                    <ShoppingBag size={32} />
-                  </div>
-                  <h3 className="mt-4 text-lg font-bold text-gray-900">No Bookings Yet</h3>
-                  <p className="mt-1 text-sm text-gray-500 max-w-md mx-auto">
-                    {isApproved
-                      ? "When local customers select your profile and book a service appointment, their details and location will appear right here."
-                      : "Once your profile is approved by the admin team, your card will become visible to customers for bookings."}
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden">
-                  <div className="sm:hidden flex items-center justify-between bg-orange-50/80 border-b border-orange-100 px-4 py-2 text-[11px] text-orange-900 font-semibold">
-                    <span>← Scroll sideways to view all booking details →</span>
-                  </div>
-                  <div className="overflow-x-auto w-full" style={{ WebkitOverflowScrolling: "touch" }}>
-                    <table className="min-w-[880px] w-full divide-y divide-gray-200 text-left text-sm">
-                      <thead className="bg-gray-50 font-bold text-gray-700">
-                        <tr>
-                          <th className="px-6 py-3.5">Request ID & Customer</th>
-                          <th className="px-6 py-3.5">Service Requested</th>
-                          <th className="px-6 py-3.5">Appointment Slot</th>
-                          <th className="px-6 py-3.5">Customer Service Address</th>
-                          <th className="px-6 py-3.5">Estimated Charge</th>
-                          <th className="px-6 py-3.5">Status</th>
-                          <th className="px-6 py-3.5 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100 font-medium">
-                        {bookings.map((b: any, idx: number) => {
-                          const fullAddress = b.customerAddress || b.address || "Location provided upon confirmation";
-                          const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddress)}`;
-                          const isPending = b.status === "PENDING";
-                          const isConfirmed = b.status === "CONFIRMED";
-                          const isCompleted = b.status === "COMPLETED";
-
-                          return (
-                            <tr key={b.bookingId || b.id || idx} className="hover:bg-gray-50/80 transition-colors">
-                              <td className="px-6 py-4">
-                                <div className="flex items-center gap-1.5 mb-1.5">
-                                  <span className="inline-flex items-center gap-1 rounded bg-orange-100 border border-orange-300 px-2 py-0.5 font-mono text-xs font-black text-orange-800">
-                                    #{b.serviceRequestId || b.bookingId || b.id}
-                                  </span>
-                                </div>
-                                <div className="font-bold text-gray-900 text-sm">{b.customerName || "Customer"}</div>
-                                {b.customerPhone ? (
-                                  <div className="mt-1 flex items-center gap-2">
-                                    <a
-                                      href={`tel:${b.customerPhone}`}
-                                      className="inline-flex items-center gap-1.5 rounded-lg bg-orange-50 border border-orange-200 px-2.5 py-1 font-mono text-xs font-bold text-orange-700 hover:bg-orange-100 transition-colors"
-                                    >
-                                      <Phone size={13} />
-                                      <span>{b.customerPhone}</span>
-                                    </a>
-                                  </div>
-                                ) : (
-                                  <span className="text-xs text-gray-400">Phone not provided</span>
-                                )}
-                              </td>
-                            <td className="px-6 py-4">
-                              <span className="inline-flex rounded-md bg-orange-100 border border-orange-200 px-2.5 py-1 text-xs font-bold text-orange-900">
-                                {b.serviceCategory || "General Service"}
-                              </span>
-                              {b.bookingType && (
-                                <div className="text-[11px] text-gray-500 mt-1 font-medium capitalize">
-                                  {b.bookingType.toLowerCase()} service
-                                  {b.estimatedHours ? ` (${b.estimatedHours} hrs)` : ""}
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-6 py-4 text-gray-700">
-                              <div className="font-bold text-gray-900">{b.bookingDate || "Today"}</div>
-                              <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-1">
-                                <Clock size={12} className="text-gray-400" />
-                                <span>{b.timeSlot || "Standard hours"}</span>
-                              </div>
-                            </td>
-                            <td className="px-6 py-4 text-gray-700 max-w-xs">
-                              <div className="text-xs font-medium text-gray-800 leading-snug">{fullAddress}</div>
-                              <a
-                                href={mapsUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:text-blue-800 hover:underline mt-1 font-semibold"
-                              >
-                                <MapPin size={12} />
-                                <span>Open in Google Maps ↗</span>
-                              </a>
-                              {b.notes && (
-                                <div className="text-[11px] text-gray-500 italic mt-1 bg-gray-50 p-1.5 rounded border border-gray-100">
-                                  &ldquo;{b.notes}&rdquo;
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-6 py-4">
-                              <div className="text-sm font-black text-gray-900">
-                                ₹{Number(b.estimatedTotal || 350).toLocaleString("en-IN")}
-                              </div>
-                              <div className="text-[10px] text-gray-400 font-normal">estimated total</div>
-                            </td>
-                            <td className="px-6 py-4">
-                              <span
-                                className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${
-                                  isCompleted
-                                    ? "bg-blue-100 text-blue-800"
-                                    : isConfirmed
-                                    ? "bg-emerald-100 text-emerald-800"
-                                    : isPending
-                                    ? "bg-amber-100 text-amber-800"
-                                    : "bg-gray-100 text-gray-800"
-                                }`}
-                              >
-                                {b.status || "CONFIRMED"}
-                              </span>
-                            </td>
-                            <td className="px-6 py-4 text-right">
-                              {!isCompleted ? (
-                                <button
-                                  onClick={() =>
-                                    updateBookingStatusMutation.mutate({
-                                      bookingId: b.bookingId || b.id,
-                                      status: "COMPLETED"
-                                    })
-                                  }
-                                  disabled={updateBookingStatusMutation.isPending}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition shadow-sm"
-                                  title="Mark service completed"
-                                >
-                                  <CheckCircle2 size={13} />
-                                  <span>Complete</span>
-                                </button>
-                              ) : (
-                                <span className="text-xs text-emerald-600 font-bold inline-flex items-center gap-1">
-                                  <CheckCircle2 size={14} /> Done
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
+              <TechnicianBookingsPanel bookings={bookings as any} isApproved={isApproved} />
             </div>
           )}
+
+          {/* TAB: SITE JOB QUOTES */}
+          {techTab === "quotes" && <TechnicianQuotesInbox />}
 
           {/* TAB: PROMOTIONS (TECHNICIAN) */}
           {techTab === "promotions" && (
@@ -1437,111 +1299,13 @@ function SellerDashboardContent() {
               </div>
 
               {technician ? (
-                <form
-                  className="mt-6 grid gap-4 sm:grid-cols-2"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const form = new FormData(event.currentTarget);
-                    technicianUpdateMutation.mutate({
-                      name: String(form.get("name")),
-                      workingHours: String(form.get("workingHours")),
-                      availableDays: form.getAll("availableDays").map(String),
-                      isAvailableToday: form.get("isAvailableToday") === "on",
-                      chargePerHour: Number(form.get("chargePerHour")),
-                      chargePerDay: Number(form.get("chargePerDay")),
-                      addressLine1: String(form.get("addressLine1")),
-                      city: String(form.get("city")),
-                      state: String(form.get("state")),
-                      postalCode: String(form.get("postalCode")),
-                      latitude: Number(form.get("latitude")),
-                      longitude: Number(form.get("longitude"))
-                    });
-                  }}
-                >
-                  <label className="text-sm font-semibold text-gray-700">
-                    Full Name / Contact Person
-                    <Input name="name" defaultValue={technician.name} required className="mt-1" />
-                  </label>
-
-                  <label className="text-sm font-semibold text-gray-700">
-                    Working Hours
-                    <Input name="workingHours" defaultValue={technician.workingHours} required className="mt-1" placeholder="e.g. 8:00 AM - 7:00 PM" />
-                  </label>
-
-                  <label className="text-sm font-semibold text-gray-700">
-                    Hourly Service Charge (₹)
-                    <Input name="chargePerHour" defaultValue={String(technician.chargePerHour)} required type="number" min={0} className="mt-1" />
-                  </label>
-
-                  <label className="text-sm font-semibold text-gray-700">
-                    Daily Service Charge (₹)
-                    <Input name="chargePerDay" defaultValue={String(technician.chargePerDay)} required type="number" min={0} className="mt-1" />
-                  </label>
-
-                  <label className="text-sm font-semibold text-gray-700 sm:col-span-2">
-                    Address Line
-                    <Input name="addressLine1" defaultValue={technician.addressLine1} required className="mt-1" />
-                  </label>
-
-                  <label className="text-sm font-semibold text-gray-700">
-                    City / Town
-                    <Input name="city" defaultValue={technician.city} required className="mt-1" />
-                  </label>
-
-                  <label className="text-sm font-semibold text-gray-700">
-                    State
-                    <Input name="state" defaultValue={technician.state} required className="mt-1" />
-                  </label>
-
-                  <label className="text-sm font-semibold text-gray-700">
-                    Postal Code
-                    <Input name="postalCode" defaultValue={technician.postalCode} required className="mt-1" />
-                  </label>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="text-sm font-semibold text-gray-700">
-                      Latitude
-                      <Input name="latitude" defaultValue={String(technician.latitude)} required type="number" step="any" className="mt-1" />
-                    </label>
-                    <label className="text-sm font-semibold text-gray-700">
-                      Longitude
-                      <Input name="longitude" defaultValue={String(technician.longitude)} required type="number" step="any" className="mt-1" />
-                    </label>
-                  </div>
-
-                  <fieldset className="sm:col-span-2 mt-2">
-                    <legend className="text-sm font-semibold text-gray-700">Available Days of the Week</legend>
-                    <div className="mt-2 flex flex-wrap gap-3">
-                      {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
-                        <label key={day} className="flex items-center gap-1.5 text-sm bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-lg cursor-pointer hover:bg-orange-50">
-                          <input name="availableDays" type="checkbox" value={day} defaultChecked={technician.availableDays.includes(day)} />
-                          <span>{day}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-
-                  <label className="flex items-center gap-2 text-sm font-semibold sm:col-span-2 bg-orange-50/50 p-3 rounded-xl border border-orange-200">
-                    <input name="isAvailableToday" type="checkbox" defaultChecked={technician.isAvailableToday} className="h-4 w-4 rounded text-orange-600" />
-                    <span>✓ Available for incoming bookings today</span>
-                  </label>
-
-                  <div className="sm:col-span-2 flex items-center gap-3 pt-2">
-                    <Button disabled={technicianUpdateMutation.isPending} className="bg-orange-500 hover:bg-orange-600 px-6 py-2.5 font-bold">
-                      {technicianUpdateMutation.isPending ? "Saving..." : "Save Changes"}
-                    </Button>
-                    {technicianUpdateMutation.isSuccess && (
-                      <span className="text-sm font-bold text-emerald-700 flex items-center gap-1">
-                        <CheckCircle2 size={16} /> Changes saved successfully!
-                      </span>
-                    )}
-                    {technicianUpdateMutation.error && (
-                      <span role="alert" className="text-sm text-red-700">
-                        {technicianUpdateMutation.error.message}
-                      </span>
-                    )}
-                  </div>
-                </form>
+                <TechnicianProfileEditor
+                  technician={technician}
+                  onSave={(payload) => technicianUpdateMutation.mutate(payload)}
+                  isSaving={technicianUpdateMutation.isPending}
+                  isSuccess={technicianUpdateMutation.isSuccess}
+                  errorMsg={technicianUpdateMutation.error?.message}
+                />
               ) : (
                 <p className="mt-4 text-sm text-gray-500">Loading service profile...</p>
               )}

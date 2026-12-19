@@ -1,4 +1,3 @@
-import { loadTechnicians, loadBookings } from "../technicians/technicians.routes.js";
 import {
   canPartnerManageOrder,
   findOrderById,
@@ -152,7 +151,8 @@ async function sellerProfile(userId: string, email?: string) {
       where: profileWhere,
       include: {
         user: { select: { name: true, email: true, mobile: true } },
-        stores: true
+        stores: true,
+        technicianProfile: true
       }
     });
   } catch (err) {
@@ -184,55 +184,12 @@ async function sellerProfile(userId: string, email?: string) {
     // DB offline, fall through
   }
 
-  const tech = loadTechnicians().find(
-    (t) =>
-      t.id === userId ||
-      t.partnerId === userId ||
-      (email && t.email.toLowerCase() === email.toLowerCase()) ||
-      (profile?.user?.email && t.email.toLowerCase() === profile.user.email.toLowerCase()) ||
-      (profile?.sellerId && t.partnerId.toLowerCase() === profile.sellerId.toLowerCase())
-  );
-
-  if (profile && tech) {
-    const isApproved =
-      profile.verificationStatus === VerificationStatus.APPROVED ||
-      tech.verificationStatus === "APPROVED";
-    const status = isApproved
-      ? VerificationStatus.APPROVED
-      : tech.verificationStatus === "REJECTED" || profile.verificationStatus === VerificationStatus.REJECTED
-      ? VerificationStatus.REJECTED
-      : VerificationStatus.PENDING;
-
+  if (profile) {
     return {
       ...profile,
-      sellerId: profile.sellerId || tech.partnerId,
-      businessName: profile.businessName || tech.businessName,
-      contactPerson: profile.contactPerson || tech.name,
-      verificationStatus: status,
-      isTechnician: true
-    };
-  }
-
-  if (profile) {
-    return profile;
-  }
-
-  if (tech) {
-    const status = (tech.verificationStatus as VerificationStatus) || VerificationStatus.PENDING;
-    return {
-      id: tech.id,
-      sellerId: tech.partnerId,
-      userId: tech.id,
-      contactPerson: tech.name,
-      businessName: tech.businessName,
-      businessType: "RETAILER" as const,
-      gstin: null,
-      verificationStatus: status,
-      rejectionReason: tech.rejectionReason || null,
-      registrationStep: 2,
-      createdAt: new Date(tech.createdAt || Date.now()),
-      updatedAt: new Date(),
-      isTechnician: true
+      isTechnician: Boolean(
+        (profile as any).technicianProfile || profile.sellerId?.toUpperCase().startsWith("TECH")
+      )
     };
   }
 
@@ -243,31 +200,22 @@ sellerRouter.get("/dashboard", async (req, res, next) => {
   try {
     const profile = await sellerProfile(req.user!.id, req.user?.email);
     if ((profile as any).isTechnician) {
-      const tech = loadTechnicians().find((t) =>
-        t.id === req.user!.id ||
-        t.partnerId === req.user!.id ||
-        t.partnerId === profile.sellerId ||
-        (req.user?.email && t.email.toLowerCase() === req.user.email.toLowerCase())
-      );
-      const identifiers = [
-        tech?.id,
-        tech?.partnerId,
-        tech?.mobile,
-        tech?.email,
-        profile.sellerId,
-        profile.id,
-        req.user!.id
-      ].filter(Boolean) as string[];
-      const bookings = await loadBookings(identifiers);
+      const techProfile = (profile as any).technicianProfile;
+      const bookings = techProfile
+        ? await prisma.technicianBooking.findMany({
+            where: { technicianProfileId: techProfile.id },
+            select: { status: true, estimatedTotalInr: true }
+          })
+        : [];
       const revenueMinor = bookings
-        .filter((b: any) => b.status === "CONFIRMED" || b.status === "COMPLETED")
-        .reduce((sum: number, b: any) => sum + (Number(b.estimatedTotal) || 0) * 100, 0);
+        .filter((b) => ["ACCEPTED", "ON_THE_WAY", "IN_PROGRESS", "COMPLETED"].includes(b.status))
+        .reduce((sum, b) => sum + (Number(b.estimatedTotalInr) || 0) * 100, 0);
       return sendOk(res, {
         sellerId: profile.sellerId,
         businessName: profile.businessName,
         contactPerson: profile.contactPerson,
         totalOrders: bookings.length,
-        productsListed: tech ? tech.categories.length : 1,
+        productsListed: techProfile?.categories?.length ?? 1,
         lowStockProducts: 0,
         revenueMinor,
         verificationStatus: profile.verificationStatus
@@ -302,41 +250,10 @@ sellerRouter.get("/dashboard", async (req, res, next) => {
 sellerRouter.get("/profile", async (req, res, next) => {
   try {
     const profile = await sellerProfile(req.user!.id, req.user?.email);
-    const tech = loadTechnicians().find(
-      (t) =>
-        t.id === req.user!.id ||
-        t.partnerId === profile.sellerId ||
-        (req.user?.email && t.email.toLowerCase() === req.user.email.toLowerCase())
-    );
-
-    const stores =
-      (profile as any).stores && (profile as any).stores.length > 0
-        ? (profile as any).stores
-        : [
-            {
-              id: `store-${profile.id}`,
-              name: profile.businessName,
-              slug: `store-${(profile.sellerId || profile.id).toLowerCase()}`,
-              phone: (profile as any).user?.mobile || tech?.mobile || "Registered Mobile",
-              addressLine1: tech?.addressLine1 || "Registered Location",
-              city: tech?.city || "Kakinada",
-              state: tech?.state || "Andhra Pradesh",
-              postalCode: tech?.postalCode || "533001",
-              latitude: tech?.latitude || 16.9891,
-              longitude: tech?.longitude || 82.2475,
-              isActive: profile.verificationStatus === VerificationStatus.APPROVED
-            }
-          ];
-
     return sendOk(res, {
       ...profile,
-      stores,
-      user: (profile as any).user || {
-        name: profile.contactPerson,
-        email: tech?.email || req.user?.email,
-        mobile: tech?.mobile || ""
-      },
-      isTechnician: Boolean(tech || (profile as any).isTechnician)
+      stores: (profile as any).stores ?? [],
+      isTechnician: Boolean((profile as any).isTechnician)
     });
   } catch (error) {
     next(error);

@@ -1,4 +1,3 @@
-import { cleanPhone, loadTechnicians, updateTechnicianStatus } from "../technicians/technicians.routes.js";
 import { emailService } from "../../services/email.service.js";
 import {
   loadOrders,
@@ -66,93 +65,43 @@ adminRouter.get("/dashboard", async (_req, res, next) => {
 
 adminRouter.get("/sellers", async (_req, res, next) => {
   try {
-    let sellers: any[] = [];
-    try {
-      sellers = await prisma.sellerProfile.findMany({
-        include: {
-          user: { select: { name: true, email: true, mobile: true } },
-          stores: {
-            select: {
-              id: true,
-              name: true,
-              phone: true,
-              addressLine1: true,
-              city: true,
-              state: true,
-              postalCode: true,
-              latitude: true,
-              longitude: true,
-              isActive: true
-            }
+    const sellers = await prisma.sellerProfile.findMany({
+      include: {
+        user: { select: { name: true, email: true, mobile: true } },
+        technicianProfile: {
+          select: {
+            id: true,
+            categories: true,
+            primaryCategory: true,
+            serviceRadiusKm: true,
+            avgRating: true,
+            reviewCount: true
           }
         },
-        orderBy: { createdAt: "desc" }
-      });
-    } catch {
-      // Prisma offline, continue with technician file store
-    }
-
-    // Merge in technicians from technicians.json
-    try {
-      const technicians = loadTechnicians();
-      const techAsSellers = technicians
-        .map((tech) => {
-          const existing = sellers.find(
-            (s) =>
-              (s.sellerId && s.sellerId.toLowerCase() === tech.partnerId.toLowerCase()) ||
-              s.id === tech.id ||
-              (s.user?.email && s.user.email.toLowerCase() === tech.email.toLowerCase()) ||
-              (s.user?.mobile && cleanPhone(s.user.mobile) === cleanPhone(tech.mobile))
-          );
-          if (existing) {
-            // Keep status aligned: if either is approved, mark approved in both places
-            if (tech.verificationStatus === "APPROVED" || existing.verificationStatus === "APPROVED") {
-              existing.verificationStatus = "APPROVED";
-              tech.verificationStatus = "APPROVED";
-            } else if (tech.verificationStatus === "REJECTED" || existing.verificationStatus === "REJECTED") {
-              existing.verificationStatus = "REJECTED";
-            }
-            return null;
+        stores: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            addressLine1: true,
+            city: true,
+            state: true,
+            postalCode: true,
+            latitude: true,
+            longitude: true,
+            isActive: true
           }
-          return {
-            id: tech.id,
-            sellerId: tech.partnerId,
-            contactPerson: tech.name,
-            businessName: tech.businessName,
-            businessType: "TECHNICIAN",
-            gstin: null,
-            verificationStatus: tech.verificationStatus || "APPROVED",
-            rejectionReason: tech.rejectionReason || null,
-            createdAt: tech.createdAt,
-            user: {
-              name: tech.name,
-              email: tech.email,
-              mobile: tech.mobile
-            },
-            stores: [
-              {
-                id: `store-${tech.id}`,
-                name: tech.businessName,
-                phone: tech.mobile,
-                addressLine1: tech.addressLine1,
-                city: tech.city,
-                state: tech.state,
-                postalCode: tech.postalCode,
-                latitude: tech.latitude,
-                longitude: tech.longitude,
-                isActive: (tech.verificationStatus || "APPROVED") === "APPROVED"
-              }
-            ]
-          };
-        })
-        .filter(Boolean);
+        }
+      },
+      orderBy: { createdAt: "desc" }
+    });
 
-      sellers = [...sellers, ...techAsSellers];
-    } catch (techErr) {
-      console.warn("Could not load technicians for admin sellers list:", techErr);
-    }
+    const mapped = sellers.map((s) => ({
+      ...s,
+      businessType: s.technicianProfile ? "TECHNICIAN" : s.businessType
+    }));
 
-    return sendOk(res, sellers);
+    return sendOk(res, mapped);
   } catch (error) {
     next(error);
   }
@@ -633,143 +582,59 @@ adminRouter.patch("/sellers/:id/status", async (req, res, next) => {
     }).parse(req.body);
 
     const targetId = req.params.id;
-    let updatedProfile: any = null;
-    let updatedTechnician: any = null;
 
-    let existingProfile: any = null;
-    try {
-      existingProfile = await prisma.sellerProfile.findFirst({
-        where: {
-          OR: [
-            { id: targetId },
-            { sellerId: targetId },
-            { userId: targetId }
-          ]
-        },
-        include: { user: true, stores: true }
-      });
-    } catch {
-      // Prisma offline or schema check skipped
-    }
+    const existingProfile = await prisma.sellerProfile.findFirst({
+      where: {
+        OR: [
+          { id: targetId },
+          { sellerId: targetId },
+          { userId: targetId },
+          { technicianProfile: { id: targetId } }
+        ]
+      },
+      include: { user: true, stores: true, technicianProfile: { select: { id: true } } }
+    });
 
-    let previousTechnicianStatus: string | undefined;
     if (!existingProfile) {
-      const normalizedTarget = targetId.trim().toLowerCase();
-      const targetPhone = cleanPhone(targetId);
-      const existingTech = loadTechnicians().find((t) => {
-        const tId = t.id.toLowerCase().trim();
-        const tPartnerId = t.partnerId.toLowerCase().trim();
-        const tEmail = t.email.toLowerCase().trim();
-        const tMobile = cleanPhone(t.mobile);
-        const tBiz = t.businessName.toLowerCase().trim();
-        return (
-          tId === normalizedTarget ||
-          tPartnerId === normalizedTarget ||
-          tEmail === normalizedTarget ||
-          (Boolean(targetPhone) && tMobile === targetPhone) ||
-          tBiz === normalizedTarget
-        );
+      throw new HttpError(404, "SELLER_NOT_FOUND", "Partner profile not found");
+    }
+
+    const previousStatus = existingProfile.verificationStatus;
+
+    const updatedProfile = await prisma.$transaction(async (transaction) => {
+      const profile = await transaction.sellerProfile.update({
+        where: { id: existingProfile.id },
+        data: {
+          verificationStatus: status,
+          ...(status === VerificationStatus.APPROVED && !existingProfile.verifiedAt
+            ? { verifiedAt: new Date() }
+            : {}),
+          rejectionReason: status === VerificationStatus.REJECTED ? rejectionReason ?? null : null
+        }
       });
-      previousTechnicianStatus = existingTech?.verificationStatus;
-    }
+      const isApproved = status === VerificationStatus.APPROVED;
+      await transaction.store.updateMany({ where: { sellerProfileId: profile.id }, data: { isActive: isApproved } });
+      await transaction.storeProduct.updateMany({
+        where: { store: { sellerProfileId: profile.id } },
+        data: { isActive: isApproved }
+      });
+      await transaction.auditLog.create({
+        data: { actorId: req.user!.id, action: "SELLER_STATUS_UPDATED", target: profile.id, metadata: { status } }
+      }).catch(() => {});
+      return profile;
+    });
 
-    const previousStatus = existingProfile?.verificationStatus ?? previousTechnicianStatus;
-
-    // 1. Update technician status in file store with ALL available identifiers
-    if (existingProfile) {
-      updatedTechnician = updateTechnicianStatus(
-        {
-          id: existingProfile.id,
-          sellerId: existingProfile.sellerId,
-          partnerId: existingProfile.sellerId,
-          userId: existingProfile.userId,
-          email: existingProfile.user?.email,
-          mobile: existingProfile.user?.mobile || existingProfile.stores?.[0]?.phone,
-          businessName: existingProfile.businessName
-        },
-        status as any,
-        rejectionReason
-      );
-    }
-
-    if (!updatedTechnician) {
-      updatedTechnician = updateTechnicianStatus(targetId, status as any, rejectionReason);
-    }
-
-    // 2. Update status in Prisma
-    if (existingProfile) {
-      try {
-        updatedProfile = await prisma.$transaction(async (transaction) => {
-          const profile = await transaction.sellerProfile.update({
-            where: { id: existingProfile.id },
-            data: {
-              verificationStatus: status,
-              ...(status === VerificationStatus.APPROVED && !existingProfile.verifiedAt
-                ? { verifiedAt: new Date() }
-                : {}),
-              rejectionReason: status === VerificationStatus.REJECTED ? rejectionReason ?? null : null
-            }
-          });
-          const isApproved = status === VerificationStatus.APPROVED;
-          await transaction.store.updateMany({ where: { sellerProfileId: profile.id }, data: { isActive: isApproved } });
-          await transaction.storeProduct.updateMany({
-            where: { store: { sellerProfileId: profile.id } },
-            data: { isActive: isApproved }
-          });
-          await transaction.auditLog.create({
-            data: { actorId: req.user!.id, action: "SELLER_STATUS_UPDATED", target: profile.id, metadata: { status } }
-          }).catch(() => {});
-          return profile;
-        });
-      } catch (dbErr) {
-        console.warn("Prisma update status skipped or failed:", dbErr);
-      }
-    } else if (updatedTechnician) {
-      // If profile wasn't found by targetId, but updatedTechnician was found, sync status to Prisma
-      try {
-        await prisma.sellerProfile.updateMany({
-          where: {
-            OR: [
-              { sellerId: updatedTechnician.partnerId },
-              { user: { email: { equals: updatedTechnician.email, mode: "insensitive" } } },
-              { user: { mobile: updatedTechnician.mobile } }
-            ]
-          },
-          data: {
-            verificationStatus: status,
-            rejectionReason: status === VerificationStatus.REJECTED ? rejectionReason ?? null : null
-          }
-        });
-      } catch {
-        // Non-blocking
-      }
-    }
-
-    const recipientEmail = (existingProfile?.user?.email || updatedTechnician?.email || "").trim();
+    const recipientEmail = (existingProfile.user?.email || "").trim();
     const wasAlreadyApproved = previousStatus === VerificationStatus.APPROVED;
     let approvalEmailSent = false;
 
-    if (
-      status === VerificationStatus.APPROVED &&
-      !wasAlreadyApproved &&
-      recipientEmail.includes("@") &&
-      (updatedProfile || updatedTechnician)
-    ) {
+    if (status === VerificationStatus.APPROVED && !wasAlreadyApproved && recipientEmail.includes("@")) {
       try {
         await emailService.sendPartnerApprovalEmail({
           to: recipientEmail,
-          partnerName:
-            existingProfile?.contactPerson ||
-            existingProfile?.user?.name ||
-            updatedTechnician?.name,
-          partnerId:
-            updatedProfile?.sellerId ||
-            existingProfile?.sellerId ||
-            updatedTechnician?.partnerId,
-          businessName:
-            updatedProfile?.businessName ||
-            existingProfile?.businessName ||
-            updatedTechnician?.businessName
+          partnerName: existingProfile.contactPerson || existingProfile.user?.name,
+          partnerId: updatedProfile.sellerId || existingProfile.sellerId,
+          businessName: updatedProfile.businessName || existingProfile.businessName
         });
         approvalEmailSent = true;
       } catch (emailErr) {
@@ -777,24 +642,11 @@ adminRouter.patch("/sellers/:id/status", async (req, res, next) => {
       }
     }
 
-    if (updatedProfile) {
-      return sendOk(res, { ...updatedProfile, approvalEmailSent });
-    }
-
-    if (updatedTechnician) {
-      return sendOk(res, {
-        id: updatedTechnician.id,
-        sellerId: updatedTechnician.partnerId,
-        contactPerson: updatedTechnician.name,
-        businessName: updatedTechnician.businessName,
-        businessType: "TECHNICIAN",
-        verificationStatus: updatedTechnician.verificationStatus,
-        rejectionReason: updatedTechnician.rejectionReason ?? null,
-        approvalEmailSent
-      });
-    }
-
-    throw new HttpError(404, "SELLER_NOT_FOUND", "Partner profile not found");
+    return sendOk(res, {
+      ...updatedProfile,
+      businessType: existingProfile.technicianProfile ? "TECHNICIAN" : updatedProfile.businessType,
+      approvalEmailSent
+    });
   } catch (error) {
     next(error);
   }

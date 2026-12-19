@@ -1,7 +1,7 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import bcrypt from "bcryptjs";
-import { Role } from "@prisma/client";
+import { Role, VerificationStatus } from "@prisma/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../express-app.js";
 import { prisma } from "../config/prisma.js";
@@ -9,7 +9,6 @@ import { signAccessToken, signOnboardingToken } from "../middleware/auth.js";
 import { isCsrfExemptPath } from "../middleware/security.js";
 import { createPasswordResetChallenge } from "../modules/auth/auth.routes.js";
 import { allocateProportionalFees, loadOrders } from "../modules/orders/orders.routes.js";
-import { updateTechnicianStatus } from "../modules/technicians/technicians.routes.js";
 
 /**
  * Dispatches an HTTP request through the Express app completely in-memory
@@ -106,10 +105,59 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
   });
 
   it("Item 1: strips technician passwords from public/registration responses and blocks fallback login backdoors", async () => {
+    const sampleTechRow = {
+      id: "tp-safe-1",
+      sellerProfileId: "sp-safe-1",
+      categories: ["Plumber"],
+      primaryCategory: "plumber",
+      tagline: "Plumbing",
+      pricingMode: "HOURLY",
+      visitCharge: 199,
+      chargePerHour: 350,
+      chargePerDay: 1800,
+      crewSize: 1,
+      availableDays: ["Mon", "Tue"],
+      workingHours: "8:00 AM - 6:00 PM",
+      isAvailableToday: true,
+      serviceRadiusKm: 25,
+      experienceYears: 5,
+      avgRating: 0,
+      reviewCount: 0,
+      completedJobs: 0,
+      cancelledJobs: 0,
+      acceptedJobs: 0,
+      totalRequests: 0,
+      createdAt: new Date(),
+      sellerProfile: {
+        id: "sp-safe-1",
+        sellerId: "TECH11111",
+        userId: "u-safe-1",
+        contactPerson: "Safe Tech",
+        businessName: "Safe Tech Services",
+        verificationStatus: VerificationStatus.APPROVED,
+        isSuspended: false,
+        fraudFlagged: false,
+        user: { id: "u-safe-1", name: "Safe Tech", email: "safetech.item1@example.test", mobile: "9111222333", isActive: true },
+        stores: [{ id: "st-safe-1", name: "Safe Tech Services", phone: "9111222333", addressLine1: "10 Main Rd", city: "Kakinada", state: "Andhra Pradesh", postalCode: "533001", latitude: null, longitude: null, serviceRadiusKm: 25 }],
+        subscriptions: []
+      }
+    };
+    vi.spyOn(prisma.technicianProfile, "findMany").mockResolvedValue([sampleTechRow] as any);
+    vi.spyOn(prisma.technicianProfile, "findFirst").mockResolvedValue(sampleTechRow as any);
+    vi.spyOn(prisma.technicianReview, "findMany").mockResolvedValue([]);
     vi.spyOn(prisma.sellerProfile, "findMany").mockResolvedValue([]);
     vi.spyOn(prisma.user, "findMany").mockResolvedValue([]);
     vi.spyOn(prisma.user, "findFirst").mockResolvedValue(null);
     vi.spyOn(prisma.sellerProfile, "findFirst").mockResolvedValue(null);
+    vi.spyOn(prisma.adminNotification, "create").mockResolvedValue({ id: "an-s1" } as any);
+    vi.spyOn(prisma, "$transaction").mockImplementation((async (fn: any) =>
+      fn({
+        user: { create: vi.fn().mockResolvedValue({ id: "u-safe-1" }) },
+        sellerProfile: { create: vi.fn().mockResolvedValue({ id: "sp-safe-1" }) },
+        store: { create: vi.fn().mockResolvedValue({ id: "st-safe-1" }) },
+        technicianProfile: { create: vi.fn().mockResolvedValue(sampleTechRow) }
+      })
+    ) as any);
 
     const listRes = await invokeApp(app, { method: "GET", url: "/api/v1/technicians" });
     expect(listRes.status).toBe(200);
@@ -152,12 +200,15 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
     expect(regRes.body.data.technician.tempPassword).toBeUndefined();
     expect(regRes.body.data.technician.passwordHash).toBeUndefined();
 
+    expect(listRes.body.data[0].isPhoneMasked).toBe(true);
+    expect(listRes.body.data[0].email).toBe("");
+
     // Fallback passwords ("Password@123" and "admin123") must fail, with portal-specific error wording
     for (const fallbackPass of ["Password@123", "admin123"]) {
       const badCustomerLogin = await invokeApp(app, {
         method: "POST",
         url: "/api/v1/auth/login",
-        body: { identifier: listRes.body.data[0].email, password: fallbackPass, portal: "customer" }
+        body: { identifier: "safetech.item1@example.test", password: fallbackPass, portal: "customer" }
       });
       expect(badCustomerLogin.status).toBe(401);
       expect(badCustomerLogin.body.error.message).toBe("Invalid email, mobile number, or password");
@@ -167,7 +218,7 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
     const badPartnerLogin = await invokeApp(app, {
       method: "POST",
       url: "/api/v1/auth/login",
-      body: { identifier: listRes.body.data[0].email, password: "wrong", portal: "partner" }
+      body: { identifier: "safetech.item1@example.test", password: "wrong", portal: "partner" }
     });
     expect(badPartnerLogin.status).toBe(401);
     expect(badPartnerLogin.body.error.message).toBe("Invalid Partner ID, email, or password");
@@ -264,11 +315,52 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
     vi.spyOn(prisma.user, "findMany").mockImplementation((async (args: any) => {
       const str = JSON.stringify(args?.where ?? "").toLowerCase();
       if (str.includes("admin.real@etukas.test")) return [adminUser] as any;
+      if (str.includes("duplicate-check")) return [{ id: "existing-tech-u", roles: [Role.SELLER] }] as any;
       return [];
     }) as any);
 
     const sellerUpdateManySpy = vi.spyOn(prisma.sellerProfile, "updateMany");
     const sellerUpdateSpy = vi.spyOn(prisma.sellerProfile, "update");
+    vi.spyOn(prisma.adminNotification, "create").mockResolvedValue({ id: "an-s2" } as any);
+    vi.spyOn(prisma, "$transaction").mockImplementation((async (fn: any) =>
+      fn({
+        user: { create: vi.fn().mockResolvedValue({ id: "u-unlinked" }) },
+        sellerProfile: { create: vi.fn().mockResolvedValue({ id: "sp-unlinked" }) },
+        store: { create: vi.fn().mockResolvedValue({ id: "st-unlinked" }) },
+        technicianProfile: {
+          create: vi.fn().mockResolvedValue({
+            id: "tp-unlinked",
+            categories: ["Electrician"],
+            primaryCategory: "electrician",
+            pricingMode: "HOURLY",
+            visitCharge: 199,
+            chargePerHour: 350,
+            chargePerDay: 1700,
+            crewSize: 1,
+            availableDays: ["Mon"],
+            workingHours: "8:00 AM - 6:00 PM",
+            isAvailableToday: true,
+            serviceRadiusKm: 25,
+            experienceYears: 3,
+            avgRating: 0,
+            reviewCount: 0,
+            createdAt: new Date(),
+            sellerProfile: {
+              id: "sp-unlinked",
+              sellerId: "TECH22222",
+              contactPerson: "Unlinked Tech",
+              businessName: "Unlinked Services",
+              verificationStatus: VerificationStatus.PENDING,
+              isSuspended: false,
+              fraudFlagged: false,
+              user: { id: "u-unlinked", name: "Unlinked Tech", email: "unlinked.tech@example.test", mobile: "9444555666" },
+              stores: [{ id: "st-unlinked", name: "Unlinked Services", city: "Kakinada", state: "Andhra Pradesh", postalCode: "533001", latitude: null, longitude: null, serviceRadiusKm: 25 }],
+              subscriptions: []
+            }
+          })
+        }
+      })
+    ) as any);
 
     // 1. Registering as technician with Admin's email -> 409
     const takeoverAttempt = await invokeApp(app, {
@@ -300,6 +392,7 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
         contactPerson: "Unlinked Tech",
         mobile: "9444555666",
         email: "unlinked.tech@example.test",
+        tempPassword: "UnlinkedPassword!1",
         businessName: "Unlinked Services",
         categories: ["Electrician"],
         addressLine1: "45 Road",
@@ -315,6 +408,7 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
     expect(sellerUpdateSpy).not.toHaveBeenCalled();
 
     // 3. Duplicate technician email/mobile on second registration -> 409
+    vi.spyOn(prisma.user, "findMany").mockResolvedValueOnce([{ id: "u-unlinked", roles: [Role.SELLER] }] as any);
     const duplicateAttempt = await invokeApp(app, {
       method: "POST",
       url: "/api/v1/technicians/register",
@@ -357,55 +451,57 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
     expect(typeof validRegToken).toBe("string");
   });
 
-  it("Items 10 & 11: file-only technicians can authenticate, pass requireAuth, and refresh tokens securely", async () => {
-    vi.spyOn(prisma.user, "findMany").mockResolvedValue([]);
-    vi.spyOn(prisma.user, "findFirst").mockResolvedValue(null);
-    vi.spyOn(prisma.user, "findUnique").mockResolvedValue(null);
-
-    const regRes = await invokeApp(app, {
-      method: "POST",
-      url: "/api/v1/technicians/register",
-      body: {
-        contactPerson: "File Only Tech",
-        mobile: "9555666777",
-        email: "fileonly.tech@example.test",
-        tempPassword: "TechSecurePassword!1",
-        businessName: "File Only Electricals",
-        categories: ["Electrician"],
-        addressLine1: "77 Market St",
-        city: "Kakinada",
-        state: "Andhra Pradesh",
-        postalCode: "533001",
-        chargePerHour: 400,
-        chargePerDay: 2000
+  it("Items 10 & 11: PostgreSQL-backed technicians can authenticate, pass requireAuth, and refresh tokens securely", async () => {
+    const dbPassHash = await bcrypt.hash("TechSecurePassword!1", 10);
+    let storedRefreshHash: string | null = null;
+    const dbTechUser = {
+      id: "db-tech-u1",
+      name: "DB Tech",
+      email: "db.tech@example.test",
+      mobile: "9555666777",
+      passwordHash: dbPassHash,
+      roles: [Role.SELLER],
+      isActive: true,
+      sellerProfile: {
+        sellerId: "TECH33333",
+        verificationStatus: VerificationStatus.PENDING,
+        businessName: "DB Electricals",
+        technicianProfile: { id: "tp-db-1" }
       }
-    });
-    expect(regRes.status).toBe(201);
+    };
+
+    vi.spyOn(prisma.sellerProfile, "findFirst").mockResolvedValue(null);
+    vi.spyOn(prisma.user, "findFirst").mockResolvedValue(dbTechUser as any);
+    vi.spyOn(prisma.user, "update").mockImplementation((async (args: any) => {
+      if (args?.data?.refreshTokenHash !== undefined) storedRefreshHash = args.data.refreshTokenHash;
+      return { ...dbTechUser, refreshTokenHash: storedRefreshHash } as any;
+    }) as any);
+    vi.spyOn(prisma.user, "findUnique").mockImplementation((async () =>
+      ({ ...dbTechUser, refreshTokenHash: storedRefreshHash }) as any
+    ) as any);
 
     const loginRes = await invokeApp(app, {
       method: "POST",
       url: "/api/v1/auth/login",
-      body: { identifier: "fileonly.tech@example.test", password: "TechSecurePassword!1" }
+      body: { identifier: "db.tech@example.test", password: "TechSecurePassword!1" }
     });
     expect(loginRes.status).toBe(200);
     const accessToken = loginRes.body.data.accessToken;
     expect(accessToken).toBeTruthy();
 
-    // Extract refresh cookie
     const setCookies = ([] as string[]).concat((loginRes.headers["set-cookie"] as any) ?? []);
     const refreshCookie = setCookies.find((c) => c.startsWith("etukas_refresh="))?.split(";")[0];
     expect(refreshCookie).toBeTruthy();
 
-    // File-only technician passes requireAuth on GET /auth/me
     const meRes = await invokeApp(app, {
       method: "GET",
       url: "/api/v1/auth/me",
       headers: { Authorization: `Bearer ${accessToken}` }
     });
     expect(meRes.status).toBe(200);
-    expect(meRes.body.data.email).toBe("fileonly.tech@example.test");
+    expect(meRes.body.data.email).toBe("db.tech@example.test");
+    expect(meRes.body.data.isTechnician).toBe(true);
 
-    // Token refresh succeeds with valid refresh cookie
     const refreshRes = await invokeApp(app, {
       method: "POST",
       url: "/api/v1/auth/refresh",
@@ -416,40 +512,52 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
   });
 
   it("Items 9, 12, 14 & 15: enforces technician approval before booking, booking status ownership, strict CSRF, and full cookie logout", async () => {
-    vi.spyOn(prisma.user, "findMany").mockResolvedValue([]);
-    vi.spyOn(prisma.sellerProfile, "findFirst").mockResolvedValue(null);
+    const customerUser = { id: "cust-booker-1", email: "booker@example.test", roles: [Role.CUSTOMER] };
+    const strangerUser = { id: "cust-stranger-2", email: "stranger@example.test", roles: [Role.CUSTOMER] };
+    const techAuthUser = { id: "tech-user-99", email: "guarded.tech@example.test", roles: [Role.SELLER] };
 
-    // Register a PENDING technician
-    const regRes = await invokeApp(app, {
-      method: "POST",
-      url: "/api/v1/technicians/register",
-      body: {
+    const techRowBase = {
+      id: "tp-guarded",
+      sellerProfileId: "sp-guarded",
+      categories: ["Carpenter"],
+      primaryCategory: "carpenter",
+      pricingMode: "HOURLY",
+      visitCharge: 199,
+      chargePerHour: 350,
+      chargePerDay: 1800,
+      crewSize: 1,
+      availableDays: ["Mon"],
+      workingHours: "8:00 AM - 6:00 PM",
+      isAvailableToday: true,
+      serviceRadiusKm: 25,
+      experienceYears: 4,
+      avgRating: 0,
+      reviewCount: 0,
+      sellerProfile: {
+        id: "sp-guarded",
+        sellerId: "TECH44444",
+        userId: techAuthUser.id,
         contactPerson: "Guarded Tech",
-        mobile: "9666777888",
-        email: "guarded.tech@example.test",
-        tempPassword: "GuardedPassword!1",
         businessName: "Guarded Carpentry",
-        categories: ["Carpenter"],
-        addressLine1: "99 Wood Rd",
-        city: "Kakinada",
-        state: "Andhra Pradesh",
-        postalCode: "533001",
-        chargePerHour: 350,
-        chargePerDay: 1800
+        verificationStatus: VerificationStatus.PENDING,
+        isSuspended: false,
+        fraudFlagged: false,
+        user: { id: techAuthUser.id, name: "Guarded Tech", email: techAuthUser.email, mobile: "9666777888" },
+        stores: [{ id: "st-guarded", name: "Guarded Carpentry", phone: "9666777888", city: "Kakinada", state: "AP", postalCode: "533001", latitude: null, longitude: null, serviceRadiusKm: 25 }],
+        subscriptions: []
       }
-    });
-    const tech = regRes.body.data.technician;
+    };
 
     // Item 12b: Cannot book a PENDING technician
+    vi.spyOn(prisma.technicianProfile, "findFirst").mockResolvedValueOnce(techRowBase as any);
     const pendingBookRes = await invokeApp(app, {
       method: "POST",
-      url: `/api/v1/technicians/${tech.partnerId}/book`,
+      url: "/api/v1/technicians/TECH44444/book",
       body: {
-        technicianId: tech.id,
         customerName: "Buyer A",
         customerPhone: "9888111222",
         serviceCategory: "Carpenter",
-        bookingDate: "2026-12-10",
+        bookingDate: "2027-02-10",
         timeSlot: "Morning",
         bookingType: "HOURLY",
         estimatedHours: 2,
@@ -459,33 +567,60 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
     expect(pendingBookRes.status).toBe(400);
     expect(pendingBookRes.body.error.code).toBe("TECHNICIAN_NOT_AVAILABLE");
 
-    // Approve technician, then book as authenticated customer (Item 12a)
-    updateTechnicianStatus({ partnerId: tech.partnerId }, "APPROVED");
-
-    const customerUser = { id: "cust-booker-1", email: "booker@example.test", roles: [Role.CUSTOMER] };
-    const strangerUser = { id: "cust-stranger-2", email: "stranger@example.test", roles: [Role.CUSTOMER] };
-    const techAuthUser = { id: tech.id, email: tech.email, roles: [Role.SELLER] };
-
     vi.spyOn(prisma.user, "findUnique").mockImplementation((async (args: any) => {
       if (args?.where?.id === customerUser.id) return { ...customerUser, isActive: true } as any;
       if (args?.where?.id === strangerUser.id) return { ...strangerUser, isActive: true } as any;
+      if (args?.where?.id === techAuthUser.id) return { ...techAuthUser, isActive: true } as any;
       return null;
     }) as any);
+    vi.spyOn(prisma.notification, "create").mockResolvedValue({ id: "n1" } as any);
+    vi.spyOn(prisma.technicianReview, "aggregate").mockResolvedValue({ _avg: { rating: 0 }, _count: { rating: 0 } } as any);
+    vi.spyOn(prisma.technicianBooking, "groupBy").mockResolvedValue([] as any);
+    vi.spyOn(prisma.technicianProfile, "update").mockResolvedValue({} as any);
 
     const customerToken = signAccessToken(customerUser);
     const strangerToken = signAccessToken(strangerUser);
     const techToken = signAccessToken(techAuthUser);
 
+    const approvedTechRow = {
+      ...techRowBase,
+      sellerProfile: { ...techRowBase.sellerProfile, verificationStatus: VerificationStatus.APPROVED }
+    };
+    const dbBooking = {
+      id: "bk-guard-1",
+      serviceRequestId: "ETCG123456",
+      technicianProfileId: "tp-guarded",
+      customerId: customerUser.id,
+      customerName: "Buyer A",
+      customerPhone: "9888111222",
+      customerEmail: customerUser.email,
+      serviceCategory: "Carpenter",
+      bookingDate: "2027-02-10",
+      timeSlot: "Morning",
+      bookingType: "HOURLY",
+      estimatedHours: 2,
+      estimatedTotalInr: 700,
+      siteAddress: "Plot 5, Kakinada",
+      status: "ACCEPTED",
+      completionPin: "1234",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      review: null,
+      technicianProfile: approvedTechRow
+    };
+
+    vi.spyOn(prisma.technicianProfile, "findFirst").mockResolvedValueOnce(approvedTechRow as any);
+    vi.spyOn(prisma.technicianBooking, "create").mockResolvedValueOnce(dbBooking as any);
+
     const approvedBookRes = await invokeApp(app, {
       method: "POST",
-      url: `/api/v1/technicians/${tech.partnerId}/book`,
+      url: "/api/v1/technicians/TECH44444/book",
       headers: { Authorization: `Bearer ${customerToken}` },
       body: {
-        technicianId: tech.id,
         customerName: "Buyer A",
         customerPhone: "9888111222",
         serviceCategory: "Carpenter",
-        bookingDate: "2026-12-10",
+        bookingDate: "2027-02-10",
         timeSlot: "Morning",
         bookingType: "HOURLY",
         estimatedHours: 2,
@@ -495,6 +630,9 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
     expect(approvedBookRes.status).toBe(201);
     const bookingId = approvedBookRes.body.data.booking.bookingId;
     expect(approvedBookRes.body.data.booking.customerId).toBe(customerUser.id);
+
+    vi.spyOn(prisma.technicianBooking, "findFirst").mockResolvedValue(dbBooking as any);
+    vi.spyOn(prisma.technicianBooking, "update").mockResolvedValue({ ...dbBooking, status: "COMPLETED" } as any);
 
     // Item 9: Unrelated logged-in user cannot change booking status -> 403
     const strangerPatch = await invokeApp(app, {
@@ -529,7 +667,7 @@ describe("Security, Auth, Technician & Checkout Hardening", () => {
     expect(isCsrfExemptPath(`/api/v1/technicians/bookings/${bookingId}/status`)).toBe(false);
     expect(isCsrfExemptPath("/api/v1/auth/logout")).toBe(false);
     expect(isCsrfExemptPath("/api/v1/technicians/register")).toBe(true);
-    expect(isCsrfExemptPath(`/api/v1/technicians/${tech.partnerId}/book`)).toBe(true);
+    expect(isCsrfExemptPath("/api/v1/technicians/TECH44444/book")).toBe(true);
 
     const cookieCsrfBlocked = await invokeApp(app, {
       method: "PATCH",

@@ -91,6 +91,8 @@ model User {
   siteVisitSessions    SiteVisitSession[]
   plumbingQuoteRequests PlumbingQuoteRequest[]
   paintShadeConfirmations PaintShadeConfirmation[]
+  technicianBookings   TechnicianBooking[]
+  technicianReviews    TechnicianReview[]
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
 }
@@ -144,6 +146,7 @@ model SellerProfile {
   tradeRules               PartnerTradeRule[]
   tradeSkuOverrides        PartnerTradeSkuOverride[]
   paintShadeConfirmations  PaintShadeConfirmation[]
+  technicianProfile        TechnicianProfile?
   createdAt           DateTime                       @default(now())
   updatedAt           DateTime                       @updatedAt
 
@@ -1411,4 +1414,115 @@ model PaintShadeConfirmation {
   @@index([customerId, status, createdAt])
   @@index([partnerId, status, createdAt])
   @@map("paint_shade_confirmations")
+}
+
+// ─── Technicians & Professionals (PostgreSQL-First) ───────────────────────────
+
+enum TechnicianPricingMode {
+  HOURLY
+  DAILY
+  VISIT_INSPECTION
+  PROJECT_QUOTE
+}
+
+enum TechnicianBookingStatus {
+  REQUESTED
+  ACCEPTED
+  ON_THE_WAY
+  IN_PROGRESS
+  COMPLETED
+  DECLINED
+  CANCELLED
+}
+
+model TechnicianProfile {
+  id               String                @id @default(cuid())
+  sellerProfileId  String                @unique @map("seller_profile_id")
+  sellerProfile    SellerProfile         @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
+  categories       String[]
+  primaryCategory  String                @map("primary_category")
+  tagline          String                @default("")
+  pricingMode      TechnicianPricingMode @default(HOURLY) @map("pricing_mode")
+  visitCharge      Int                   @default(199) @map("visit_charge")
+  chargePerHour    Int                   @default(350) @map("charge_per_hour")
+  chargePerDay     Int                   @default(1800) @map("charge_per_day")
+  crewSize         Int                   @default(1) @map("crew_size")
+  availableDays    String[]              @map("available_days")
+  workingHours     String                @default("8:00 AM - 6:00 PM") @map("working_hours")
+  isAvailableToday Boolean               @default(true) @map("is_available_today")
+  serviceRadiusKm  Int                   @default(25) @map("service_radius_km")
+  experienceYears  Int                   @default(1) @map("experience_years")
+  bio              String?
+  avatarUrl        String?               @map("avatar_url")
+  portfolioImages  String[]              @default([]) @map("portfolio_images")
+  kycBadges        String[]              @default([]) @map("kyc_badges")
+  avgRating        Decimal               @default(0) @map("avg_rating") @db.Decimal(3, 2)
+  reviewCount      Int                   @default(0) @map("review_count")
+  completedJobs    Int                   @default(0) @map("completed_jobs")
+  cancelledJobs    Int                   @default(0) @map("cancelled_jobs")
+  acceptedJobs     Int                   @default(0) @map("accepted_jobs")
+  totalRequests    Int                   @default(0) @map("total_requests")
+  bookings         TechnicianBooking[]
+  reviews          TechnicianReview[]
+  createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
+
+  @@index([primaryCategory, isAvailableToday])
+  @@index([avgRating])
+  @@map("technician_profiles")
+}
+
+model TechnicianBooking {
+  id                  String                  @id @default(cuid())
+  serviceRequestId    String                  @unique @map("service_request_id")
+  technicianProfileId String                  @map("technician_profile_id")
+  technicianProfile   TechnicianProfile       @relation(fields: [technicianProfileId], references: [id], onDelete: Cascade)
+  customerId          String?                 @map("customer_id")
+  customer            User?                   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName        String                  @map("customer_name")
+  customerPhone       String                  @map("customer_phone")
+  customerEmail       String?                 @map("customer_email")
+  serviceCategory     String                  @map("service_category")
+  bookingDate         String                  @map("booking_date")
+  timeSlot            String                  @map("time_slot")
+  bookingType         TechnicianPricingMode   @default(HOURLY) @map("booking_type")
+  estimatedHours      Int                     @default(2) @map("estimated_hours")
+  estimatedTotalInr   Int                     @default(0) @map("estimated_total_inr")
+  siteAddress         String                  @map("site_address")
+  siteLat             Decimal?                @map("site_lat") @db.Decimal(9, 6)
+  siteLng             Decimal?                @map("site_lng") @db.Decimal(9, 6)
+  issuePhotoUrl       String?                 @map("issue_photo_url")
+  notes               String?
+  status              TechnicianBookingStatus @default(REQUESTED)
+  completionPin       String                  @map("completion_pin")
+  arrivalEta          String?                 @map("arrival_eta")
+  cancellationReason  String?                 @map("cancellation_reason")
+  acceptedAt          DateTime?               @map("accepted_at")
+  completedAt         DateTime?               @map("completed_at")
+  cancelledAt         DateTime?               @map("cancelled_at")
+  review              TechnicianReview?
+  createdAt           DateTime                @default(now()) @map("created_at")
+  updatedAt           DateTime                @updatedAt @map("updated_at")
+
+  @@index([technicianProfileId, status, createdAt])
+  @@index([customerId, createdAt])
+  @@map("technician_bookings")
+}
+
+model TechnicianReview {
+  id                  String            @id @default(cuid())
+  bookingId           String            @unique @map("booking_id")
+  booking             TechnicianBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  technicianProfileId String            @map("technician_profile_id")
+  technicianProfile   TechnicianProfile @relation(fields: [technicianProfileId], references: [id], onDelete: Cascade)
+  customerId          String            @map("customer_id")
+  customer            User              @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  rating              Int
+  punctualityRating   Int?              @map("punctuality_rating")
+  workQualityRating   Int?              @map("work_quality_rating")
+  comment             String?
+  createdAt           DateTime          @default(now()) @map("created_at")
+
+  @@index([technicianProfileId, createdAt])
+  @@map("technician_reviews")
 }

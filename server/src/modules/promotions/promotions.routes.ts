@@ -11,7 +11,6 @@ import { prisma } from "../../config/prisma.js";
 import { requireAuth, requireRole, type AuthUser } from "../../middleware/auth.js";
 import { parseCoordinate } from "../../utils/geo.js";
 import { HttpError, sendCreated, sendOk } from "../../utils/http.js";
-import { loadTechnicians } from "../technicians/technicians.routes.js";
 import {
   deletePromotionById,
   getSpotlightPromotions,
@@ -74,6 +73,7 @@ async function resolvePartnerContext(user: AuthUser): Promise<PartnerStoreContex
         ]
       },
       include: {
+        technicianProfile: { select: { id: true, avatarUrl: true } },
         stores: {
           include: {
             storeProducts: {
@@ -92,19 +92,14 @@ async function resolvePartnerContext(user: AuthUser): Promise<PartnerStoreContex
     // DB offline fallback
   }
 
-  const tech = loadTechnicians().find(
-    (t) =>
-      t.id === user.id ||
-      t.partnerId === user.id ||
-      (user.email && t.email.toLowerCase() === user.email.toLowerCase()) ||
-      (dbProfile?.sellerId && t.partnerId.toLowerCase() === dbProfile.sellerId.toLowerCase())
-  );
-
-  if (dbProfile && (!tech || (dbProfile.stores && dbProfile.stores.length > 0 && !dbProfile.sellerId?.startsWith("TECH")))) {
+  if (dbProfile) {
     const store = dbProfile.stores?.[0];
     if (!store) {
       throw new HttpError(400, "STORE_REQUIRED", "Complete your store setup before creating promotions.");
     }
+    const isTechnician = Boolean(
+      dbProfile.technicianProfile || dbProfile.sellerId?.toUpperCase().startsWith("TECH")
+    );
     const firstImg = store.storeProducts?.[0]?.product?.images?.[0];
     const sampleImg = firstImg
       ? firstImg.url && firstImg.url.trim() !== ""
@@ -115,7 +110,7 @@ async function resolvePartnerContext(user: AuthUser): Promise<PartnerStoreContex
     return {
       sellerProfileId: dbProfile.id,
       sellerId: dbProfile.sellerId || undefined,
-      isTechnician: false,
+      isTechnician,
       verificationStatus:
         dbProfile.verificationStatus === VerificationStatus.APPROVED
           ? "APPROVED"
@@ -124,32 +119,16 @@ async function resolvePartnerContext(user: AuthUser): Promise<PartnerStoreContex
           : "PENDING",
       storeId: store.id,
       storeName: store.name || dbProfile.businessName || "Partner Store",
-      storeLogoUrl: store.storeImageUrl || null,
+      storeLogoUrl: dbProfile.technicianProfile?.avatarUrl || store.storeImageUrl || null,
       storeCity: store.city,
       storeState: store.state,
       latitude: parseCoordinate(store.latitude),
       longitude: parseCoordinate(store.longitude),
-      defaultImageUrl: sampleImg || store.storeImageUrl || "/images/pngimages/cement.webp"
-    };
-  }
-
-  if (tech) {
-    const isApproved =
-      dbProfile?.verificationStatus === VerificationStatus.APPROVED ||
-      tech.verificationStatus === "APPROVED";
-    return {
-      sellerProfileId: dbProfile?.id || tech.id,
-      sellerId: tech.partnerId,
-      isTechnician: true,
-      verificationStatus: isApproved ? "APPROVED" : tech.verificationStatus === "REJECTED" ? "REJECTED" : "PENDING",
-      storeId: dbProfile?.stores?.[0]?.id || `store-tech-${tech.id}`,
-      storeName: tech.businessName || tech.name,
-      storeLogoUrl: tech.avatar || null,
-      storeCity: tech.city,
-      storeState: tech.state,
-      latitude: parseCoordinate(tech.latitude),
-      longitude: parseCoordinate(tech.longitude),
-      defaultImageUrl: tech.avatar || "/images/technicians/plumber.webp"
+      defaultImageUrl:
+        sampleImg ||
+        dbProfile.technicianProfile?.avatarUrl ||
+        store.storeImageUrl ||
+        (isTechnician ? "/images/technicians/plumber.webp" : "/images/pngimages/cement.webp")
     };
   }
 

@@ -1,3 +1,5 @@
+import { TECHNICIAN_TRADES } from "@etukas/shared";
+
 export type TechnicianAvatar = {
   id: string;
   label: string;
@@ -7,89 +9,29 @@ export type TechnicianAvatar = {
   bgColor: string;
 };
 
-export const TECHNICIAN_AVATARS: TechnicianAvatar[] = [
-  {
-    id: "plumber",
-    label: "Master Plumber",
-    category: "Plumber",
-    url: "/images/technicians/plumber.webp",
-    badge: "Plumbing Expert",
-    bgColor: "from-blue-50 to-cyan-100"
-  },
-  {
-    id: "electrician",
-    label: "Pro Electrician",
-    category: "Electrician",
-    url: "/images/technicians/electrician.webp",
-    badge: "Wiring & Power",
-    bgColor: "from-amber-50 to-yellow-100"
-  },
-  {
-    id: "mason-worker",
-    label: "Senior Mason",
-    category: "Mason Worker",
-    url: "/images/technicians/mason-worker.webp",
-    badge: "Civil & Masonry",
-    bgColor: "from-stone-100 to-orange-100"
-  },
-  {
-    id: "painter",
-    label: "Color & Finish Painter",
-    category: "Painter",
-    url: "/images/technicians/painter.webp",
-    badge: "Home Painting",
-    bgColor: "from-pink-50 to-rose-100"
-  },
-  {
-    id: "welder",
-    label: "Fabricator & Welder",
-    category: "Welder",
-    url: "/images/technicians/welder.webp",
-    badge: "Grills & Steel",
-    bgColor: "from-slate-100 to-orange-100"
-  },
-  {
-    id: "carpenter",
-    label: "Woodcraft Carpenter",
-    category: "Carpenter",
-    url: "/images/technicians/carpenter.webp",
-    badge: "Modular & Wood",
-    bgColor: "from-amber-50 to-amber-100"
-  },
-  {
-    id: "civil-engineer",
-    label: "Chartered Civil Engineer",
-    category: "Civil Engineer",
-    url: "/images/technicians/civil-engineer.webp",
-    badge: "Site Plans & Design",
-    bgColor: "from-indigo-50 to-blue-100"
-  },
-  {
-    id: "others",
-    label: "All-Round Site Specialist",
-    category: "Others",
-    url: "/images/technicians/others.webp",
-    badge: "Site & Heavy Work",
-    bgColor: "from-red-50 to-orange-100"
-  }
-];
+// Derived from the single source of truth in @etukas/shared (unique avatars shown for picker)
+export const TECHNICIAN_AVATARS: TechnicianAvatar[] = Array.from(
+  new Map(
+    TECHNICIAN_TRADES.map((t) => [
+      t.avatar,
+      {
+        id: t.slug,
+        label: t.avatarLabel,
+        category: t.name,
+        url: t.avatar,
+        badge: t.badge,
+        bgColor: t.bgColor
+      }
+    ])
+  ).values()
+);
 
-export const AVAILABLE_SKILLS = [
-  "Plumber",
-  "Electrician",
-  "Mason Worker",
-  "Painter",
-  "Welder",
-  "Carpenter",
-  "Civil Engineer",
-  "Tile & Flooring Specialist",
-  "False Ceiling & POP",
-  "Waterproofing Expert",
-  "AC & Appliance Repair",
+export const AVAILABLE_SKILLS: string[] = [
+  ...TECHNICIAN_TRADES.filter((t) => t.slug !== "others").map((t) => t.name),
   "Demolition & Core Cutting",
   "Construction Supervisor",
   "Fabrication Worker",
-  "Borewell & Motor Specialist",
+  "AC & Appliance Repair",
   "Others"
 ];
 
@@ -108,4 +50,3 @@ export const WORKING_HOUR_OPTIONS = [
 ];
 
 export const DAYS_OF_WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
