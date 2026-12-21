@@ -25,7 +25,14 @@ import {
   XCircle
 } from "lucide-react";
 import { queryKeys } from "../../../lib/queryKeys";
-import { getStoredUser, marketplaceApi, type OrderRecord, type User } from "../../../services/api";
+import {
+  AUTH_CHANGE_EVENT,
+  getStoredUser,
+  marketplaceApi,
+  type OrderRecord,
+  type TechnicianBookingDto,
+  type User
+} from "../../../services/api";
 import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../../utils/imageFallback";
 import { CancelOrderModal } from "../../checkout/CancelOrderModal";
 import {
@@ -51,9 +58,9 @@ const FILTER_CHIPS: { id: OrderFilterChip; label: string }[] = [
 const PROMO_SLIDES = [
   {
     badge: "ETUKAS WHOLESALE",
-    title: "Save up to ₹1,500 on Bulk Material Orders",
-    subtitle: "Use coupon ETUKAS10 or BULK500 on Cement, Steel & Bricks",
-    cta: "View Coupons",
+    title: "Save More on Bulk Material Orders",
+    subtitle: "Unlock automatic bulk slab pricing & verified partner offers",
+    cta: "View Offers",
     href: "/account/coupons"
   },
   {
@@ -119,9 +126,19 @@ export function MyOrdersPage() {
 
   useEffect(() => {
     const handleAuthChange = () => setCurrentUser(getStoredUser());
-    window.addEventListener("etukas_auth_change", handleAuthChange);
-    return () => window.removeEventListener("etukas_auth_change", handleAuthChange);
+    window.addEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
+    return () => window.removeEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
   }, []);
+
+  useEffect(() => {
+    const tab = searchParams.get("tab");
+    if (tab === "services") {
+      setActiveChip("services");
+    } else if (activeChip === "services") {
+      setActiveChip("all");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -145,12 +162,35 @@ export function MyOrdersPage() {
     refetchOnWindowFocus: true
   });
 
-  const { data: serviceBookings = [], isLoading: loadingServices } = useQuery({
-    queryKey: ["customer-service-bookings"],
-    queryFn: ({ signal }) => marketplaceApi.getCustomerServiceBookings({ signal }).catch(() => []),
+  const {
+    data: serviceBookings = [],
+    isLoading: loadingServices,
+    isFetching: isRefetchingServices,
+    isError: isServicesError,
+    error: servicesError,
+    refetch: refetchServices
+  } = useQuery({
+    queryKey: queryKeys.technicians.customerBookings(),
+    queryFn: ({ signal }) => marketplaceApi.getCustomerServiceBookings({ signal }),
     enabled: Boolean(currentUser) && activeChip === "services",
     staleTime: 30_000
   });
+
+  const safeServiceBookings: TechnicianBookingDto[] = Array.isArray(serviceBookings)
+    ? serviceBookings
+    : [];
+
+  const filteredServiceBookings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return safeServiceBookings;
+    return safeServiceBookings.filter((booking) => {
+      const reqId = (booking.serviceRequestId || booking.bookingId || booking.id || "").toLowerCase();
+      const tech = (booking.technicianName || "").toLowerCase();
+      const category = (booking.serviceCategory || "").toLowerCase();
+      const address = (booking.customerAddress || booking.address || "").toLowerCase();
+      return reqId.includes(q) || tech.includes(q) || category.includes(q) || address.includes(q);
+    });
+  }, [safeServiceBookings, searchQuery]);
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -167,9 +207,9 @@ export function MyOrdersPage() {
       }
 
       if (!q) return true;
-      const inNumber = (order.orderNumber || order.id).toLowerCase().includes(q);
+      const inNumber = (order.orderNumber || order.id || "").toLowerCase().includes(q);
       const inStore = (order.storeName || "").toLowerCase().includes(q);
-      const inItems = order.items?.some((it) => it.productName.toLowerCase().includes(q));
+      const inItems = order.items?.some((it) => (it.productName || "").toLowerCase().includes(q));
       return inNumber || inStore || inItems;
     });
 
@@ -218,20 +258,29 @@ export function MyOrdersPage() {
 
   const promo = PROMO_SLIDES[activePromo];
 
+  const isRefetchingCurrent =
+    activeChip === "services" ? isRefetchingServices : isRefetchingOrders;
+
   return (
     <div className="min-h-screen bg-gray-50/70 pb-12">
       <AccountSubPageHeader
-        title="My Orders"
+        title={activeChip === "services" ? "Booked Services" : "My Orders"}
         backTo="/customer"
         rightSlot={
           <button
             type="button"
-            onClick={() => void refetchOrders()}
-            disabled={isRefetchingOrders}
+            onClick={() => {
+              if (activeChip === "services") {
+                void refetchServices();
+              } else {
+                void refetchOrders();
+              }
+            }}
+            disabled={isRefetchingCurrent}
             className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-bold text-gray-700 transition hover:border-etukas-red/40 hover:text-etukas-red"
           >
-            <RefreshCw size={13} className={isRefetchingOrders ? "animate-spin text-etukas-red" : ""} />
-            <span className="hidden sm:inline">{isRefetchingOrders ? "Refreshing" : "Refresh"}</span>
+            <RefreshCw size={13} className={isRefetchingCurrent ? "animate-spin text-etukas-red" : ""} />
+            <span className="hidden sm:inline">{isRefetchingCurrent ? "Refreshing" : "Refresh"}</span>
           </button>
         }
       />
@@ -277,7 +326,9 @@ export function MyOrdersPage() {
         {/* Search Bar + Filters Button (Matching Screenshot 5) */}
         <div className="flex items-center gap-2.5">
           <label className="relative flex-1">
-            <span className="sr-only">Search your order here</span>
+            <span className="sr-only">
+              {activeChip === "services" ? "Search booked services" : "Search your order here"}
+            </span>
             <Search
               size={18}
               className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
@@ -286,7 +337,11 @@ export function MyOrdersPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search your order here"
+              placeholder={
+                activeChip === "services"
+                  ? "Search booked services, technician, or ID"
+                  : "Search your order here"
+              }
               className="h-11 w-full rounded-xl border border-gray-300/90 bg-white pl-10 pr-9 text-sm text-etukas-black placeholder:text-gray-400 focus:border-etukas-red focus:outline-none focus:ring-2 focus:ring-etukas-pink"
             />
             {searchQuery ? (
@@ -368,8 +423,12 @@ export function MyOrdersPage() {
         {/* SERVICES VIEW */}
         {activeChip === "services" ? (
           <CustomerServiceBookingsList
-            bookings={serviceBookings as any}
+            bookings={filteredServiceBookings}
             isLoading={loadingServices}
+            isError={isServicesError}
+            errorMessage={servicesError instanceof Error ? servicesError.message : undefined}
+            onRetry={() => void refetchServices()}
+            searchQuery={searchQuery}
           />
         ) : loadingOrders ? (
           <div className="space-y-3">

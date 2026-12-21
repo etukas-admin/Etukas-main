@@ -759,11 +759,34 @@ authRouter.patch("/me", requireAuth, async (req, res, next) => {
       throw new HttpError(400, "INVALID_NAME", "Name must be at least 2 characters");
     }
 
+    let normalizedMobile: string | undefined;
+    if (rawMobile) {
+      let digits = rawMobile.replace(/\D/g, "");
+      if (digits.length === 12 && digits.startsWith("91")) {
+        digits = digits.slice(2);
+      }
+      if (!/^\d{10}$/.test(digits)) {
+        throw new HttpError(400, "INVALID_MOBILE", "Please enter a valid 10-digit mobile number.");
+      }
+      const existing = await prisma.user.findFirst({
+        where: { mobile: digits, NOT: { id: req.user!.id } },
+        select: { id: true }
+      });
+      if (existing) {
+        throw new HttpError(
+          409,
+          "MOBILE_IN_USE",
+          "This mobile number is already registered with another account."
+        );
+      }
+      normalizedMobile = digits;
+    }
+
     const updated = await prisma.user.update({
       where: { id: req.user!.id },
       data: {
         name: rawName,
-        ...(rawMobile ? { mobile: rawMobile } : {})
+        ...(normalizedMobile ? { mobile: normalizedMobile } : {})
       },
       select: {
         id: true,

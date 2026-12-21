@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Check,
@@ -69,37 +69,90 @@ export function AccountModals({
   onUpdateNotifications,
   onUserUpdated
 }: AccountModalsProps) {
+  const device = useDevice();
   const [name, setName] = useState(user.name || "");
   const [mobile, setMobile] = useState(user.mobile || "");
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [languageNotice, setLanguageNotice] = useState<string | null>(null);
   const [openFaqId, setOpenFaqId] = useState<string>(ETUKAS_FAQS[0]?.id ?? "");
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (activeModal === "edit-profile") {
       setName(user.name || "");
       setMobile(user.mobile || "");
       setProfileNotice(null);
+      setProfileError(null);
+    }
+    if (activeModal === "language") {
+      setLanguageNotice(null);
     }
   }, [activeModal, user]);
 
+  useEffect(() => {
+    if (!activeModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeModal, onClose]);
+
   if (!activeModal) return null;
+
+  const scheduleClose = (delayMs: number) => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      onClose();
+    }, delayMs);
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
     const trimmedMobile = mobile.trim();
-    if (!trimmedName) {
-      setProfileNotice("Please enter your full name.");
+    if (trimmedName.length < 2) {
+      setProfileError("Please enter your full name (at least 2 characters).");
+      setProfileNotice(null);
       return;
+    }
+
+    let normalizedMobile: string | undefined;
+    if (trimmedMobile) {
+      let digits = trimmedMobile.replace(/\D/g, "");
+      if (digits.length === 12 && digits.startsWith("91")) {
+        digits = digits.slice(2);
+      }
+      if (!/^\d{10}$/.test(digits)) {
+        setProfileError("Please enter a valid 10-digit mobile number.");
+        setProfileNotice(null);
+        return;
+      }
+      normalizedMobile = digits;
     }
 
     setSavingProfile(true);
     setProfileNotice(null);
+    setProfileError(null);
     try {
       const updatedUser = await marketplaceApi.updateProfile({
         name: trimmedName,
-        mobile: trimmedMobile || undefined
+        ...(normalizedMobile ? { mobile: normalizedMobile } : {})
       });
       const merged: User = { ...user, ...updatedUser };
       const existingToken = window.localStorage.getItem("etukas_access_token");
@@ -107,22 +160,18 @@ export function AccountModals({
       setSession(existingToken, existingCsrf, merged);
       onUserUpdated(merged);
       setProfileNotice("Profile updated successfully!");
-      window.setTimeout(() => onClose(), 900);
-    } catch {
-      // Graceful local update if server endpoint / DB is temporarily unreachable
-      const merged: User = { ...user, name: trimmedName, mobile: trimmedMobile || user.mobile };
-      const existingToken = window.localStorage.getItem("etukas_access_token");
-      const existingCsrf = window.localStorage.getItem("etukas_csrf_token");
-      setSession(existingToken, existingCsrf, merged);
-      onUserUpdated(merged);
-      setProfileNotice("Profile saved on this device.");
-      window.setTimeout(() => onClose(), 900);
+      scheduleClose(900);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not update your profile right now. Please try again.";
+      setProfileError(msg);
     } finally {
       setSavingProfile(false);
     }
   };
 
-  const device = useDevice();
   const isTabletDevice =
     device.deviceKind === "ipad" ||
     device.deviceKind === "android-tablet" ||
@@ -145,11 +194,16 @@ export function AccountModals({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="account-modal-title"
         className="max-h-[88vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-3xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between border-b border-gray-100 pb-3">
-          <h3 className="text-lg font-extrabold text-etukas-black">{modalTitleMap[activeModal]}</h3>
+          <h3 id="account-modal-title" className="text-lg font-extrabold text-etukas-black">
+            {modalTitleMap[activeModal]}
+          </h3>
           <button
             type="button"
             onClick={onClose}
@@ -204,8 +258,14 @@ export function AccountModals({
               </p>
             </div>
 
+            {profileError ? (
+              <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                {profileError}
+              </p>
+            ) : null}
+
             {profileNotice ? (
-              <p className="rounded-xl bg-etukas-pink px-3 py-2 text-xs font-bold text-etukas-red">
+              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
                 {profileNotice}
               </p>
             ) : null}
@@ -235,6 +295,11 @@ export function AccountModals({
             <p className="text-xs text-gray-500">
               Choose your preferred language for Etukas communications and display.
             </p>
+            {languageNotice ? (
+              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                {languageNotice}
+              </p>
+            ) : null}
             {LANGUAGES.map((lang) => {
               const selected = preferences.language === lang.value;
               return (
@@ -243,7 +308,8 @@ export function AccountModals({
                   type="button"
                   onClick={() => {
                     onChangeLanguage(lang.value);
-                    onClose();
+                    setLanguageNotice(`Language preference saved: ${lang.native}`);
+                    scheduleClose(700);
                   }}
                   className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left transition ${
                     selected
@@ -342,7 +408,9 @@ export function AccountModals({
                   <p className="text-sm font-extrabold text-etukas-black">
                     {device.label}
                   </p>
-                  <p className="text-xs text-gray-500">Active now • Signed in as {user.email}</p>
+                  <p className="text-xs text-gray-500">
+                    {device.layoutMode.charAt(0).toUpperCase() + device.layoutMode.slice(1)} view • Signed in as {user.email}
+                  </p>
                 </div>
               </div>
               <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-etukas-green">

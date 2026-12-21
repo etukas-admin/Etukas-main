@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Calendar, CheckCircle2, Clock, KeyRound, MapPin, Phone, Star, Wrench, XCircle } from "lucide-react";
+import { AlertCircle, Calendar, CheckCircle2, Clock, KeyRound, MapPin, Phone, RefreshCw, Star, Wrench, XCircle } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { queryKeys } from "../../../lib/queryKeys";
 import { marketplaceApi, type TechnicianBookingDto } from "../../../services/api";
@@ -19,9 +19,21 @@ const STATUS_BADGE: Record<string, string> = {
 type Props = {
   bookings: TechnicianBookingDto[];
   isLoading: boolean;
+  isError?: boolean;
+  errorMessage?: string;
+  onRetry?: () => void;
+  searchQuery?: string;
 };
 
-export function CustomerServiceBookingsList({ bookings, isLoading }: Props) {
+export function CustomerServiceBookingsList({
+  bookings,
+  isLoading,
+  isError,
+  errorMessage,
+  onRetry,
+  searchQuery
+}: Props) {
+  const safeBookings = Array.isArray(bookings) ? bookings : [];
   const queryClient = useQueryClient();
   const [reviewBooking, setReviewBooking] = useState<TechnicianBookingDto | null>(null);
   const [rating, setRating] = useState(5);
@@ -65,15 +77,44 @@ export function CustomerServiceBookingsList({ bookings, isLoading }: Props) {
     );
   }
 
-  if (bookings.length === 0) {
+  if (isError) {
+    return (
+      <div className="rounded-2xl border border-red-200 bg-red-50/70 p-8 text-center">
+        <AlertCircle className="mx-auto text-etukas-red" size={28} />
+        <h3 className="mt-2 text-sm font-extrabold text-red-900">
+          Could not load your technician bookings
+        </h3>
+        <p className="mt-1 text-xs text-red-700">
+          {errorMessage || "Please check your connection and try again."}
+        </p>
+        {onRetry ? (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-etukas-red px-4 py-2 text-xs font-bold text-white hover:bg-red-700"
+          >
+            <RefreshCw size={13} />
+            <span>Retry</span>
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (safeBookings.length === 0) {
+    const isSearching = Boolean(searchQuery?.trim());
     return (
       <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center shadow-xs">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-etukas-pink text-etukas-red">
           <Wrench size={24} />
         </div>
-        <h3 className="mt-3 text-base font-extrabold text-etukas-black">No Technician Services Booked</h3>
+        <h3 className="mt-3 text-base font-extrabold text-etukas-black">
+          {isSearching ? "No matching technician bookings" : "No Technician Services Booked"}
+        </h3>
         <p className="mx-auto mt-1 max-w-sm text-xs text-gray-500">
-          Book verified plumbers, electricians, masons, painters, and site engineers near you.
+          {isSearching
+            ? "Try searching with a different service type, technician name, or booking ID."
+            : "Book verified plumbers, electricians, masons, painters, and site engineers near you."}
         </p>
         <Link
           to="/technicians"
@@ -93,9 +134,9 @@ export function CustomerServiceBookingsList({ bookings, isLoading }: Props) {
         </p>
       )}
       <div className="grid gap-3.5 sm:grid-cols-2">
-        {bookings.map((booking) => {
-          const reqId = booking.serviceRequestId || booking.bookingId || booking.id;
-          const status = booking.status || "REQUESTED";
+        {safeBookings.map((booking, idx) => {
+          const reqId = booking.serviceRequestId || booking.bookingId || booking.id || `booking-${idx}`;
+          const status = String(booking?.status || "REQUESTED");
           const canCancel = status === "REQUESTED" || status === "ACCEPTED" || status === "ON_THE_WAY";
           const showPin = Boolean(
             booking.completionPin && ["ACCEPTED", "ON_THE_WAY", "IN_PROGRESS", "REQUESTED"].includes(status)

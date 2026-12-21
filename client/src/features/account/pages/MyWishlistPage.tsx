@@ -3,6 +3,10 @@ import { Link } from "react-router-dom";
 import { Heart, Search, ShoppingCart, Store as StoreIcon, Trash2, X } from "lucide-react";
 import { useAddToCart } from "../../../hooks/useAddToCart";
 import { formatMoney } from "../../../lib/utils";
+import {
+  computeDiscountPercent,
+  resolveItemUnitOriginalMinor
+} from "../../checkout/checkoutUtils";
 import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../../utils/imageFallback";
 import { AccountSubPageHeader } from "../components/AccountSubPageHeader";
 import { useWishlist } from "../store/wishlistStore";
@@ -117,14 +121,11 @@ export function MyWishlistPage() {
         ) : (
           <div className="grid gap-3.5 sm:grid-cols-2">
             {filteredItems.map((item) => {
-              const mrpMinor =
-                (item.discountMinor ?? 0) > 0
-                  ? item.priceMinor + (item.discountMinor ?? 0)
-                  : Math.round(item.priceMinor * 1.12);
-              const offPct = Math.max(
-                1,
-                Math.round(((mrpMinor - item.priceMinor) / mrpMinor) * 100)
+              const mrpMinor = resolveItemUnitOriginalMinor(
+                item.priceMinor,
+                item.discountMinor
               );
+              const offPct = computeDiscountPercent(mrpMinor, item.priceMinor);
 
               return (
                 <article
@@ -167,16 +168,20 @@ export function MyWishlistPage() {
                         <span className="truncate">{item.storeName}</span>
                       </p>
 
-                      <div className="mt-2 flex flex-wrap items-baseline gap-2">
+                      <div className="mt-2 flex flex-wrap items-baseline gap-2 tabular-nums">
                         <span className="text-base font-black text-etukas-black">
                           {formatMoney(item.priceMinor)}
                         </span>
-                        <span className="text-[11px] text-gray-400 line-through">
-                          {formatMoney(mrpMinor)}
-                        </span>
-                        <span className="text-[11px] font-extrabold text-etukas-green">
-                          {offPct}% off
-                        </span>
+                        {offPct > 0 ? (
+                          <>
+                            <span className="text-[11px] text-gray-400 line-through">
+                              {formatMoney(mrpMinor)}
+                            </span>
+                            <span className="text-[11px] font-extrabold text-etukas-green">
+                              {offPct}% off
+                            </span>
+                          </>
+                        ) : null}
                       </div>
 
                       <p className="mt-0.5 text-[11px] text-gray-500">

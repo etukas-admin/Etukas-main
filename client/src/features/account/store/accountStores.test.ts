@@ -108,7 +108,11 @@ describe("Account feature stores", () => {
     expect(recent[1].type).toBe("store");
   });
 
-  it("updates language, notifications, and claimed coupons", () => {
+  it("starts with empty claimed coupons and updates language, notifications, and claimed coupons", () => {
+    const initialPrefs = getAccountPreferences();
+    expect(initialPrefs.claimedCouponIds).toEqual([]);
+    expect(initialPrefs.language).toBe("English");
+
     setAccountLanguage("తెలుగు");
     updateNotificationPreferences({ couponsAndOffers: false });
     toggleClaimCoupon("etukas-bulk-500");

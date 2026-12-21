@@ -64,15 +64,6 @@ export function Layout() {
     syncPartnerPwaHead(location.pathname === "/partner-dashboard" || partnerPwaMode);
   }, [location.pathname, partnerPwaMode]);
 
-  // Keep authenticated Sellers / Partners and installed Partner PWA sessions strictly inside the Partner Dashboard.
-  if ((signedInPartner || partnerPwaMode) && location.pathname !== "/partner-dashboard") {
-    return <Navigate to="/partner-dashboard" replace />;
-  }
-
-  const handleSwitchToCustomerMarketplace = async () => {
-    await marketplaceApi.logout();
-    navigate("/login");
-  };
   const isCategoriesPage = location.pathname === "/categories";
   const isHomePage = location.pathname === "/";
   const isAboutPage = location.pathname === "/about";
@@ -82,6 +73,7 @@ export function Layout() {
     location.pathname === "/customer" || location.pathname === "/account";
   const isAccountSubPage =
     location.pathname === "/orders" ||
+    location.pathname.startsWith("/orders/") ||
     location.pathname.startsWith("/account/");
   const showCategoryStrip =
     !isPartnerPage &&
@@ -98,6 +90,16 @@ export function Layout() {
       setIsHeaderCompact(false);
     }
   }, [showCategoryStrip, isPartnerPage, isAboutPage, isCheckoutPage, isOrderPage]);
+
+  // Keep authenticated Sellers / Partners and installed Partner PWA sessions strictly inside the Partner Dashboard.
+  if ((signedInPartner || partnerPwaMode) && location.pathname !== "/partner-dashboard") {
+    return <Navigate to="/partner-dashboard" replace />;
+  }
+
+  const handleSwitchToCustomerMarketplace = async () => {
+    await marketplaceApi.logout();
+    navigate("/login");
+  };
 
   return (
     <div

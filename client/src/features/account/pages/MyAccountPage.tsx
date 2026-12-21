@@ -3,7 +3,13 @@ import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Headphones, LogIn, UserPlus, UserRound } from "lucide-react";
 import { queryKeys } from "../../../lib/queryKeys";
-import { getStoredUser, marketplaceApi, type OrderRecord, type User } from "../../../services/api";
+import {
+  AUTH_CHANGE_EVENT,
+  getStoredUser,
+  marketplaceApi,
+  type OrderRecord,
+  type User
+} from "../../../services/api";
 import { ADDRESS_CHANGE_EVENT, getDeliveryAddresses } from "../../location/locationStore";
 import { AccountFooterSection, AccountHeader } from "../components/AccountHeaderFooter";
 import { AccountModals } from "../components/AccountModals";
@@ -31,8 +37,8 @@ export function MyAccountPage() {
 
   useEffect(() => {
     const handleAuthChange = () => setCurrentUser(getStoredUser());
-    window.addEventListener("etukas_auth_change", handleAuthChange);
-    return () => window.removeEventListener("etukas_auth_change", handleAuthChange);
+    window.addEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
+    return () => window.removeEventListener(AUTH_CHANGE_EVENT, handleAuthChange);
   }, []);
 
   useEffect(() => {
@@ -50,8 +56,8 @@ export function MyAccountPage() {
   });
 
   const { data: serviceBookings = [] } = useQuery({
-    queryKey: ["customer-service-bookings"],
-    queryFn: ({ signal }) => marketplaceApi.getCustomerServiceBookings({ signal }).catch(() => []),
+    queryKey: queryKeys.technicians.customerBookings(),
+    queryFn: ({ signal }) => marketplaceApi.getCustomerServiceBookings({ signal }),
     enabled: Boolean(currentUser),
     staleTime: 60_000
   });
@@ -155,7 +161,7 @@ export function MyAccountPage() {
             user={currentUser}
             language={preferences.language}
             savedAddressesCount={savedAddressesCount}
-            serviceBookingsCount={serviceBookings.length}
+            serviceBookingsCount={Array.isArray(serviceBookings) ? serviceBookings.length : 0}
             onOpenModal={(modal) => setActiveModal(modal)}
           />
 

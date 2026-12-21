@@ -12,8 +12,25 @@ const DEFAULT_PREFERENCES: AccountPreferences = {
     couponsAndOffers: true,
     technicianReminders: true
   },
-  claimedCouponIds: ["etukas-welcome-10"]
+  claimedCouponIds: []
 };
+
+const LANGUAGE_HTML_MAP: Record<SupportedLanguage, string> = {
+  English: "en",
+  "తెలుగు": "te",
+  "हिन्दी": "hi",
+  "தமிழ்": "ta"
+};
+
+export function applyDocumentLanguage(language: SupportedLanguage): void {
+  try {
+    if (typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.lang = LANGUAGE_HTML_MAP[language] ?? "en";
+    }
+  } catch {
+    // Ignore DOM access errors in non-browser environments
+  }
+}
 
 function readPreferences(): AccountPreferences {
   try {
@@ -55,6 +72,7 @@ export function setAccountLanguage(language: SupportedLanguage): AccountPreferen
   const current = readPreferences();
   const next: AccountPreferences = { ...current, language };
   writePreferences(next);
+  applyDocumentLanguage(language);
   return next;
 }
 
@@ -81,6 +99,10 @@ export function toggleClaimCoupon(couponId: string): AccountPreferences {
 
 export function useAccountPreferences() {
   const [preferences, setPreferences] = useState<AccountPreferences>(getAccountPreferences);
+
+  useEffect(() => {
+    applyDocumentLanguage(preferences.language);
+  }, [preferences.language]);
 
   useEffect(() => {
     const sync = () => setPreferences(getAccountPreferences());

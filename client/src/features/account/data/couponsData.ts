@@ -9,12 +9,12 @@ export const ETUKAS_COUPONS: CouponOffer[] = [
     description: "Applicable across Cement, Steel, Bricks, Sand, and Electricals from verified nearby suppliers.",
     discountBadge: "10% OFF",
     minOrderText: "Min. order ₹3,000",
-    validTill: "Valid till 31 Dec 2026",
+    validTill: "Ongoing partner offer",
     category: "first_order",
     terms: [
-      "Maximum instant discount up to ₹1,500 per order.",
-      "Valid on orders placed with verified Etukas stores.",
-      "Cannot be combined with other promo codes on the same order."
+      "Maximum savings depend on participating partner store pricing.",
+      "Available on eligible listings from verified Etukas stores.",
+      "Promo codes are subject to store confirmation; check final total before placing order."
     ],
     applicableHref: "/products"
   },
@@ -26,12 +26,11 @@ export const ETUKAS_COUPONS: CouponOffer[] = [
     description: "Order 50+ bags of Cement or bulk TMT bars and unlock direct wholesale savings.",
     discountBadge: "₹500 OFF",
     minOrderText: "Min. order ₹15,000",
-    validTill: "Valid till 31 Dec 2026",
+    validTill: "Ongoing bulk offer",
     category: "bulk",
     terms: [
       "Valid on single-store bulk orders of ₹15,000 or more.",
-      "Applicable on Cement, TMT Steel, Red Bricks & Aggregates.",
-      "Instant discount applied at checkout."
+      "Bulk slab discounts are applied automatically on eligible Cement, TMT Steel, and Bricks listings."
     ],
     applicableHref: "/products?category=cement"
   },
@@ -43,12 +42,12 @@ export const ETUKAS_COUPONS: CouponOffer[] = [
     description: "Waive standard vehicle delivery charges on eligible building supplies within your nearby radius.",
     discountBadge: "FREE DELIVERY",
     minOrderText: "Min. order ₹5,000",
-    validTill: "Valid till 31 Dec 2026",
+    validTill: "Ongoing delivery offer",
     category: "delivery",
     terms: [
-      "Valid on stores within 15 km of your construction site location.",
-      "Unloading charges (if any) are handled directly on site.",
-      "Auto-eligible for verified delivery pins."
+      "Standard delivery is free on eligible material orders above ₹5,000.",
+      "Unloading and per-km bulk brick delivery charges are shown transparently before order confirmation.",
+      "Applies automatically to eligible carts."
     ],
     applicableHref: "/stores"
   },
@@ -60,7 +59,7 @@ export const ETUKAS_COUPONS: CouponOffer[] = [
     description: "Save instantly when buying UltraTech, Ramco, Dalmia, Bharathi, or Maha Cement.",
     discountBadge: "₹150 OFF",
     minOrderText: "Min. 10 bags",
-    validTill: "Valid till 31 Dec 2026",
+    validTill: "Ongoing partner offer",
     category: "bulk",
     terms: [
       "Valid on all listed cement brands in your active delivery radius.",
@@ -76,7 +75,7 @@ export const ETUKAS_COUPONS: CouponOffer[] = [
     description: "Upgrade your interiors and plumbing essentials with flat savings on finishing supplies.",
     discountBadge: "₹250 OFF",
     minOrderText: "Min. order ₹4,000",
-    validTill: "Valid till 31 Dec 2026",
+    validTill: "Ongoing partner offer",
     category: "festive",
     terms: [
       "Applicable on Tiles, Sanitaryware, Paints, and Electrical supplies.",

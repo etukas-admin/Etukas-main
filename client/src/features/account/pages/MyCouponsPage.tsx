@@ -90,7 +90,7 @@ export function MyCouponsPage() {
                 Unlock Extra Savings on Every Material Order
               </h2>
               <p className="mt-0.5 text-xs text-red-50/90">
-                Copy any eligible code below and apply it at checkout for instant savings.
+                Save partner offers below and check live bulk discounts on eligible material listings.
               </p>
             </div>
             <div className="shrink-0 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-center backdrop-blur-xs">
@@ -111,7 +111,7 @@ export function MyCouponsPage() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search coupon code or category (e.g. ETUKAS10, Cement)"
+            placeholder="Search offer code or category (e.g. Cement, Bulk)"
             className="h-11 w-full rounded-xl border border-gray-300/90 bg-white pl-10 pr-9 text-sm text-etukas-black placeholder:text-gray-400 focus:border-etukas-red focus:outline-none focus:ring-2 focus:ring-etukas-pink"
           />
           {searchQuery ? (

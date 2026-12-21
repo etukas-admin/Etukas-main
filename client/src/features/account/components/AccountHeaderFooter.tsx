@@ -8,6 +8,14 @@ type AccountHeaderProps = {
 
 export function AccountHeader({ user, onOpenHelp }: AccountHeaderProps) {
   const firstName = user.name?.trim().split(/\s+/)[0] || "User";
+  const mobileDigits = (user.mobile || "").replace(/\D/g, "");
+  const formattedMobile = mobileDigits
+    ? mobileDigits.length === 12 && mobileDigits.startsWith("91")
+      ? `+91 ${mobileDigits.slice(2)}`
+      : mobileDigits.length === 10
+      ? `+91 ${mobileDigits}`
+      : user.mobile
+    : "";
 
   return (
     <header className="flex items-center justify-between gap-3 pt-1">
@@ -16,7 +24,7 @@ export function AccountHeader({ user, onOpenHelp }: AccountHeaderProps) {
           Hey, {firstName}
         </h1>
         <p className="mt-0.5 truncate text-xs font-medium text-gray-500">
-          {user.mobile ? `+91 ${user.mobile.replace(/^\+?91/, "")}` : user.email}
+          {formattedMobile || user.email}
         </p>
       </div>
 
@@ -91,7 +99,7 @@ export function AccountFooterSection({ onLogout, isLoggingOut }: AccountFooterSe
           <span>{isLoggingOut ? "Logging out..." : "Log out"}</span>
         </button>
 
-        <p className="text-center text-xs font-medium text-gray-400">Etukas App v1.0.0</p>
+        <p className="text-center text-xs font-medium text-gray-400">Etukas Marketplace</p>
       </div>
 
       {/* Subtle brand watermark footer matching Flipkart aesthetic */}

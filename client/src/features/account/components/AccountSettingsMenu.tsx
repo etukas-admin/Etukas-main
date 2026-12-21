@@ -13,6 +13,7 @@ import {
   Wrench
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useDevice } from "../../../lib/device";
 import type { User } from "../../../services/api";
 import type { SupportedLanguage } from "../types";
 
@@ -84,6 +85,7 @@ export function AccountSettingsMenu({
   serviceBookingsCount,
   onOpenModal
 }: AccountSettingsMenuProps) {
+  const device = useDevice();
   const isSeller = user.roles?.includes("SELLER");
 
   return (
@@ -139,7 +141,7 @@ export function AccountSettingsMenu({
           <MenuRow
             icon={Smartphone}
             label="Manage devices"
-            badge="1 active device"
+            badge={device.label}
             onClick={() => onOpenModal("devices")}
           />
         </div>

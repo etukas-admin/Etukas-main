@@ -37,9 +37,9 @@ export const ETUKAS_FAQS: FaqItem[] = [
   },
   {
     id: "faq-coupons",
-    question: "How do I use an Etukas coupon code?",
+    question: "How do offers and bulk discounts work on Etukas?",
     answer:
-      "Open My Coupons from your Account page, copy or claim any eligible coupon code, and apply it during checkout on qualifying building material orders."
+      "Partner unit discounts and bulk slab savings on Cement and Bricks are applied automatically on eligible listings and shown clearly during checkout before you place your order. You can also bookmark upcoming offers in My Coupons."
   }
 ];
 
