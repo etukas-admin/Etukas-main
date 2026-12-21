@@ -67,6 +67,11 @@ export function Layout() {
   const isCategoriesPage = location.pathname === "/categories";
   const isHomePage = location.pathname === "/";
   const isAboutPage = location.pathname === "/about";
+  const isPoliciesPage =
+    location.pathname === "/terms" ||
+    location.pathname === "/privacy" ||
+    location.pathname === "/policies" ||
+    location.pathname.startsWith("/policies/");
   const isCheckoutPage = location.pathname === "/checkout";
   const isOrderPage = location.pathname.startsWith("/order-confirmed");
   const isAccountHubPage =
@@ -78,6 +83,7 @@ export function Layout() {
   const showCategoryStrip =
     !isPartnerPage &&
     !isAboutPage &&
+    !isPoliciesPage &&
     !isCheckoutPage &&
     !isOrderPage &&
     !isCategoriesPage &&
@@ -86,13 +92,24 @@ export function Layout() {
     shouldShowCategoryStrip(location.pathname, location.search);
 
   useEffect(() => {
-    if (!showCategoryStrip || isPartnerPage || isAboutPage || isCheckoutPage || isOrderPage) {
+    if (
+      !showCategoryStrip ||
+      isPartnerPage ||
+      isAboutPage ||
+      isPoliciesPage ||
+      isCheckoutPage ||
+      isOrderPage
+    ) {
       setIsHeaderCompact(false);
     }
-  }, [showCategoryStrip, isPartnerPage, isAboutPage, isCheckoutPage, isOrderPage]);
+  }, [showCategoryStrip, isPartnerPage, isAboutPage, isPoliciesPage, isCheckoutPage, isOrderPage]);
 
-  // Keep authenticated Sellers / Partners and installed Partner PWA sessions strictly inside the Partner Dashboard.
-  if ((signedInPartner || partnerPwaMode) && location.pathname !== "/partner-dashboard") {
+  // Keep authenticated Sellers / Partners and installed Partner PWA sessions strictly inside the Partner Dashboard (except reading legal/policies pages).
+  if (
+    (signedInPartner || partnerPwaMode) &&
+    location.pathname !== "/partner-dashboard" &&
+    !isPoliciesPage
+  ) {
     return <Navigate to="/partner-dashboard" replace />;
   }
 
@@ -106,15 +123,15 @@ export function Layout() {
       className={`min-h-screen ${
         isPartnerPage
           ? "bg-slate-950 pb-0"
-          : isCheckoutPage || isOrderPage || isAccountSubPage || isAboutPage
+          : isCheckoutPage || isOrderPage || isAccountSubPage || isAboutPage || isPoliciesPage
           ? "bg-white pb-0 md:pb-0"
           : "bg-white pb-16 md:pb-0"
       }`}
     >
-      {/* Dynamic Header: Dedicated PartnerHeader for Partner pages, none on About Us / Checkout / Order Confirmed (they render minimal headers), desktop-only Header on mobile Categories & Account views */}
+      {/* Dynamic Header: Dedicated PartnerHeader for Partner pages, none on About Us / Policies / Checkout / Order Confirmed (they render minimal headers), desktop-only Header on mobile Categories & Account views */}
       {isPartnerPage ? (
         <PartnerHeader />
-      ) : isAboutPage || isCheckoutPage || isOrderPage ? null : isCategoriesPage || isAccountHubPage || isAccountSubPage ? (
+      ) : isAboutPage || isPoliciesPage || isCheckoutPage || isOrderPage ? null : isCategoriesPage || isAccountHubPage || isAccountSubPage ? (
         <Header className="hidden md:block" onCompactChange={setIsHeaderCompact} />
       ) : (
         <Header onCompactChange={setIsHeaderCompact} />
@@ -223,12 +240,12 @@ export function Layout() {
               <section>
                 <h3 className="text-base font-bold leading-tight text-white sm:text-lg md:text-xl">Legal &amp; Policies</h3>
                 <ul className="mt-3 space-y-2 text-xs leading-snug text-slate-300 sm:text-sm md:text-base">
-                  <li><Link to="/customer" className="transition-colors hover:text-white">Terms &amp; Conditions</Link></li>
-                  <li><Link to="/customer" className="transition-colors hover:text-white">Privacy Policy</Link></li>
-                  <li><Link to="/customer" className="transition-colors hover:text-white">Shipping Policy</Link></li>
-                  <li><Link to="/customer" className="transition-colors hover:text-white">Cancellation Policy</Link></li>
-                  <li><Link to="/customer" className="transition-colors hover:text-white">Return &amp; Refund Policy</Link></li>
-                  <li><Link to="/partner-hub" className="transition-colors hover:text-white">Seller Terms &amp; Conditions</Link></li>
+                  <li><Link to="/terms" className="transition-colors hover:text-white">Terms &amp; Conditions</Link></li>
+                  <li><Link to="/privacy" className="transition-colors hover:text-white">Privacy Policy</Link></li>
+                  <li><Link to="/policies/delivery-tracking" className="transition-colors hover:text-white">Shipping Policy</Link></li>
+                  <li><Link to="/policies/orders-cancellation" className="transition-colors hover:text-white">Cancellation Policy</Link></li>
+                  <li><Link to="/policies/orders-cancellation" className="transition-colors hover:text-white">Return &amp; Refund Policy</Link></li>
+                  <li><Link to="/policies/seller-partner" className="transition-colors hover:text-white">Seller Terms &amp; Conditions</Link></li>
                 </ul>
               </section>
 
@@ -244,16 +261,22 @@ export function Layout() {
               <section>
                 <h3 className="text-base font-bold leading-tight text-white sm:text-lg md:text-xl">Important Information</h3>
                 <ul className="mt-3 space-y-2 text-xs leading-snug text-slate-300 sm:text-sm md:text-base">
-                  <li><Link to="/customer" className="transition-colors hover:text-white">Grievance Redressal</Link></li>
-                  <li><Link to="/customer" className="transition-colors hover:text-white">Product Warranty Policy</Link></li>
-                  <li><Link to="/customer" className="transition-colors hover:text-white">Payment &amp; Tax Information</Link></li>
+                  <li><Link to="/policies/licences-grievance" className="transition-colors hover:text-white">Grievance Redressal</Link></li>
+                  <li><Link to="/policies/guidelines" className="transition-colors hover:text-white">Product Warranty Policy</Link></li>
+                  <li><Link to="/policies/orders-cancellation" className="transition-colors hover:text-white">Payment &amp; Tax Information</Link></li>
                 </ul>
               </section>
             </div>
 
             <div className="mt-6 border-t border-white/10 pt-4 text-center">
               <p className="text-xs text-slate-300 sm:text-sm md:text-base">&copy; {new Date().getFullYear()} Etukas. All rights reserved.</p>
-              <p className="mt-1 text-xs text-slate-300 sm:text-sm md:text-base">Privacy · Terms · Refunds</p>
+              <p className="mt-1 text-xs text-slate-300 sm:text-sm md:text-base">
+                <Link to="/privacy" className="transition-colors hover:text-white">Privacy</Link>
+                {" · "}
+                <Link to="/terms" className="transition-colors hover:text-white">Terms</Link>
+                {" · "}
+                <Link to="/policies/orders-cancellation" className="transition-colors hover:text-white">Refunds</Link>
+              </p>
               <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-300">Follow Us On</h3>
               <nav aria-label="Social media" className="mt-3 flex justify-center gap-3">
                 {[
@@ -292,8 +315,8 @@ export function Layout() {
         </footer>
       ) : null}
 
-      {/* Customer bottom navigation is shown only on customer pages (not on about, checkout, order, or account subpages) */}
-      {isPartnerPage || isCheckoutPage || isOrderPage || isAccountSubPage || isAboutPage ? null : <BottomNav />}
+      {/* Customer bottom navigation is shown only on customer pages (not on about, policies, checkout, order, or account subpages) */}
+      {isPartnerPage || isCheckoutPage || isOrderPage || isAccountSubPage || isAboutPage || isPoliciesPage ? null : <BottomNav />}
 
       {/* Branded transition loader when entering Etukas Partner from Customer Marketplace */}
       <PartnerTransitionLoader

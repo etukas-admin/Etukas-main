@@ -816,9 +816,9 @@ export function PartnerHubPage() {
 
                 <p className="mt-4 text-center text-xs text-gray-400">
                   By continuing, you agree to Etukas{" "}
-                  <Link to="/customer" className="text-blue-500 underline">Terms of Use</Link>{" "}
+                  <Link to="/policies/seller-partner" className="text-blue-500 underline">Terms of Use</Link>{" "}
                   &amp;{" "}
-                  <Link to="/customer" className="text-blue-500 underline">Privacy Policy</Link>
+                  <Link to="/privacy" className="text-blue-500 underline">Privacy Policy</Link>
                 </p>
               </form>
             )}
