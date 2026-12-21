@@ -21,6 +21,10 @@ import {
 import { Skeleton } from "../../../components/ui/Skeleton";
 import { queryKeys } from "../../../lib/queryKeys";
 import { marketplaceApi } from "../../../services/api";
+import {
+  createSafeImageHandler,
+  FALLBACK_PRODUCT_IMAGE
+} from "../../../utils/imageFallback";
 import { PaintsPageBanners } from "../../banners";
 import { ADDRESS_CHANGE_EVENT, getDeliveryLabel, getSelectedAddress } from "../../location/locationStore";
 import { PaintersListModal } from "../components/PaintersListModal";
@@ -114,8 +118,28 @@ export function PaintsHubPage() {
       )
   });
 
-  const items = catalogQuery.data?.items ?? [];
+  const items = (catalogQuery.data?.items ?? []).filter(
+    (fam) => fam.hasLocalOffer && Boolean(fam.bestOffer)
+  );
   const brands = catalogQuery.data?.brands ?? [];
+  const hasActiveFilters =
+    subCategory !== "all" ||
+    brand !== "all" ||
+    tier !== "all" ||
+    finishType !== "all" ||
+    waterproofingProblem !== "all" ||
+    tintingOnly ||
+    searchQuery.trim().length > 0;
+
+  const clearFilters = () => {
+    setSubCategory("all");
+    setBrand("all");
+    setTier("all");
+    setFinishType("all");
+    setWaterproofingProblem("all");
+    setTintingOnly(false);
+    setSearchQuery("");
+  };
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-6 lg:px-6">
@@ -136,7 +160,7 @@ export function PaintsHubPage() {
             Paints, Putty & Waterproofing
           </h1>
           <p className="mt-1 text-xs text-gray-600 sm:text-sm">
-            Compare live bucket & ₹/L rates across Asian Paints, Berger, Birla Opus, JSW, Dulux, Nippon, Birla White & Dr. Fixit.
+            Compare live bucket &amp; ₹/L rates from verified paint dealers near you.
           </p>
         </div>
 
@@ -353,11 +377,41 @@ export function PaintsHubPage() {
           ))}
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-12 text-center">
-          <p className="text-sm font-bold text-gray-900">No paint or waterproofing products match.</p>
-          <p className="mt-1 text-xs text-gray-500">
-            Clear filters or upload your painter's list for fast dealer quotes.
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center sm:p-12">
+          <p className="text-sm font-extrabold text-gray-900">
+            {hasActiveFilters
+              ? "No matching paint products from nearby dealers"
+              : "No nearby paint dealers have listed products for your location yet"}
           </p>
+          <p className="mx-auto mt-1 max-w-md text-xs text-gray-500">
+            {hasActiveFilters
+              ? "Try clearing your filters or searching for a different product or brand."
+              : "We only show real partner-listed paint products and live dealer rates near your site. Try updating your location or upload your painter's list to get quotes."}
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-gray-300 bg-white px-4 py-2 text-xs font-bold text-gray-800 hover:bg-gray-50"
+              >
+                Clear Filters
+              </button>
+            )}
+            <Link
+              to="/location"
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-etukas-red/30 bg-etukas-pink/50 px-4 py-2 text-xs font-bold text-etukas-red hover:bg-etukas-pink"
+            >
+              <MapPin size={13} /> Change Location
+            </Link>
+            <button
+              type="button"
+              onClick={() => setIsListModalOpen(true)}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-etukas-black px-4 py-2 text-xs font-extrabold text-white hover:bg-gray-800"
+            >
+              <ClipboardList size={13} /> Upload Painter's List
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -389,9 +443,26 @@ export function PaintsHubPage() {
                   )}
                 </div>
 
-                <h2 className="mt-3 text-base font-extrabold text-gray-900 group-hover:text-etukas-red">
-                  {fam.name}
-                </h2>
+                <div className="mt-3 flex items-start gap-3">
+                  {fam.imageUrl ? (
+                    <img
+                      src={fam.imageUrl}
+                      alt={fam.name}
+                      onError={createSafeImageHandler(FALLBACK_PRODUCT_IMAGE)}
+                      className="h-14 w-14 shrink-0 rounded-xl border border-gray-100 bg-gray-50 object-contain p-1"
+                    />
+                  ) : null}
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-base font-extrabold text-gray-900 group-hover:text-etukas-red">
+                      {fam.name}
+                    </h2>
+                    {fam.bestOffer?.storeName && (
+                      <p className="mt-0.5 truncate text-[11px] font-medium text-gray-500">
+                        {fam.bestOffer.storeName}
+                      </p>
+                    )}
+                  </div>
+                </div>
                 <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] font-semibold text-gray-600">
                   <span className="rounded-md bg-gray-100 px-2 py-0.5 capitalize">
                     {fam.finishType.replace(/_/g, " ")}
@@ -417,7 +488,7 @@ export function PaintsHubPage() {
               <div className="mt-4 flex items-end justify-between border-t border-gray-100 pt-3">
                 <div>
                   <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                    {fam.hasLocalOffer ? "Starting Local Price" : "Starting MRP"}
+                    Partner Price
                   </span>
                   <div className="flex items-baseline gap-2">
                     <strong className="text-lg font-black tabular-nums text-gray-900">
@@ -431,21 +502,13 @@ export function PaintsHubPage() {
                   </div>
                 </div>
                 <div className="text-right text-[11px]">
-                  {fam.hasLocalOffer ? (
-                    <>
-                      <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
-                        <Store size={12} /> {fam.localSellersCount} Dealer
-                        {fam.localSellersCount === 1 ? "" : "s"}
-                      </span>
-                      {fam.bestOffer?.distanceKm != null && (
-                        <span className="block text-[10px] text-gray-500">
-                          {fam.bestOffer.distanceKm} km away
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-600">
-                      View Packs & MRP
+                  <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
+                    <Store size={12} /> {fam.localSellersCount} Dealer
+                    {fam.localSellersCount === 1 ? "" : "s"}
+                  </span>
+                  {fam.bestOffer?.distanceKm != null && (
+                    <span className="block text-[10px] text-gray-500">
+                      {fam.bestOffer.distanceKm} km away
                     </span>
                   )}
                 </div>

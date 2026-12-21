@@ -4,6 +4,7 @@ export { OrderDetailsPage } from "./pages/OrderDetailsPage";
 export { MyWishlistPage } from "./pages/MyWishlistPage";
 export { MyCouponsPage } from "./pages/MyCouponsPage";
 export { MyReviewsPage } from "./pages/MyReviewsPage";
+export { SendFeedbackPage } from "./pages/SendFeedbackPage";
 export { useWishlist, toggleWishlistProduct, isProductWishlisted } from "./store/wishlistStore";
 export {
   useRecentlyViewed,

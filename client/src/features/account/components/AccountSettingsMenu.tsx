@@ -7,6 +7,7 @@ import {
   HelpCircle,
   Lock,
   MapPin,
+  MessageSquarePlus,
   Smartphone,
   Store,
   UserRound,
@@ -173,6 +174,11 @@ export function AccountSettingsMenu({
           Feedback &amp; Information
         </h2>
         <div className="divide-y divide-gray-100/80">
+          <MenuRow
+            icon={MessageSquarePlus}
+            label="Give feedback"
+            to="/account/feedback"
+          />
           <MenuRow
             icon={FileText}
             label="Terms, Policies & Licences"

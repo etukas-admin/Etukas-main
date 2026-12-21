@@ -151,17 +151,46 @@ export async function getPaintsCatalog(params: {
       }
     }),
     prisma.partnerTradeSkuOverride.findMany({
-      where: { partner: { verificationStatus: "APPROVED", isSuspended: false } }
+      where: { partner: { verificationStatus: "APPROVED", isSuspended: false } },
+      include: {
+        partner: { include: { stores: { where: { isActive: true }, take: 1 } } }
+      }
     })
   ]);
 
   const overrideMap = new Map<string, any>();
+  const overridesBySkuId = new Map<string, any[]>();
   for (const ov of activeOverrides) {
     overrideMap.set(`${ov.partnerId}::${ov.masterSkuId}`, ov);
+    const list = overridesBySkuId.get(ov.masterSkuId) ?? [];
+    list.push(ov);
+    overridesBySkuId.set(ov.masterSkuId, list);
+  }
+
+  const customPartnerIds = Array.from(
+    new Set(families.map((f) => f.partnerId).filter((id): id is string => Boolean(id)))
+  );
+  const customPartnerMap = new Map<string, any>();
+  if (customPartnerIds.length > 0) {
+    const customPartners = await prisma.sellerProfile.findMany({
+      where: {
+        id: { in: customPartnerIds },
+        verificationStatus: "APPROVED",
+        isSuspended: false
+      },
+      include: { stores: { where: { isActive: true }, take: 1 } }
+    });
+    for (const p of customPartners) customPartnerMap.set(p.id, p);
   }
 
   const storeIds = Array.from(
-    new Set(activeRules.map((r) => r.partner?.stores?.[0]?.id).filter((id): id is string => Boolean(id)))
+    new Set(
+      [
+        ...activeRules.map((r) => r.partner?.stores?.[0]?.id),
+        ...activeOverrides.map((ov: any) => ov.partner?.stores?.[0]?.id),
+        ...Array.from(customPartnerMap.values()).map((p: any) => p.stores?.[0]?.id)
+      ].filter((id): id is string => Boolean(id))
+    )
   );
   const metricsMap = storeIds.length > 0 ? await loadSellerMetricsMap(storeIds) : new Map();
 
@@ -180,6 +209,95 @@ export async function getPaintsCatalog(params: {
   const cards: PaintFamilyCatalogCard[] = [];
   const brandSet = new Set<string>();
 
+  const buildPartnerOffer = (args: {
+    partner: any;
+    partnerId: string;
+    defaultDiscountPct: number;
+    hasTintingMachine: boolean;
+    skusToConsider: PaintSkuDto[];
+    largestSku: PaintSkuDto;
+  }): PaintPartnerOfferSummary | null => {
+    const store = args.partner?.stores?.[0];
+    if (!store) return null;
+
+    const storeLat = parseCoordinate(store.latitude);
+    const storeLng = parseCoordinate(store.longitude);
+    let distanceKm: number | null = null;
+    if (buyerLat !== null && buyerLng !== null && storeLat !== null && storeLng !== null) {
+      distanceKm = Number(calculateDistanceKm(buyerLat, buyerLng, storeLat, storeLng).toFixed(1));
+      if (distanceKm > Math.max(1, Number(store.serviceRadiusKm ?? 25))) return null;
+    }
+
+    let startingBasePrice = Number.POSITIVE_INFINITY;
+    let startingMrp = args.skusToConsider[0]?.mrp ?? 0;
+    let startingPricePerUnit: number | null = null;
+    let maxDiscountPct = args.defaultDiscountPct;
+    let anyInStock = false;
+    let minLeadTime = Number.POSITIVE_INFINITY;
+    let deliveryAvailable = false;
+    let pickupAvailable = false;
+
+    for (const sku of args.skusToConsider) {
+      const ov = overrideMap.get(`${args.partnerId}::${sku.id}`);
+      if (ov && ov.isInStock === false) continue;
+      anyInStock = true;
+      const priced = computeEffectivePaintPrice(
+        sku.mrp,
+        sku.packSizeValue,
+        args.defaultDiscountPct,
+        ov ? toNullableNum(ov.customPrice) : null
+      );
+      if (priced.effectiveBasePrice < startingBasePrice) {
+        startingBasePrice = priced.effectiveBasePrice;
+        startingMrp = sku.mrp;
+      }
+      if (
+        priced.pricePerUnitMeasure !== null &&
+        (startingPricePerUnit === null || priced.pricePerUnitMeasure < startingPricePerUnit)
+      ) {
+        startingPricePerUnit = priced.pricePerUnitMeasure;
+      }
+      if (priced.discountPct > maxDiscountPct) maxDiscountPct = priced.discountPct;
+      const lt = ov ? Number(ov.leadTimeHours ?? 0) : 0;
+      if (lt < minLeadTime) minLeadTime = lt;
+      if (!ov || ov.deliveryAvailable) deliveryAvailable = true;
+      if (!ov || ov.pickupAvailable) pickupAvailable = true;
+    }
+
+    if (!anyInStock || !Number.isFinite(startingBasePrice)) return null;
+
+    const metrics = metricsMap.get(store.id) ?? emptySellerMetrics(store.id, args.partnerId);
+    const score = computeSellerOrganicScore({
+      distanceKm,
+      verifiedAt: args.partner.verifiedAt,
+      isSuspended: args.partner.isSuspended,
+      fraudFlagged: args.partner.fraudFlagged,
+      metrics
+    });
+
+    return {
+      partnerId: args.partnerId,
+      storeId: store.id,
+      storeName: store.name,
+      storeCity: store.city,
+      storePhone: store.phone ?? null,
+      distanceKm,
+      defaultDiscountPct: args.defaultDiscountPct,
+      hasTintingMachine: args.hasTintingMachine,
+      organicScore: score.organicScore,
+      verifiedRating: score.verifiedRating,
+      reviewsCount: score.reviewsCount,
+      deliveryAvailable,
+      pickupAvailable,
+      leadTimeHours: Number.isFinite(minLeadTime) ? minLeadTime : 0,
+      startingBasePrice,
+      startingMrp,
+      startingPricePerUnit,
+      packUnit: args.largestSku.packUnit,
+      maxDiscountPct
+    };
+  };
+
   for (const fam of families) {
     const specs = (fam.specsJson ?? null) as PaintSpecsJson | null;
     if (params.waterproofingProblem && params.waterproofingProblem !== "all") {
@@ -191,99 +309,78 @@ export async function getPaintsCatalog(params: {
       if (!hay.includes(queryLower)) continue;
     }
 
-    brandSet.add(fam.brandName);
     const skus = fam.skus.map(mapPaintSku);
     if (skus.length === 0) continue;
 
     const minMrp = Math.min(...skus.map((s) => s.mrp));
     const largestSku = skus.reduce((a, b) => (b.packSizeValue > a.packSizeValue ? b : a), skus[0]);
-    const defaultUnitRef = computeEffectivePaintPrice(largestSku.mrp, largestSku.packSizeValue, 0, null);
 
-    const comboRules = rulesByCombo.get(ruleKey(fam.brandName, fam.subCategory)) ?? [];
     const offers: PaintPartnerOfferSummary[] = [];
+    const seenPartnerIds = new Set<string>();
 
-    for (const rule of comboRules) {
-      if (fam.partnerId && fam.partnerId !== rule.partnerId) continue;
-      const store = rule.partner?.stores?.[0];
-      if (!store) continue;
-
-      const storeLat = parseCoordinate(store.latitude);
-      const storeLng = parseCoordinate(store.longitude);
-      let distanceKm: number | null = null;
-      if (buyerLat !== null && buyerLng !== null && storeLat !== null && storeLng !== null) {
-        distanceKm = Number(calculateDistanceKm(buyerLat, buyerLng, storeLat, storeLng).toFixed(1));
-        if (distanceKm > Math.max(25, Number(store.serviceRadiusKm ?? 25))) continue;
+    if (fam.partnerId) {
+      // Custom partner-created family: ONLY evaluate its owning approved partner
+      const ownerPartner = customPartnerMap.get(fam.partnerId);
+      if (ownerPartner && !params.tintingOnly) {
+        const offer = buildPartnerOffer({
+          partner: ownerPartner,
+          partnerId: fam.partnerId,
+          defaultDiscountPct: 0,
+          hasTintingMachine: false,
+          skusToConsider: skus,
+          largestSku
+        });
+        if (offer) offers.push(offer);
+      }
+    } else {
+      // 1. Partners with an active blanket brand rule
+      const comboRules = rulesByCombo.get(ruleKey(fam.brandName, fam.subCategory)) ?? [];
+      for (const rule of comboRules) {
+        seenPartnerIds.add(rule.partnerId);
+        const offer = buildPartnerOffer({
+          partner: rule.partner,
+          partnerId: rule.partnerId,
+          defaultDiscountPct: toNum(rule.defaultDiscountPct),
+          hasTintingMachine: Boolean(rule.hasTintingMachine),
+          skusToConsider: skus,
+          largestSku
+        });
+        if (offer) offers.push(offer);
       }
 
-      let startingBasePrice = Number.POSITIVE_INFINITY;
-      let startingMrp = skus[0].mrp;
-      let startingPricePerUnit: number | null = null;
-      let maxDiscountPct = toNum(rule.defaultDiscountPct);
-      let anyInStock = false;
-      let minLeadTime = Number.POSITIVE_INFINITY;
-      let deliveryAvailable = false;
-      let pickupAvailable = false;
-
-      for (const sku of skus) {
-        const ov = overrideMap.get(`${rule.partnerId}::${sku.id}`);
-        if (ov && ov.isInStock === false) continue;
-        anyInStock = true;
-        const priced = computeEffectivePaintPrice(
-          sku.mrp,
-          sku.packSizeValue,
-          toNum(rule.defaultDiscountPct),
-          ov ? toNullableNum(ov.customPrice) : null
-        );
-        if (priced.effectiveBasePrice < startingBasePrice) {
-          startingBasePrice = priced.effectiveBasePrice;
-          startingMrp = sku.mrp;
+      // 2. Override-only partners (explicitly priced in-stock SKUs without a blanket brand rule)
+      if (!params.tintingOnly) {
+        const overridePartnerSkus = new Map<string, { partner: any; skus: PaintSkuDto[] }>();
+        for (const sku of skus) {
+          const ovs = overridesBySkuId.get(sku.id) ?? [];
+          for (const ov of ovs) {
+            if (seenPartnerIds.has(ov.partnerId)) continue;
+            if (!ov.partner?.stores?.[0]) continue;
+            if (ov.isInStock === false || ov.customPrice === null || ov.customPrice === undefined) {
+              continue;
+            }
+            const entry = overridePartnerSkus.get(ov.partnerId) ?? { partner: ov.partner, skus: [] };
+            entry.skus.push(sku);
+            overridePartnerSkus.set(ov.partnerId, entry);
+          }
         }
-        if (
-          priced.pricePerUnitMeasure !== null &&
-          (startingPricePerUnit === null || priced.pricePerUnitMeasure < startingPricePerUnit)
-        ) {
-          startingPricePerUnit = priced.pricePerUnitMeasure;
+        for (const [pid, entry] of overridePartnerSkus.entries()) {
+          const offer = buildPartnerOffer({
+            partner: entry.partner,
+            partnerId: pid,
+            defaultDiscountPct: 0,
+            hasTintingMachine: false,
+            skusToConsider: entry.skus,
+            largestSku
+          });
+          if (offer) offers.push(offer);
         }
-        if (priced.discountPct > maxDiscountPct) maxDiscountPct = priced.discountPct;
-        const lt = ov ? Number(ov.leadTimeHours ?? 0) : 0;
-        if (lt < minLeadTime) minLeadTime = lt;
-        if (!ov || ov.deliveryAvailable) deliveryAvailable = true;
-        if (!ov || ov.pickupAvailable) pickupAvailable = true;
       }
-
-      if (!anyInStock || !Number.isFinite(startingBasePrice)) continue;
-
-      const metrics = metricsMap.get(store.id) ?? emptySellerMetrics(store.id, rule.partnerId);
-      const score = computeSellerOrganicScore({
-        distanceKm,
-        verifiedAt: rule.partner.verifiedAt,
-        isSuspended: rule.partner.isSuspended,
-        fraudFlagged: rule.partner.fraudFlagged,
-        metrics
-      });
-
-      offers.push({
-        partnerId: rule.partnerId,
-        storeId: store.id,
-        storeName: store.name,
-        storeCity: store.city,
-        storePhone: store.phone ?? null,
-        distanceKm,
-        defaultDiscountPct: toNum(rule.defaultDiscountPct),
-        hasTintingMachine: Boolean(rule.hasTintingMachine),
-        organicScore: score.organicScore,
-        verifiedRating: score.verifiedRating,
-        reviewsCount: score.reviewsCount,
-        deliveryAvailable,
-        pickupAvailable,
-        leadTimeHours: Number.isFinite(minLeadTime) ? minLeadTime : 0,
-        startingBasePrice,
-        startingMrp,
-        startingPricePerUnit,
-        packUnit: largestSku.packUnit,
-        maxDiscountPct
-      });
     }
+
+    // Strict partner-only gate: NEVER show unpriced default master catalog products or MRP fallbacks
+    if (offers.length === 0) continue;
+    if (params.tintingOnly && !offers.some((o) => o.hasTintingMachine)) continue;
 
     offers.sort((a, b) => {
       if (params.sort === "nearest") return (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999);
@@ -295,8 +392,8 @@ export async function getPaintsCatalog(params: {
       return a.startingBasePrice - b.startingBasePrice;
     });
 
-    const bestOffer = offers[0] ?? null;
-    if (params.tintingOnly && !offers.some((o) => o.hasTintingMachine)) continue;
+    const bestOffer = offers[0];
+    brandSet.add(fam.brandName);
 
     cards.push({
       id: fam.id,
@@ -320,12 +417,12 @@ export async function getPaintsCatalog(params: {
       skuCount: skus.length,
       packUnit: largestSku.packUnit,
       minMrp,
-      startingEffectivePrice: bestOffer ? bestOffer.startingBasePrice : minMrp,
-      startingPricePerUnit: bestOffer ? bestOffer.startingPricePerUnit : defaultUnitRef.pricePerUnitMeasure,
-      maxDiscountPct: bestOffer ? bestOffer.maxDiscountPct : 0,
+      startingEffectivePrice: bestOffer.startingBasePrice,
+      startingPricePerUnit: bestOffer.startingPricePerUnit,
+      maxDiscountPct: bestOffer.maxDiscountPct,
       localSellersCount: offers.length,
       hasTintingDealer: offers.some((o) => o.hasTintingMachine),
-      hasLocalOffer: offers.length > 0,
+      hasLocalOffer: true,
       bestOffer
     });
   }
@@ -377,40 +474,111 @@ export async function getPaintFamilyDetail(
     }
   });
 
-  const partnerIds = rules.map((r) => r.partnerId);
   const skuIds = skus.map((s) => s.id);
-  const overrides =
-    partnerIds.length > 0 && skuIds.length > 0
+  const allFamilyOverrides =
+    skuIds.length > 0
       ? await prisma.partnerTradeSkuOverride.findMany({
-          where: { partnerId: { in: partnerIds }, masterSkuId: { in: skuIds } }
+          where: {
+            masterSkuId: { in: skuIds },
+            partner: { verificationStatus: "APPROVED", isSuspended: false }
+          },
+          include: {
+            partner: { include: { stores: { where: { isActive: true }, take: 1 } } }
+          }
         })
       : [];
   const ovMap = new Map<string, any>();
-  for (const ov of overrides) ovMap.set(`${ov.partnerId}::${ov.masterSkuId}`, ov);
+  for (const ov of allFamilyOverrides) ovMap.set(`${ov.partnerId}::${ov.masterSkuId}`, ov);
 
-  const storeIds = rules.map((r) => r.partner?.stores?.[0]?.id).filter((id): id is string => Boolean(id));
+  type CandidatePartner = {
+    partnerId: string;
+    partner: any;
+    defaultDiscountPct: number;
+    hasTintingMachine: boolean;
+    skusToPrice: PaintSkuDto[];
+  };
+  const candidates: CandidatePartner[] = [];
+  const seenPartnerIds = new Set<string>();
+
+  if (family.partnerId) {
+    const ownerProfile = await prisma.sellerProfile.findFirst({
+      where: {
+        id: family.partnerId,
+        verificationStatus: "APPROVED",
+        isSuspended: false
+      },
+      include: { stores: { where: { isActive: true }, take: 1 } }
+    });
+    if (ownerProfile) {
+      seenPartnerIds.add(ownerProfile.id);
+      candidates.push({
+        partnerId: ownerProfile.id,
+        partner: ownerProfile,
+        defaultDiscountPct: 0,
+        hasTintingMachine: false,
+        skusToPrice: skus
+      });
+    }
+  } else {
+    for (const rule of rules) {
+      seenPartnerIds.add(rule.partnerId);
+      candidates.push({
+        partnerId: rule.partnerId,
+        partner: rule.partner,
+        defaultDiscountPct: toNum(rule.defaultDiscountPct),
+        hasTintingMachine: Boolean(rule.hasTintingMachine),
+        skusToPrice: skus
+      });
+    }
+
+    const overrideByPartner = new Map<string, { partner: any; skus: PaintSkuDto[] }>();
+    for (const ov of allFamilyOverrides) {
+      if (seenPartnerIds.has(ov.partnerId)) continue;
+      if (!(ov as any).partner?.stores?.[0]) continue;
+      if (ov.isInStock === false || ov.customPrice === null || ov.customPrice === undefined) continue;
+      const sku = skus.find((s) => s.id === ov.masterSkuId);
+      if (!sku) continue;
+      const entry = overrideByPartner.get(ov.partnerId) ?? { partner: (ov as any).partner, skus: [] };
+      entry.skus.push(sku);
+      overrideByPartner.set(ov.partnerId, entry);
+    }
+    for (const [pid, entry] of overrideByPartner.entries()) {
+      candidates.push({
+        partnerId: pid,
+        partner: entry.partner,
+        defaultDiscountPct: 0,
+        hasTintingMachine: false,
+        skusToPrice: entry.skus
+      });
+    }
+  }
+
+  const storeIds = candidates
+    .map((c) => c.partner?.stores?.[0]?.id)
+    .filter((id): id is string => Boolean(id));
   const metricsMap = storeIds.length > 0 ? await loadSellerMetricsMap(storeIds) : new Map();
   const buyerLat = parseCoordinate(params.latitude);
   const buyerLng = parseCoordinate(params.longitude);
 
   const partnerOffers: PaintFamilyDetailResponse["partnerOffers"] = [];
 
-  for (const rule of rules) {
-    const store = rule.partner?.stores?.[0];
+  for (const cand of candidates) {
+    const store = cand.partner?.stores?.[0];
     if (!store) continue;
     const storeLat = parseCoordinate(store.latitude);
     const storeLng = parseCoordinate(store.longitude);
-    const distanceKm =
-      buyerLat !== null && buyerLng !== null && storeLat !== null && storeLng !== null
-        ? Number(calculateDistanceKm(buyerLat, buyerLng, storeLat, storeLng).toFixed(1))
-        : null;
+    let distanceKm: number | null = null;
+    if (buyerLat !== null && buyerLng !== null && storeLat !== null && storeLng !== null) {
+      distanceKm = Number(calculateDistanceKm(buyerLat, buyerLng, storeLat, storeLng).toFixed(1));
+      if (distanceKm > Math.max(1, Number(store.serviceRadiusKm ?? 25))) continue;
+    }
 
-    const pricedSkus: PaintPartnerSkuPrice[] = skus.map((sku) => {
-      const ov = ovMap.get(`${rule.partnerId}::${sku.id}`);
+    const pricedSkus: PaintPartnerSkuPrice[] = cand.skusToPrice.map((sku) => {
+      const ov = ovMap.get(`${cand.partnerId}::${sku.id}`);
       const priced = computeEffectivePaintPrice(
         sku.mrp,
         sku.packSizeValue,
-        toNum(rule.defaultDiscountPct),
+        cand.defaultDiscountPct,
         ov ? toNullableNum(ov.customPrice) : null
       );
       return {
@@ -442,24 +610,24 @@ export async function getPaintFamilyDetail(
     );
     const maxDiscountPct = Math.max(...inStockSkus.map((s) => s.discountPct));
     const minLeadTime = Math.min(...inStockSkus.map((s) => s.leadTimeHours));
-    const metrics = metricsMap.get(store.id) ?? emptySellerMetrics(store.id, rule.partnerId);
+    const metrics = metricsMap.get(store.id) ?? emptySellerMetrics(store.id, cand.partnerId);
     const score = computeSellerOrganicScore({
       distanceKm,
-      verifiedAt: rule.partner.verifiedAt,
-      isSuspended: rule.partner.isSuspended,
-      fraudFlagged: rule.partner.fraudFlagged,
+      verifiedAt: cand.partner.verifiedAt,
+      isSuspended: cand.partner.isSuspended,
+      fraudFlagged: cand.partner.fraudFlagged,
       metrics
     });
 
     partnerOffers.push({
-      partnerId: rule.partnerId,
+      partnerId: cand.partnerId,
       storeId: store.id,
       storeName: store.name,
       storeCity: store.city,
       storePhone: store.phone ?? null,
       distanceKm,
-      defaultDiscountPct: toNum(rule.defaultDiscountPct),
-      hasTintingMachine: Boolean(rule.hasTintingMachine),
+      defaultDiscountPct: cand.defaultDiscountPct,
+      hasTintingMachine: cand.hasTintingMachine,
       organicScore: score.organicScore,
       verifiedRating: score.verifiedRating,
       reviewsCount: score.reviewsCount,
@@ -711,7 +879,7 @@ export async function resolveAuthoritativePaintLine(params: {
     })
   ]);
 
-  if (!rule?.isActive && !override) {
+  if (!rule?.isActive && !override && sku.family.partnerId !== partnerId) {
     throw new Error("PAINT_OFFER_NOT_ACTIVE");
   }
   if (override && override.isInStock === false) {

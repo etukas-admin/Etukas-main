@@ -114,7 +114,9 @@ const newMaterialSchema = z.object({
     "sand",
     "stones",
     "tiles",
-    "plumbing"
+    "plumbing",
+    "paints",
+    "cement-articles"
   ]),
   unit: z.string().trim().min(1).max(40),
   priceMinor: z.coerce.number().int().positive().max(100_000_000),
@@ -134,7 +136,9 @@ const categoryInfo: Record<z.infer<typeof newMaterialSchema>["category"], { name
   sand: { name: "Sand and aggregates", slug: "sand-aggregates", icon: "Mountain" },
   stones: { name: "Stones and aggregates", slug: "stones-aggregates", icon: "Mountain" },
   tiles: { name: "Tiles and flooring", slug: "tiles-flooring", icon: "Layers" },
-  plumbing: { name: "Plumbing", slug: "plumbing", icon: "Pipes" }
+  plumbing: { name: "Plumbing", slug: "plumbing", icon: "Pipes" },
+  paints: { name: "Paints & Waterproofing", slug: "paints", icon: "Paintbrush" },
+  "cement-articles": { name: "Cement Articles", slug: "cement-poles", icon: "UtilityPole" }
 };
 
 async function sellerProfile(userId: string, email?: string) {

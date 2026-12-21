@@ -92,29 +92,70 @@ paintsRouter.get("/catalog", async (req, res, next) => {
 
 paintsRouter.get("/brands", async (_req, res, next) => {
   try {
-    const families = await prisma.tradeMasterFamily.findMany({
-      where: { domain: "paints", isActive: true, partnerId: null },
-      select: { brandName: true, mode: true, subCategory: true },
-      orderBy: { brandName: "asc" }
-    });
+    const [activeRules, customFamilies, overrides] = await Promise.all([
+      prisma.partnerTradeRule.findMany({
+        where: {
+          domain: "paints",
+          isActive: true,
+          partner: { verificationStatus: "APPROVED", isSuspended: false }
+        },
+        select: { brandName: true, subCategory: true }
+      }),
+      prisma.tradeMasterFamily.findMany({
+        where: {
+          domain: "paints",
+          isActive: true,
+          partnerId: { not: null }
+        },
+        select: { brandName: true, mode: true, subCategory: true, partnerId: true }
+      }),
+      prisma.partnerTradeSkuOverride.findMany({
+        where: {
+          isInStock: true,
+          customPrice: { not: null },
+          partner: { verificationStatus: "APPROVED", isSuspended: false },
+          masterSku: { family: { domain: "paints", isActive: true } }
+        },
+        select: {
+          masterSku: {
+            select: { family: { select: { brandName: true, mode: true, subCategory: true } } }
+          }
+        }
+      })
+    ]);
+
     const map = new Map<string, { brandName: string; modes: Set<string>; subCategories: Set<string> }>();
-    for (const f of families) {
-      const entry = map.get(f.brandName) ?? {
-        brandName: f.brandName,
-        modes: new Set(),
-        subCategories: new Set()
+    const addEntry = (brandName: string, mode: string | null, subCategory: string) => {
+      const entry = map.get(brandName) ?? {
+        brandName,
+        modes: new Set<string>(),
+        subCategories: new Set<string>()
       };
-      entry.modes.add(f.mode);
-      entry.subCategories.add(f.subCategory);
-      map.set(f.brandName, entry);
+      if (mode) entry.modes.add(mode);
+      entry.subCategories.add(subCategory);
+      map.set(brandName, entry);
+    };
+
+    for (const r of activeRules) {
+      addEntry(r.brandName, null, r.subCategory);
     }
+    for (const f of customFamilies) {
+      addEntry(f.brandName, f.mode, f.subCategory);
+    }
+    for (const ov of overrides) {
+      const fam = ov.masterSku?.family;
+      if (fam) addEntry(fam.brandName, fam.mode, fam.subCategory);
+    }
+
     return sendOk(
       res,
-      Array.from(map.values()).map((v) => ({
-        brandName: v.brandName,
-        modes: Array.from(v.modes),
-        subCategories: Array.from(v.subCategories)
-      }))
+      Array.from(map.values())
+        .sort((a, b) => a.brandName.localeCompare(b.brandName))
+        .map((v) => ({
+          brandName: v.brandName,
+          modes: Array.from(v.modes),
+          subCategories: Array.from(v.subCategories)
+        }))
     );
   } catch (error) {
     next(error);
@@ -575,44 +616,23 @@ sellerPaintsRouter.post("/custom-families", async (req, res, next) => {
       include: { skus: true }
     });
 
-    await prisma.partnerTradeRule.upsert({
-      where: {
-        partnerId_domain_brandName_subCategory: {
-          partnerId: profile.id,
-          domain: "paints",
-          brandName: input.brandName,
-          subCategory: input.subCategory
-        }
-      },
-      create: {
-        partnerId: profile.id,
-        domain: "paints",
-        brandName: input.brandName,
-        subCategory: input.subCategory,
-        defaultDiscountPct: 0,
-        hasTintingMachine: false,
-        isActive: true
-      },
-      update: { isActive: true }
-    });
-
+    // Save explicit per-SKU overrides so the partner's exact prices go live immediately
+    // without activating unrelated seeded master catalog products for the same brand.
     for (let i = 0; i < input.skus.length; i++) {
       const inp = input.skus[i];
       const dbSku = created.skus[i];
       if (!dbSku) continue;
-      if ((inp.customPrice !== undefined && inp.customPrice !== null) || inp.leadTimeHours > 0) {
-        await prisma.partnerTradeSkuOverride.create({
-          data: {
-            partnerId: profile.id,
-            masterSkuId: dbSku.id,
-            customPrice: inp.customPrice ?? null,
-            isInStock: true,
-            leadTimeHours: inp.leadTimeHours,
-            deliveryAvailable: true,
-            pickupAvailable: true
-          }
-        });
-      }
+      await prisma.partnerTradeSkuOverride.create({
+        data: {
+          partnerId: profile.id,
+          masterSkuId: dbSku.id,
+          customPrice: inp.customPrice ?? inp.mrp,
+          isInStock: true,
+          leadTimeHours: inp.leadTimeHours,
+          deliveryAvailable: true,
+          pickupAvailable: true
+        }
+      });
     }
 
     return sendCreated(res, created);

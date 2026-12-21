@@ -93,6 +93,7 @@ model User {
   paintShadeConfirmations PaintShadeConfirmation[]
   technicianBookings   TechnicianBooking[]
   technicianReviews    TechnicianReview[]
+  customerFeedbacks    CustomerFeedback[]
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
 }
@@ -111,6 +112,22 @@ model CustomerProfile {
   lastActiveAt  DateTime? @map("last_active_at")
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+}
+
+model CustomerFeedback {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerName   String
+  customerEmail  String
+  customerMobile String
+  message        String
+  status         String   @default("NEW")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
 }
 
 model SellerProfile {

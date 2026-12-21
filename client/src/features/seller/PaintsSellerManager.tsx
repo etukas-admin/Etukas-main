@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Droplets,
+  ImagePlus,
   Lock,
   PaintBucket,
   Percent,
@@ -11,6 +12,7 @@ import {
   Save,
   Search,
   Sparkles,
+  Trash2,
   XCircle
 } from "lucide-react";
 import {
@@ -71,9 +73,41 @@ const SHADE_STATUS_LABELS: Record<PaintShadeConfirmationDto["status"], string> =
   expired: "Expired"
 };
 
-export function PaintsSellerManager() {
+export type PaintsSellerSubTab = "matrix" | "overrides" | "shades" | "custom" | "quotes";
+
+type CustomPackDraft = {
+  id: string;
+  variantLabel: string;
+  packSizeValue: string;
+  packUnit: string;
+  mrp: string;
+  customPrice: string;
+};
+
+type PaintsSellerManagerProps = {
+  embeddedInModal?: boolean;
+  defaultSubTab?: PaintsSellerSubTab;
+};
+
+const WALL_PAINT_PACK_PRESET: CustomPackDraft[] = [
+  { id: "wp-1", variantLabel: "1L Can", packSizeValue: "1", packUnit: "L", mrp: "", customPrice: "" },
+  { id: "wp-4", variantLabel: "4L Bucket", packSizeValue: "4", packUnit: "L", mrp: "", customPrice: "" },
+  { id: "wp-10", variantLabel: "10L Bucket", packSizeValue: "10", packUnit: "L", mrp: "", customPrice: "" },
+  { id: "wp-20", variantLabel: "20L Bucket", packSizeValue: "20", packUnit: "L", mrp: "", customPrice: "" }
+];
+
+const PUTTY_BAG_PACK_PRESET: CustomPackDraft[] = [
+  { id: "pb-20", variantLabel: "20kg Bag", packSizeValue: "20", packUnit: "kg", mrp: "", customPrice: "" },
+  { id: "pb-30", variantLabel: "30kg Bag", packSizeValue: "30", packUnit: "kg", mrp: "", customPrice: "" },
+  { id: "pb-40", variantLabel: "40kg Bag", packSizeValue: "40", packUnit: "kg", mrp: "", customPrice: "" }
+];
+
+export function PaintsSellerManager({
+  embeddedInModal = false,
+  defaultSubTab = "matrix"
+}: PaintsSellerManagerProps = {}) {
   const queryClient = useQueryClient();
-  const [subTab, setSubTab] = useState<"matrix" | "overrides" | "shades" | "custom" | "quotes">("matrix");
+  const [subTab, setSubTab] = useState<PaintsSellerSubTab>(defaultSubTab);
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const setupQuery = useQuery({
@@ -194,7 +228,7 @@ export function PaintsSellerManager() {
     onError: (err: any) => setNotice({ type: "err", text: err?.message || "Could not update shade status." })
   });
 
-  // ── 4. Custom Paint Item ────────────────────────────────────────────────────
+  // ── 4. Custom Paint Item (multi-pack + optional photo) ─────────────────────
   const [customMode, setCustomMode] = useState<PaintMode>("finishes");
   const [customSub, setCustomSub] = useState<PaintSubCategory>("interior_paints");
   const [customBrand, setCustomBrand] = useState("");
@@ -206,15 +240,74 @@ export function PaintsSellerManager() {
   const [customShadeMode, setCustomShadeMode] = useState<ShadePricingMode>("fixed_white");
   const [customCoverage, setCustomCoverage] = useState("130");
   const [customWarranty, setCustomWarranty] = useState("5");
-  const [customVariantLabel, setCustomVariantLabel] = useState("4L Bucket");
-  const [customPackValue, setCustomPackValue] = useState("4");
-  const [customPackUnit, setCustomPackUnit] = useState("L");
-  const [customMrp, setCustomMrp] = useState("1450");
-  const [customOfferPrice, setCustomOfferPrice] = useState("");
+  const [customImageUrl, setCustomImageUrl] = useState<string | null>(null);
+  const [customImageError, setCustomImageError] = useState<string | null>(null);
+  const [customPacks, setCustomPacks] = useState<CustomPackDraft[]>([
+    { id: "pack-1", variantLabel: "4L Bucket", packSizeValue: "4", packUnit: "L", mrp: "", customPrice: "" }
+  ]);
+
+  const handleCustomPhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setCustomImageError(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setCustomImageError("Only JPG, PNG, or WebP images are allowed.");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > 500 * 1024) {
+      setCustomImageError("Image must be under 500 KB.");
+      e.target.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") setCustomImageUrl(reader.result);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
+  const updateCustomPack = (id: string, patch: Partial<CustomPackDraft>) => {
+    setCustomPacks((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  };
+
+  const addCustomPackRow = () => {
+    setCustomPacks((prev) => [
+      ...prev,
+      {
+        id: `pack-${Date.now()}-${prev.length}`,
+        variantLabel: "",
+        packSizeValue: "1",
+        packUnit: customMode === "prep_waterproofing" ? "kg" : "L",
+        mrp: "",
+        customPrice: ""
+      }
+    ]);
+  };
+
+  const removeCustomPackRow = (id: string) => {
+    setCustomPacks((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== id) : prev));
+  };
 
   const createCustomMutation = useMutation({
-    mutationFn: () =>
-      marketplaceApi.sellerPaintCreateCustomFamily({
+    mutationFn: () => {
+      const validSkus = customPacks
+        .map((p) => ({
+          variantLabel: p.variantLabel.trim() || `${p.packSizeValue}${p.packUnit}`,
+          packSizeValue: Number(p.packSizeValue || 0),
+          packUnit: p.packUnit.trim() || "L",
+          mrp: Number(p.mrp || 0),
+          customPrice: p.customPrice.trim() ? Number(p.customPrice) : null,
+          leadTimeHours: 0
+        }))
+        .filter((s) => s.packSizeValue > 0 && s.mrp > 0);
+
+      if (validSkus.length === 0) {
+        throw new Error("Add at least one pack size with a valid MRP (₹).");
+      }
+
+      return marketplaceApi.sellerPaintCreateCustomFamily({
         mode: customMode,
         subCategory: customSub,
         brandName: customBrand.trim(),
@@ -228,23 +321,20 @@ export function PaintsSellerManager() {
         warrantyYears: customWarranty ? Number(customWarranty) : null,
         isSealedFactoryPack: true,
         name: customName.trim(),
-        skus: [
-          {
-            variantLabel: customVariantLabel.trim() || `${customPackValue}${customPackUnit}`,
-            packSizeValue: Number(customPackValue || 1),
-            packUnit: customPackUnit.trim() || "L",
-            mrp: Number(customMrp),
-            customPrice: customOfferPrice ? Number(customOfferPrice) : null,
-            leadTimeHours: 0
-          }
-        ]
-      }),
+        imageUrl: customImageUrl,
+        skus: validSkus
+      });
+    },
     onSuccess: () => {
-      setNotice({ type: "ok", text: "Custom paint/putty item published!" });
+      setNotice({ type: "ok", text: "Paint/putty product published! It is now live on the Customer Marketplace." });
       setCustomBrand("");
       setCustomSeries("");
       setCustomName("");
-      setCustomOfferPrice("");
+      setCustomImageUrl(null);
+      setCustomImageError(null);
+      setCustomPacks([
+        { id: `pack-${Date.now()}`, variantLabel: "4L Bucket", packSizeValue: "4", packUnit: "L", mrp: "", customPrice: "" }
+      ]);
       void queryClient.invalidateQueries({ queryKey: queryKeys.paints.sellerSetup() });
       void queryClient.invalidateQueries({ queryKey: ["paints"] });
     },
@@ -299,22 +389,30 @@ export function PaintsSellerManager() {
   }
 
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
-      <div className="flex flex-col justify-between gap-3 border-b border-gray-100 pb-4 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-rose-50 text-etukas-red">
-            <PaintBucket size={20} />
-          </span>
-          <div>
-            <h3 className="text-base font-extrabold text-gray-900 sm:text-lg">
-              Paints, Putty & Waterproofing Studio
-            </h3>
-            <p className="text-xs text-gray-500">
-              Manage brand % discounts (up to 75%), tinting machines, 4-column pack prices & custom shade quotes.
-            </p>
+    <section
+      className={
+        embeddedInModal
+          ? "space-y-4"
+          : "rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6"
+      }
+    >
+      {!embeddedInModal && (
+        <div className="flex flex-col justify-between gap-3 border-b border-gray-100 pb-4 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-rose-50 text-etukas-red">
+              <PaintBucket size={20} />
+            </span>
+            <div>
+              <h3 className="text-base font-extrabold text-gray-900 sm:text-lg">
+                Paints, Putty & Waterproofing Studio
+              </h3>
+              <p className="text-xs text-gray-500">
+                Manage brand % discounts (up to 75%), tinting machines, 4-column pack prices & custom shade quotes.
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {notice && (
         <div
@@ -728,115 +826,236 @@ export function PaintsSellerManager() {
         </div>
       )}
 
-      {/* ── Tab 4: Add Custom Paint Item ── */}
+      {/* ── Tab 4: Add Custom Paint Item (multi-pack + photo) ── */}
       {subTab === "custom" && (
         <form
-          className="mt-5 grid gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 sm:grid-cols-2"
+          className="mt-5 space-y-4 rounded-xl border border-gray-200 bg-gray-50 p-4"
           onSubmit={(e) => {
             e.preventDefault();
             createCustomMutation.mutate();
           }}
         >
-          <label className="text-xs font-bold text-gray-700">
-            Shopping Mode
-            <select
-              value={customMode}
-              onChange={(e) => setCustomMode(e.target.value as PaintMode)}
-              className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold"
-            >
-              <option value="finishes">Wall Colors & Finishes</option>
-              <option value="prep_waterproofing">Putty, Primer & Waterproofing</option>
-            </select>
-          </label>
-          <label className="text-xs font-bold text-gray-700">
-            Sub-Category
-            <select
-              value={customSub}
-              onChange={(e) => setCustomSub(e.target.value as PaintSubCategory)}
-              className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold"
-            >
-              {PAINT_SUBCATEGORIES.map((s) => (
-                <option key={s} value={s}>
-                  {PAINT_SUBCATEGORY_META.find((m) => m.id === s)?.label ?? s}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs font-bold text-gray-700">
-            Brand Name
-            <input required value={customBrand} onChange={(e) => setCustomBrand(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs" />
-          </label>
-          <label className="text-xs font-bold text-gray-700">
-            Series Name (Optional)
-            <input value={customSeries} onChange={(e) => setCustomSeries(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs" />
-          </label>
-          <label className="text-xs font-bold text-gray-700 sm:col-span-2">
-            Product Name
-            <input required value={customName} onChange={(e) => setCustomName(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs" />
-          </label>
-          <label className="text-xs font-bold text-gray-700">
-            Tier
-            <select value={customTier} onChange={(e) => setCustomTier(e.target.value as PaintTier)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs capitalize">
-              {PAINT_TIERS.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-          </label>
-          <label className="text-xs font-bold text-gray-700">
-            Finish Type
-            <select value={customFinish} onChange={(e) => setCustomFinish(e.target.value as PaintFinishType)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs capitalize">
-              {PAINT_FINISH_TYPES.map((f) => <option key={f} value={f}>{f.replace("_", " ")}</option>)}
-            </select>
-          </label>
-          <label className="text-xs font-bold text-gray-700">
-            Base Type
-            <select value={customBase} onChange={(e) => setCustomBase(e.target.value as PaintBaseType)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs capitalize">
-              {PAINT_BASE_TYPES.map((b) => <option key={b} value={b}>{b.replace("_", " ")}</option>)}
-            </select>
-          </label>
-          <label className="text-xs font-bold text-gray-700">
-            Shade Pricing Mode
-            <select value={customShadeMode} onChange={(e) => setCustomShadeMode(e.target.value as ShadePricingMode)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs">
-              {SHADE_PRICING_MODES.map((m) => <option key={m} value={m}>{m.replace(/_/g, " ")}</option>)}
-            </select>
-          </label>
-          <label className="text-xs font-bold text-gray-700">
-            Coverage (sq.ft/unit, 2 coats)
-            <input type="number" min={0} value={customCoverage} onChange={(e) => setCustomCoverage(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs tabular-nums" />
-          </label>
-          <label className="text-xs font-bold text-gray-700">
-            Warranty (Years)
-            <input type="number" min={0} max={25} value={customWarranty} onChange={(e) => setCustomWarranty(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs tabular-nums" />
-          </label>
-          <label className="text-xs font-bold text-gray-700">
-            Pack Label
-            <input required value={customVariantLabel} onChange={(e) => setCustomVariantLabel(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs" />
-          </label>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-xs font-bold text-gray-700">
-              Pack Size
-              <input type="number" required step="0.1" min={0.1} value={customPackValue} onChange={(e) => setCustomPackValue(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs tabular-nums" />
-            </label>
-            <label className="text-xs font-bold text-gray-700">
-              Unit
-              <select value={customPackUnit} onChange={(e) => setCustomPackUnit(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs">
-                <option value="L">L</option>
-                <option value="kg">kg</option>
-                <option value="ml">ml</option>
-                <option value="Piece">Piece</option>
-                <option value="Set">Set</option>
+              Shopping Mode
+              <select
+                value={customMode}
+                onChange={(e) => setCustomMode(e.target.value as PaintMode)}
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold"
+              >
+                <option value="finishes">Wall Colors &amp; Finishes</option>
+                <option value="prep_waterproofing">Putty, Primer &amp; Waterproofing</option>
               </select>
             </label>
+            <label className="text-xs font-bold text-gray-700">
+              Sub-Category
+              <select
+                value={customSub}
+                onChange={(e) => setCustomSub(e.target.value as PaintSubCategory)}
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold"
+              >
+                {PAINT_SUBCATEGORIES.map((s) => (
+                  <option key={s} value={s}>
+                    {PAINT_SUBCATEGORY_META.find((m) => m.id === s)?.label ?? s}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs font-bold text-gray-700">
+              Brand Name
+              <input required value={customBrand} onChange={(e) => setCustomBrand(e.target.value)} placeholder="e.g. Asian Paints, Berger, Birla White" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs" />
+            </label>
+            <label className="text-xs font-bold text-gray-700">
+              Series Name (Optional)
+              <input value={customSeries} onChange={(e) => setCustomSeries(e.target.value)} placeholder="e.g. Tractor Shyne, WallCare" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs" />
+            </label>
+            <label className="text-xs font-bold text-gray-700 sm:col-span-2">
+              Product Name
+              <input required value={customName} onChange={(e) => setCustomName(e.target.value)} placeholder="e.g. Asian Paints Tractor Shyne Emulsion" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs" />
+            </label>
+            <label className="text-xs font-bold text-gray-700">
+              Tier
+              <select value={customTier} onChange={(e) => setCustomTier(e.target.value as PaintTier)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs capitalize">
+                {PAINT_TIERS.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-bold text-gray-700">
+              Finish Type
+              <select value={customFinish} onChange={(e) => setCustomFinish(e.target.value as PaintFinishType)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs capitalize">
+                {PAINT_FINISH_TYPES.map((f) => <option key={f} value={f}>{f.replace("_", " ")}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-bold text-gray-700">
+              Base Type
+              <select value={customBase} onChange={(e) => setCustomBase(e.target.value as PaintBaseType)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs capitalize">
+                {PAINT_BASE_TYPES.map((b) => <option key={b} value={b}>{b.replace("_", " ")}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-bold text-gray-700">
+              Shade Pricing Mode
+              <select value={customShadeMode} onChange={(e) => setCustomShadeMode(e.target.value as ShadePricingMode)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs">
+                {SHADE_PRICING_MODES.map((m) => <option key={m} value={m}>{m.replace(/_/g, " ")}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-bold text-gray-700">
+              Coverage (sq.ft/unit, 2 coats)
+              <input type="number" min={0} value={customCoverage} onChange={(e) => setCustomCoverage(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs tabular-nums" />
+            </label>
+            <label className="text-xs font-bold text-gray-700">
+              Warranty (Years)
+              <input type="number" min={0} max={25} value={customWarranty} onChange={(e) => setCustomWarranty(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs tabular-nums" />
+            </label>
           </div>
-          <label className="text-xs font-bold text-gray-700">
-            MRP (₹)
-            <input type="number" required min={1} value={customMrp} onChange={(e) => setCustomMrp(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs tabular-nums" />
-          </label>
-          <label className="text-xs font-bold text-gray-700">
-            Your Selling Price (₹, optional)
-            <input type="number" min={0} value={customOfferPrice} onChange={(e) => setCustomOfferPrice(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs tabular-nums" />
-          </label>
-          <div className="sm:col-span-2">
+
+          {/* Optional Product Photo */}
+          <div className="rounded-xl border border-dashed border-gray-300 bg-white p-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {customImageUrl ? (
+                  <img src={customImageUrl} alt="Paint preview" className="h-14 w-14 rounded-lg border border-gray-200 object-cover" />
+                ) : (
+                  <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-gray-100 text-gray-400">
+                    <ImagePlus size={20} />
+                  </div>
+                )}
+                <div>
+                  <p className="text-xs font-bold text-gray-800">Product Photo (Optional)</p>
+                  <p className="text-[11px] text-gray-500">JPG, PNG, or WebP under 500 KB</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-gray-300 bg-gray-50 px-3 py-1.5 text-xs font-bold text-gray-800 hover:bg-gray-100">
+                  <ImagePlus size={13} />
+                  <span>{customImageUrl ? "Change" : "Upload"}</span>
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={handleCustomPhotoSelect} />
+                </label>
+                {customImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomImageUrl(null)}
+                    className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-bold text-red-700 hover:bg-red-50"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+            {customImageError && (
+              <p className="mt-2 text-[11px] font-semibold text-red-600">{customImageError}</p>
+            )}
+          </div>
+
+          {/* Multi-Pack Size & Pricing Rows */}
+          <div className="space-y-2.5 rounded-xl border border-gray-200 bg-white p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-gray-700">
+                Pack Sizes &amp; Your Prices
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCustomPacks(WALL_PAINT_PACK_PRESET.map((p) => ({ ...p, id: `${p.id}-${Date.now()}` })))}
+                  className="rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-[11px] font-bold text-purple-900 hover:bg-purple-100"
+                >
+                  Wall Paint Packs (1L, 4L, 10L, 20L)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomPacks(PUTTY_BAG_PACK_PRESET.map((p) => ({ ...p, id: `${p.id}-${Date.now()}` })))}
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-900 hover:bg-blue-100"
+                >
+                  Putty Bags (20kg, 30kg, 40kg)
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {customPacks.map((pack) => (
+                <div key={pack.id} className="grid gap-2 rounded-lg border border-gray-100 bg-gray-50 p-2.5 sm:grid-cols-[1.4fr_80px_80px_1fr_1fr_auto] sm:items-end">
+                  <label className="text-[11px] font-bold text-gray-600">
+                    Label
+                    <input
+                      required
+                      value={pack.variantLabel}
+                      onChange={(e) => updateCustomPack(pack.id, { variantLabel: e.target.value })}
+                      placeholder="e.g. 4L Bucket"
+                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-2.5 text-xs"
+                    />
+                  </label>
+                  <label className="text-[11px] font-bold text-gray-600">
+                    Size
+                    <input
+                      type="number"
+                      required
+                      step="0.1"
+                      min={0.1}
+                      value={pack.packSizeValue}
+                      onChange={(e) => updateCustomPack(pack.id, { packSizeValue: e.target.value })}
+                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-2 text-xs tabular-nums"
+                    />
+                  </label>
+                  <label className="text-[11px] font-bold text-gray-600">
+                    Unit
+                    <select
+                      value={pack.packUnit}
+                      onChange={(e) => updateCustomPack(pack.id, { packUnit: e.target.value })}
+                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-2 text-xs"
+                    >
+                      <option value="L">L</option>
+                      <option value="kg">kg</option>
+                      <option value="ml">ml</option>
+                      <option value="Piece">Piece</option>
+                      <option value="Set">Set</option>
+                    </select>
+                  </label>
+                  <label className="text-[11px] font-bold text-gray-600">
+                    MRP (₹)
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      value={pack.mrp}
+                      onChange={(e) => updateCustomPack(pack.id, { mrp: e.target.value })}
+                      placeholder="e.g. 1450"
+                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-2.5 text-xs tabular-nums"
+                    />
+                  </label>
+                  <label className="text-[11px] font-bold text-gray-600">
+                    Selling Price (₹)
+                    <input
+                      type="number"
+                      min={0}
+                      value={pack.customPrice}
+                      onChange={(e) => updateCustomPack(pack.id, { customPrice: e.target.value })}
+                      placeholder="Optional (defaults to MRP)"
+                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-2.5 text-xs tabular-nums"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={customPacks.length <= 1}
+                    onClick={() => removeCustomPackRow(pack.id)}
+                    aria-label="Remove pack row"
+                    className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={addCustomPackRow}
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-dashed border-etukas-red/50 bg-etukas-pink/40 px-3 py-1.5 text-xs font-bold text-etukas-red hover:bg-etukas-pink"
+            >
+              <Plus size={13} /> Add Pack Size
+            </button>
+          </div>
+
+          <div>
             <Button type="submit" disabled={createCustomMutation.isPending} className="min-h-[44px] text-xs">
-              {createCustomMutation.isPending ? "Publishing..." : "Publish Custom Paint Item"}
+              {createCustomMutation.isPending ? "Publishing..." : "Publish Paint Product"}
             </Button>
           </div>
         </form>

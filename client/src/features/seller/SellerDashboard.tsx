@@ -40,6 +40,7 @@ import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { marketplaceApi, API_BASE, getProductImageUrl as resolveApiImageUrl, getStoredUser, type SellerProductListing } from "../../services/api";
+import { createSafeImageHandler, FALLBACK_PRODUCT_IMAGE } from "../../utils/imageFallback";
 import type { SellerTmtListingInput, SellerTmtQuickRateInput } from "../../types/tmt";
 import type { SellerBricksListingInput } from "../../types/bricks";
 import type { SellerCementListingInput } from "../../types/cement";
@@ -99,7 +100,8 @@ const MATERIAL_CATEGORIES = [
   { id: "stones", name: "Crushed Stone / Aggregates", unit: "Tonne / Load", icon: Layers },
   { id: "tiles", name: "Tiles & Marbles", unit: "Boxes / Sq.Ft", icon: Boxes },
   { id: "plumbing", name: "Plumbing & Sanitary", unit: "Units", icon: SlidersHorizontal },
-  { id: "paints", name: "Paints, Putty & Waterproofing", unit: "Buckets / Bags", icon: SlidersHorizontal }
+  { id: "paints", name: "Paints, Putty & Waterproofing", unit: "Buckets / Bags", icon: SlidersHorizontal },
+  { id: "cement-articles", name: "Cement Articles & Others", unit: "Pieces / Units", icon: Package }
 ];
 
 const categoryIdBySlug: Record<string, string> = {
@@ -111,7 +113,10 @@ const categoryIdBySlug: Record<string, string> = {
   "stones-aggregates": "stones",
   "tiles-flooring": "tiles",
   plumbing: "plumbing",
-  paints: "paints"
+  paints: "paints",
+  "cement-poles": "cement-articles",
+  "cement-articles": "cement-articles",
+  others: "cement-articles"
 };
 
 type InventoryRow = {
@@ -151,6 +156,8 @@ function defaultUnitForCategory(catId: string): string {
       return "Piece";
     case "paints":
       return "Bucket";
+    case "cement-articles":
+      return "Piece";
     default:
       return "Unit";
   }
@@ -304,7 +311,7 @@ function SellerDashboardContent() {
   const [quickRateError, setQuickRateError] = useState<string | null>(null);
 
   // Manage images on existing product
-  const [managingImagesFor, setManagingImagesFor] = useState<{ id: string; name: string; images: { id: string; url: string; altText: string; sortOrder: number; metadata?: { imageData?: string; mimeType?: string; sizeBytes?: number } | null }[] } | null>(null);
+  const [managingImagesFor, setManagingImagesFor] = useState<{ id: string; productId: string; name: string; images: { id: string; productId?: string; url: string; altText: string; sortOrder: number; metadata?: { imageData?: string; mimeType?: string; sizeBytes?: number } | null }[] } | null>(null);
   const [manageImageBase64, setManageImageBase64] = useState<string | null>(null);
   const [manageImagePreview, setManageImagePreview] = useState<string | null>(null);
   const [rawManageImage, setRawManageImage] = useState<string | null>(null);
@@ -559,7 +566,7 @@ function SellerDashboardContent() {
       void sellerProductsQuery.refetch().then((result) => {
         if (managingImagesFor && result.data) {
           const updated = result.data.find((l) => l.id === managingImagesFor.id);
-          if (updated) setManagingImagesFor({ id: updated.id, name: updated.product.name, images: updated.product.images });
+          if (updated) setManagingImagesFor({ id: updated.id, productId: updated.product.id, name: updated.product.name, images: updated.product.images });
         }
       });
     },
@@ -576,7 +583,7 @@ function SellerDashboardContent() {
       void sellerProductsQuery.refetch().then((result) => {
         if (managingImagesFor && result.data) {
           const updated = result.data.find((l) => l.id === managingImagesFor.id);
-          if (updated) setManagingImagesFor({ id: updated.id, name: updated.product.name, images: updated.product.images });
+          if (updated) setManagingImagesFor({ id: updated.id, productId: updated.product.id, name: updated.product.name, images: updated.product.images });
         }
       });
     }
@@ -935,14 +942,12 @@ function SellerDashboardContent() {
     return matchCat && matchSearch;
   });
 
-  // Helper: pick image URL for a listing
+  // Helper: pick public, cross-origin-safe image URL for a listing
   const getProductImageUrl = (listing: NonNullable<typeof sellerProductsQuery.data>[number]) => {
     const imgs = listing.product.images;
     if (!imgs || imgs.length === 0) return null;
-    const img = imgs[0];
-    if (img.url && img.url !== "") return img.url;
-    // Served from backend
-    return `${API_BASE}/seller/products/${encodeURIComponent(listing.id)}/images/${encodeURIComponent(img.id)}/data`;
+    const resolved = resolveApiImageUrl(imgs[0], listing.product.id, "");
+    return resolved || null;
   };
 
   const handleNewImageSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1706,6 +1711,7 @@ function SellerDashboardContent() {
                           <img
                             src={imgUrl}
                             alt={p.name}
+                            onError={createSafeImageHandler(FALLBACK_PRODUCT_IMAGE)}
                             className="h-14 w-14 shrink-0 rounded-xl border border-gray-200 object-cover"
                           />
                         ) : (
@@ -1869,7 +1875,7 @@ function SellerDashboardContent() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => fullListing && setManagingImagesFor({ id: fullListing.id, name: fullListing.product.name, images: fullListing.product.images })}
+                          onClick={() => fullListing && setManagingImagesFor({ id: fullListing.id, productId: fullListing.product.id, name: fullListing.product.name, images: fullListing.product.images })}
                           className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700"
                         >
                           <ImagePlus size={13} /> Photos
@@ -1915,10 +1921,11 @@ function SellerDashboardContent() {
                             <img
                               src={imgUrl}
                               alt={p.name}
+                              onError={createSafeImageHandler(FALLBACK_PRODUCT_IMAGE)}
                               className="h-14 w-14 rounded-xl object-cover shadow border border-gray-200"
                             />
                             <button
-                              onClick={() => fullListing && setManagingImagesFor({ id: fullListing.id, name: fullListing.product.name, images: fullListing.product.images })}
+                              onClick={() => fullListing && setManagingImagesFor({ id: fullListing.id, productId: fullListing.product.id, name: fullListing.product.name, images: fullListing.product.images })}
                               className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity"
                               title="Manage photos"
                             >
@@ -1927,7 +1934,7 @@ function SellerDashboardContent() {
                           </div>
                         ) : (
                           <button
-                            onClick={() => fullListing && setManagingImagesFor({ id: fullListing.id, name: fullListing.product.name, images: fullListing.product.images })}
+                            onClick={() => fullListing && setManagingImagesFor({ id: fullListing.id, productId: fullListing.product.id, name: fullListing.product.name, images: fullListing.product.images })}
                             className="h-14 w-14 rounded-xl border-2 border-dashed border-gray-300 bg-gray-50 flex items-center justify-center text-gray-400 hover:border-orange-400 hover:bg-orange-50 hover:text-orange-500 transition-all"
                             title="Add photo"
                           >
@@ -2114,7 +2121,7 @@ function SellerDashboardContent() {
                             <Pencil size={14} /> Edit
                           </button>
                           <button
-                            onClick={() => fullListing && setManagingImagesFor({ id: fullListing.id, name: fullListing.product.name, images: fullListing.product.images })}
+                            onClick={() => fullListing && setManagingImagesFor({ id: fullListing.id, productId: fullListing.product.id, name: fullListing.product.name, images: fullListing.product.images })}
                             className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
                             title="Manage photos"
                           >
@@ -2250,7 +2257,10 @@ function SellerDashboardContent() {
                     newProdCategory === "iron" ||
                     newProdCategory === "bricks" ||
                     newProdCategory === "cement" ||
-                    newProdCategory === "sand"
+                    newProdCategory === "sand" ||
+                    newProdCategory === "stones" ||
+                    newProdCategory === "tiles" ||
+                    newProdCategory === "paints"
                       ? "max-w-4xl"
                       : "max-w-lg"
                   }`}
@@ -2270,6 +2280,8 @@ function SellerDashboardContent() {
                           ? "Crushed Stone / Aggregates Configurator"
                           : newProdCategory === "tiles"
                           ? "Tiles & Marbles Listing Configurator"
+                          : newProdCategory === "paints"
+                          ? "Paints, Putty & Waterproofing Configurator"
                           : "Add Material to Store Catalog"}
                       </h3>
                       {newProdCategory === "iron" ? (
@@ -2295,6 +2307,10 @@ function SellerDashboardContent() {
                       ) : newProdCategory === "tiles" ? (
                         <p className="text-xs text-gray-500">
                           Tap chips to list Boxed Tiles or Marble Slab Lots with auto-calculated box pricing
+                        </p>
+                      ) : newProdCategory === "paints" ? (
+                        <p className="text-xs text-gray-500">
+                          Add your paint/putty products with pack sizes &amp; prices, activate brands you stock, or configure tinting machine
                         </p>
                       ) : null}
                     </div>
@@ -2534,6 +2550,28 @@ function SellerDashboardContent() {
                           await createTileMarbleListingMutation.mutateAsync(payload);
                         }}
                       />
+                    </div>
+                  ) : newProdCategory === "paints" ? (
+                    <div className="mt-4 space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-gray-700">Material Category</label>
+                        <select
+                          value={newProdCategory}
+                          onChange={(e) => {
+                            setNewProdCategory(e.target.value);
+                            setNewProdUnit(defaultUnitForCategory(e.target.value));
+                          }}
+                          className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-semibold shadow-sm focus:border-orange-500 focus:outline-none"
+                        >
+                          {MATERIAL_CATEGORIES.filter((c) => c.id !== "all").map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <PaintsSellerManager embeddedInModal defaultSubTab="custom" />
                     </div>
                   ) : (
                   <form onSubmit={handleAddProduct} className="mt-4 space-y-4">
@@ -3455,13 +3493,16 @@ function SellerDashboardContent() {
                         <p className="text-xs font-bold uppercase text-gray-600 mb-2">Uploaded Photos ({managingImagesFor.images.length})</p>
                         <div className="grid grid-cols-3 gap-3">
                           {managingImagesFor.images.map((img) => {
-                            const imgSrc = img.url && img.url !== ""
-                              ? img.url
-                              : `${API_BASE}/seller/products/${encodeURIComponent(managingImagesFor.id)}/images/${encodeURIComponent(img.id)}/data`;
+                            const imgSrc = resolveApiImageUrl(img, managingImagesFor.productId, FALLBACK_PRODUCT_IMAGE);
                             const sizeMeta = img.metadata?.sizeBytes;
                             return (
                               <div key={img.id} className="relative group rounded-xl overflow-hidden border border-gray-200 shadow-sm">
-                                <img src={imgSrc} alt={img.altText} className="h-24 w-full object-cover" />
+                                <img
+                                  src={imgSrc}
+                                  alt={img.altText}
+                                  onError={createSafeImageHandler(FALLBACK_PRODUCT_IMAGE)}
+                                  className="h-24 w-full object-cover"
+                                />
                                 {sizeMeta && (
                                   <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-white text-[10px] text-center py-0.5 font-mono">
                                     {(sizeMeta / 1024).toFixed(0)} KB

@@ -24,6 +24,10 @@ import { Button } from "../../../components/ui/Button";
 import { Skeleton } from "../../../components/ui/Skeleton";
 import { queryKeys } from "../../../lib/queryKeys";
 import { getStoredUser, marketplaceApi } from "../../../services/api";
+import {
+  createSafeImageHandler,
+  FALLBACK_PRODUCT_IMAGE
+} from "../../../utils/imageFallback";
 import { getSelectedAddress } from "../../location/locationStore";
 import { ComplementaryProductsStrip } from "../../products/ComplementaryProductsStrip";
 import { upsertPaintCartBatch } from "../paintsCartStore";
@@ -111,24 +115,12 @@ export function PaintFamilyMatrixPage() {
   const activeOffer = offers.find((o) => o.storeId === selectedStoreId) ?? offers[0] ?? null;
 
   const packRows = useMemo(() => {
-    if (!data) return [];
-    if (activeOffer) return activeOffer.skus;
-    return data.skus.map((s) => ({
-      ...s,
-      effectiveBasePrice: s.mrp,
-      pricePerUnitMeasure: s.packSizeValue > 0 ? Math.round(s.mrp / s.packSizeValue) : null,
-      discountPct: 0,
-      savingsPerUnit: 0,
-      isCustomOverride: false,
-      isInStock: false,
-      leadTimeHours: 0,
-      deliveryAvailable: false,
-      pickupAvailable: false
-    }));
+    if (!data || !activeOffer) return [];
+    return activeOffer.skus;
   }, [data, activeOffer]);
 
   const calcResult = useMemo(() => {
-    if (!data?.family.coverageSqftPerUnit) return null;
+    if (!data?.family.coverageSqftPerUnit || data.skus.length === 0) return null;
     return computePaintCoverageEstimate({
       areaSqft: Number(areaSqft || 0),
       coverageSqftPerUnit: data.family.coverageSqftPerUnit,
@@ -293,36 +285,48 @@ export function PaintFamilyMatrixPage() {
 
       {/* PDP Header */}
       <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-etukas-pink px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-etukas-red">
-            {data.family.brandName}
-          </span>
-          <span className="rounded-full bg-gray-900 px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
-            {data.family.tier}
-          </span>
-          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold capitalize text-slate-700">
-            {data.family.finishType.replace(/_/g, " ")} • {data.family.baseType.replace(/_/g, " ")}
-          </span>
-          {data.family.warrantyYears ? (
-            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
-              {data.family.warrantyYears} Yr Warranty
-            </span>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          {data.family.imageUrl ? (
+            <img
+              src={data.family.imageUrl}
+              alt={data.family.name}
+              onError={createSafeImageHandler(FALLBACK_PRODUCT_IMAGE)}
+              className="h-24 w-24 shrink-0 rounded-2xl border border-gray-100 bg-gray-50 object-contain p-2"
+            />
           ) : null}
-          {isOnePrice && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black text-purple-900">
-              <Sparkles size={11} /> Any Color, One Price
-            </span>
-          )}
-          {data.family.isSealedFactoryPack && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-bold text-blue-800">
-              <ShieldCheck size={11} /> Sealed Factory Pack
-            </span>
-          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-etukas-pink px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-etukas-red">
+                {data.family.brandName}
+              </span>
+              <span className="rounded-full bg-gray-900 px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                {data.family.tier}
+              </span>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold capitalize text-slate-700">
+                {data.family.finishType.replace(/_/g, " ")} • {data.family.baseType.replace(/_/g, " ")}
+              </span>
+              {data.family.warrantyYears ? (
+                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                  {data.family.warrantyYears} Yr Warranty
+                </span>
+              ) : null}
+              {isOnePrice && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black text-purple-900">
+                  <Sparkles size={11} /> Any Color, One Price
+                </span>
+              )}
+              {data.family.isSealedFactoryPack && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-bold text-blue-800">
+                  <ShieldCheck size={11} /> Sealed Factory Pack
+                </span>
+              )}
+            </div>
+            <h1 className="mt-2 text-2xl font-black text-gray-900 sm:text-3xl">{data.family.name}</h1>
+            {data.family.specsJson?.vehicle_note && (
+              <p className="mt-1 text-xs font-semibold text-blue-800">{data.family.specsJson.vehicle_note}</p>
+            )}
+          </div>
         </div>
-        <h1 className="mt-2 text-2xl font-black text-gray-900 sm:text-3xl">{data.family.name}</h1>
-        {data.family.specsJson?.vehicle_note && (
-          <p className="mt-1 text-xs font-semibold text-blue-800">{data.family.specsJson.vehicle_note}</p>
-        )}
       </section>
 
       {/* DB-Driven Coverage Calculator */}
@@ -442,10 +446,40 @@ export function PaintFamilyMatrixPage() {
           1. Select Verified Dealer ({offers.length})
         </h2>
         {offers.length === 0 ? (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-            {shadeMode === "custom_tint"
-              ? "No nearby dealer with a brand tinting machine is active for this brand yet. Switch to Base White or upload a Painter's List."
-              : "No local dealer has activated online pricing for this brand yet. Showing Master MRP reference below."}
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-xs text-amber-950">
+            <p className="font-extrabold">
+              {shadeMode === "custom_tint" && allOffers.length > 0
+                ? "No nearby dealer with a brand tinting machine is active for this brand yet."
+                : "Not currently listed by verified paint dealers near your location."}
+            </p>
+            <p className="mt-1 text-amber-900/90">
+              {shadeMode === "custom_tint" && allOffers.length > 0
+                ? "Switch to Base White to view live pack prices from nearby dealers."
+                : "Etukas only displays real partner-added products and prices within your delivery radius."}
+            </p>
+            <div className="mt-3.5 flex flex-wrap gap-2">
+              {shadeMode === "custom_tint" && allOffers.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setShadeMode("base_white")}
+                  className="inline-flex min-h-[38px] items-center rounded-xl bg-etukas-black px-3.5 py-2 font-bold text-white"
+                >
+                  Switch to Base White
+                </button>
+              ) : null}
+              <Link
+                to="/location"
+                className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-amber-300 bg-white px-3.5 py-2 font-bold text-amber-950"
+              >
+                <MapPin size={12} /> Change Location
+              </Link>
+              <Link
+                to={`/products/paints?mode=${data.family.mode}`}
+                className="inline-flex min-h-[38px] items-center rounded-xl border border-gray-300 bg-white px-3.5 py-2 font-bold text-gray-800"
+              >
+                Back to Paints Hub
+              </Link>
+            </div>
           </div>
         ) : (
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -637,103 +671,105 @@ export function PaintFamilyMatrixPage() {
         </section>
       )}
 
-      {/* Pack-Size Ordering Matrix */}
-      <section className="mt-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-gray-100 bg-slate-50 px-4 py-3 sm:px-5">
-          <h2 className="text-sm font-extrabold text-gray-900">
-            2. Select Pack Sizes & Quantities
-          </h2>
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-            <CheckCircle2 size={12} /> Transparent ₹/{data.skus[0]?.packUnit ?? "L"} pricing
-          </span>
-        </div>
+      {/* Pack-Size Ordering Matrix (only when a nearby verified dealer offer exists) */}
+      {activeOffer && packRows.length > 0 && (
+        <section className="mt-6 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+          <div className="flex items-center justify-between border-b border-gray-100 bg-slate-50 px-4 py-3 sm:px-5">
+            <h2 className="text-sm font-extrabold text-gray-900">
+              2. Select Pack Sizes &amp; Quantities ({activeOffer.storeName})
+            </h2>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+              <CheckCircle2 size={12} /> Transparent ₹/{packRows[0]?.packUnit ?? "L"} pricing
+            </span>
+          </div>
 
-        <div className="divide-y divide-gray-100">
-          {packRows.map((row) => {
-            const qty = qtyMap[row.id] ?? 0;
-            return (
-              <div
-                key={row.id}
-                className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-xs font-extrabold text-gray-900 sm:text-sm">
-                      {row.variantLabel}
-                    </p>
-                    {row.pricePerUnitMeasure != null && (row.packUnit === "L" || row.packUnit === "kg") && (
-                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold tabular-nums text-emerald-800">
-                        ₹{row.pricePerUnitMeasure}/{row.packUnit}
-                      </span>
-                    )}
-                    {!row.isInStock && activeOffer && (
-                      <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
-                        Out of Stock
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-gray-500">
-                    SKU: {row.skuCode}
-                    {row.weightKg ? ` • ${row.weightKg} kg` : ""}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between gap-4 sm:justify-end">
-                  <div className="text-left sm:text-right">
-                    <div className="flex items-baseline gap-1.5 sm:justify-end">
-                      <strong className="text-sm font-black tabular-nums text-gray-900 sm:text-base">
-                        ₹{row.effectiveBasePrice.toLocaleString("en-IN")}
-                      </strong>
-                      {row.mrp > row.effectiveBasePrice && (
-                        <span className="text-[11px] tabular-nums text-gray-400 line-through">
-                          ₹{row.mrp.toLocaleString("en-IN")}
+          <div className="divide-y divide-gray-100">
+            {packRows.map((row) => {
+              const qty = qtyMap[row.id] ?? 0;
+              return (
+                <div
+                  key={row.id}
+                  className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs font-extrabold text-gray-900 sm:text-sm">
+                        {row.variantLabel}
+                      </p>
+                      {row.pricePerUnitMeasure != null && (row.packUnit === "L" || row.packUnit === "kg") && (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold tabular-nums text-emerald-800">
+                          ₹{row.pricePerUnitMeasure}/{row.packUnit}
+                        </span>
+                      )}
+                      {!row.isInStock && (
+                        <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
+                          Out of Stock
                         </span>
                       )}
                     </div>
-                    {row.discountPct > 0 && (
-                      <span className="text-[10px] font-bold text-emerald-700 tabular-nums">
-                        {row.discountPct}% off MRP (Save ₹{row.savingsPerUnit.toLocaleString("en-IN")})
+                    <p className="mt-0.5 text-[11px] text-gray-500">
+                      SKU: {row.skuCode}
+                      {row.weightKg ? ` • ${row.weightKg} kg` : ""}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 sm:justify-end">
+                    <div className="text-left sm:text-right">
+                      <div className="flex items-baseline gap-1.5 sm:justify-end">
+                        <strong className="text-sm font-black tabular-nums text-gray-900 sm:text-base">
+                          ₹{row.effectiveBasePrice.toLocaleString("en-IN")}
+                        </strong>
+                        {row.mrp > row.effectiveBasePrice && (
+                          <span className="text-[11px] tabular-nums text-gray-400 line-through">
+                            ₹{row.mrp.toLocaleString("en-IN")}
+                          </span>
+                        )}
+                      </div>
+                      {row.discountPct > 0 && (
+                        <span className="text-[10px] font-bold text-emerald-700 tabular-nums">
+                          {row.discountPct}% off MRP (Save ₹{row.savingsPerUnit.toLocaleString("en-IN")})
+                        </span>
+                      )}
+                    </div>
+
+                    {row.isInStock ? (
+                      <div className="inline-flex items-center rounded-xl border border-gray-200 bg-white">
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${row.variantLabel}`}
+                          onClick={() => handleQty(row.id, qty - 1)}
+                          className="grid h-11 w-11 place-items-center text-gray-600 hover:bg-gray-50"
+                        >
+                          <Minus size={14} />
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          value={qty}
+                          onChange={(e) => handleQty(row.id, Number(e.target.value || 0))}
+                          className="h-11 w-12 border-x border-gray-100 text-center text-xs font-black tabular-nums outline-none"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Increase ${row.variantLabel}`}
+                          onClick={() => handleQty(row.id, qty + 1)}
+                          className="grid h-11 w-11 place-items-center text-gray-600 hover:bg-gray-50"
+                        >
+                          <Plus size={14} />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="w-24 text-right text-[11px] font-semibold text-gray-400">
+                        Unavailable
                       </span>
                     )}
                   </div>
-
-                  {activeOffer && row.isInStock ? (
-                    <div className="inline-flex items-center rounded-xl border border-gray-200 bg-white">
-                      <button
-                        type="button"
-                        aria-label={`Decrease ${row.variantLabel}`}
-                        onClick={() => handleQty(row.id, qty - 1)}
-                        className="grid h-11 w-11 place-items-center text-gray-600 hover:bg-gray-50"
-                      >
-                        <Minus size={14} />
-                      </button>
-                      <input
-                        type="number"
-                        min={0}
-                        value={qty}
-                        onChange={(e) => handleQty(row.id, Number(e.target.value || 0))}
-                        className="h-11 w-12 border-x border-gray-100 text-center text-xs font-black tabular-nums outline-none"
-                      />
-                      <button
-                        type="button"
-                        aria-label={`Increase ${row.variantLabel}`}
-                        onClick={() => handleQty(row.id, qty + 1)}
-                        className="grid h-11 w-11 place-items-center text-gray-600 hover:bg-gray-50"
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
-                  ) : (
-                    <span className="w-24 text-right text-[11px] font-semibold text-gray-400">
-                      {activeOffer ? "Unavailable" : "MRP ref."}
-                    </span>
-                  )}
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <div className="mt-8">
         <ComplementaryProductsStrip

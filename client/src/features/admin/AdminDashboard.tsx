@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Megaphone,
   Menu,
+  MessageSquarePlus,
   MessageSquareText,
   Moon,
   PanelsTopLeft,
@@ -36,6 +37,7 @@ import {
   getStoredUser,
   type AdminAnalyticsRange,
   type AdminSeller,
+  type CustomerFeedbackStatus,
   type HomepageBanner,
   type HomepageBannerInput,
   type OrderRecord,
@@ -56,6 +58,7 @@ import { AdminDashboardSideNav, type AdminNavItem } from "./AdminDashboardSideNa
 import { AdminOrdersTrackTable } from "./AdminOrdersTrackTable";
 import { AdminPartnersTable } from "./AdminPartnersTable";
 import { AdminCustomersTable } from "./AdminCustomersTable";
+import { AdminFeedbacksTable } from "./AdminFeedbacksTable";
 import { AdminVisitAnalytics } from "./AdminVisitAnalytics";
 import { AdminRankingManager } from "./AdminRankingManager";
 import { AdminProfileCard } from "./AdminProfileCard";
@@ -82,6 +85,7 @@ const emptyBanner: HomepageBannerInput = {
 const validSections = [
   "dashboard",
   "customers",
+  "feedbacks",
   "analytics",
   "ranking",
   "partners",
@@ -95,6 +99,7 @@ const ADMIN_DARK_MODE_KEY = "etukas_admin_dark_mode";
 const SECTION_TITLES: Record<AdminSection, string> = {
   dashboard: "Dashboard Overview",
   customers: "Customer Directory",
+  feedbacks: "Customer Feedbacks",
   analytics: "Visit & Brand Ad Analytics",
   ranking: "Ranking, Subscriptions & Cross-Sell",
   partners: "Partner Network",
@@ -345,6 +350,31 @@ export function AdminDashboard() {
     staleTime: 60_000,
     refetchInterval: false,
     refetchOnWindowFocus: true
+  });
+  const adminFeedbacksQuery = useQuery({
+    queryKey: queryKeys.admin.feedbacks(),
+    queryFn: ({ signal }) => marketplaceApi.adminCustomerFeedbacks({ signal }),
+    enabled: isAdmin,
+    staleTime: 60_000,
+    refetchInterval: false,
+    refetchOnWindowFocus: true
+  });
+  const updateFeedbackStatusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: CustomerFeedbackStatus }) =>
+      marketplaceApi.adminUpdateFeedbackStatus(id, status),
+    onSuccess: (updated) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.feedbacks() });
+      showToast(
+        "success",
+        `Feedback from ${updated.customerName} marked as ${updated.status}.`
+      );
+    },
+    onError: (err: unknown) => {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Could not update feedback status."
+      );
+    }
   });
   const adminAnalyticsQuery = useQuery({
     queryKey: queryKeys.admin.analytics(analyticsRange),
@@ -639,6 +669,8 @@ export function AdminDashboard() {
   const enquiryList = enquiries.data ?? [];
   const customerList = adminCustomersQuery.data?.customers ?? [];
   const customersSummary = adminCustomersQuery.data?.summary;
+  const feedbackList = adminFeedbacksQuery.data?.feedbacks ?? [];
+  const feedbacksSummary = adminFeedbacksQuery.data?.summary;
   const analyticsData = adminAnalyticsQuery.data;
 
   const openChatCount = useMemo(
@@ -701,6 +733,7 @@ export function AdminDashboard() {
     void enquiries.refetch();
     void chatSessions.refetch();
     void adminCustomersQuery.refetch();
+    void adminFeedbacksQuery.refetch();
     void adminAnalyticsQuery.refetch();
   };
 
@@ -711,6 +744,12 @@ export function AdminDashboard() {
       label: "Customers",
       icon: Users,
       badge: customersSummary?.newLast7Days
+    },
+    {
+      id: "feedbacks",
+      label: "Customer Feedbacks",
+      icon: MessageSquarePlus,
+      badge: feedbacksSummary?.newCount
     },
     {
       id: "analytics",
@@ -1287,6 +1326,31 @@ export function AdminDashboard() {
               onRefresh={() => void adminCustomersQuery.refetch()}
               onExportSuccess={(count) =>
                 showToast("success", `Exported ${count} customer records to spreadsheet.`)
+              }
+            />
+          ) : null}
+
+          {/* ================= 1B2. CUSTOMER FEEDBACKS ================= */}
+          {activeSection === "feedbacks" ? (
+            <AdminFeedbacksTable
+              feedbacks={feedbackList}
+              summary={feedbacksSummary}
+              isLoading={adminFeedbacksQuery.isLoading}
+              isFetching={adminFeedbacksQuery.isFetching}
+              errorMessage={
+                adminFeedbacksQuery.isError
+                  ? (adminFeedbacksQuery.error as Error)?.message ||
+                    "Could not load customer feedbacks."
+                  : null
+              }
+              updatingId={
+                updateFeedbackStatusMutation.isPending
+                  ? updateFeedbackStatusMutation.variables?.id ?? null
+                  : null
+              }
+              onRefresh={() => void adminFeedbacksQuery.refetch()}
+              onUpdateStatus={(id, status) =>
+                updateFeedbackStatusMutation.mutate({ id, status })
               }
             />
           ) : null}

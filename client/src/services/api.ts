@@ -3,6 +3,11 @@ import {
   type AdBannerPageKey,
   type ApiResponse
 } from "@etukas/shared";
+import {
+  isLikelyNetworkError,
+  notifyNetworkError,
+  notifyNetworkRecovered
+} from "../lib/networkStatus";
 import type {
   SellerEnquiryInput,
   Technician,
@@ -107,10 +112,18 @@ import type {
   PaintShadeConfirmationDto,
   PartnerPaintSetupResponse,
   PartnerPaintRuleDto,
-  PartnerPaintSkuOverrideDto
+  PartnerPaintSkuOverrideDto,
+  CustomerFeedbackRecord,
+  CustomerFeedbackStatus,
+  AdminCustomerFeedbacksSummary,
+  AdminCustomerFeedbacksResponse
 } from "@etukas/shared";
 
 export type {
+  CustomerFeedbackRecord,
+  CustomerFeedbackStatus,
+  AdminCustomerFeedbacksSummary,
+  AdminCustomerFeedbacksResponse,
   Technician,
   TechnicianRegistrationInput,
   TechnicianBookingInput,
@@ -439,9 +452,16 @@ async function requestApiPayload<T>(path: string, init: RequestInit = {}): Promi
       headers,
       credentials: "include"
     });
+    notifyNetworkRecovered();
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
       throw err;
+    }
+    if (isLikelyNetworkError(err)) {
+      notifyNetworkError({
+        url,
+        message: err instanceof Error ? err.message : undefined
+      });
     }
     throw err;
   }
@@ -662,6 +682,20 @@ export const marketplaceApi = {
   adminAnalytics: (range: AdminAnalyticsRange = "30d", options?: RequestOptions) =>
     api<AdminAnalyticsResponse>(`/admin/analytics?range=${encodeURIComponent(range)}`, {
       signal: options?.signal
+    }),
+  submitCustomerFeedback: (body: { message: string }) =>
+    api<CustomerFeedbackRecord>("/feedback", {
+      method: "POST",
+      body: JSON.stringify(body)
+    }),
+  myCustomerFeedbacks: (options?: RequestOptions) =>
+    api<CustomerFeedbackRecord[]>("/feedback/my", { signal: options?.signal }),
+  adminCustomerFeedbacks: (options?: RequestOptions) =>
+    api<AdminCustomerFeedbacksResponse>("/admin/feedbacks", { signal: options?.signal }),
+  adminUpdateFeedbackStatus: (id: string, status: CustomerFeedbackStatus) =>
+    api<CustomerFeedbackRecord>(`/admin/feedbacks/${encodeURIComponent(id)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status })
     }),
   rankingSuggestions: (
     params: {

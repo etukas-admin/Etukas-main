@@ -38,6 +38,7 @@ import { cementRouter } from "./modules/cement/cement.routes.js";
 import { sandRouter } from "./modules/sand/sand.routes.js";
 import { analyticsRouter } from "./modules/analytics/analytics.routes.js";
 import { rankingRouter } from "./modules/ranking/ranking.routes.js";
+import { feedbackRouter } from "./modules/feedback/feedback.routes.js";
 import { plumbingRouter, sellerPlumbingRouter } from "./modules/plumbing/plumbing.routes.js";
 import { electricalsRouter, sellerElectricalsRouter } from "./modules/electricals/electricals.routes.js";
 import { paintsRouter, sellerPaintsRouter } from "./modules/paints/paints.routes.js";
@@ -206,6 +207,7 @@ export function createApp() {
   app.use("/api/v1/admin", adminRouter);
   app.use("/api/v1/analytics", analyticsRouter);
   app.use("/api/v1/ranking", rankingRouter);
+  app.use("/api/v1/feedback", feedbackRouter);
   app.use("/api/v1/banners", bannersRouter);
   app.use("/api/v1/chat", chatRouter);
   app.use("/api/v1/admin/chat", adminChatRouter);

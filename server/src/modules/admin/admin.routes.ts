@@ -36,11 +36,13 @@ import { requireAuth, requireRole } from "../../middleware/auth.js";
 import { HttpError, sendOk } from "../../utils/http.js";
 import { adminAnalyticsRouter } from "../analytics/analytics.routes.js";
 import { adminRankingRouter } from "../ranking/ranking.routes.js";
+import { adminFeedbackRouter } from "../feedback/feedback.routes.js";
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole(Role.ADMIN));
 adminRouter.use(adminAnalyticsRouter);
 adminRouter.use(adminRankingRouter);
+adminRouter.use(adminFeedbackRouter);
 
 adminRouter.get("/dashboard", async (_req, res, next) => {
   try {

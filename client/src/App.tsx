@@ -10,7 +10,8 @@ import {
   MyOrdersPage,
   MyReviewsPage,
   MyWishlistPage,
-  OrderDetailsPage
+  OrderDetailsPage,
+  SendFeedbackPage
 } from "./features/account";
 import { AdminDashboard } from "./features/admin/AdminDashboard";
 import { AboutUsPage } from "./features/about/AboutUsPage";
@@ -48,6 +49,7 @@ import { TechniciansPage } from "./features/technicians/TechniciansPage";
 import { initMobileApp } from "./lib/mobile";
 import { isPartnerStandalonePwa } from "./lib/partnerPwa";
 import { useSiteAnalyticsTracker } from "./hooks/useSiteAnalyticsTracker";
+import { NetworkStatusPopup } from "./components/common/NetworkStatusPopup";
 
 function SiteAnalyticsTracker() {
   useSiteAnalyticsTracker();
@@ -88,6 +90,7 @@ export default function App() {
   return (
     <>
       <SiteAnalyticsTracker />
+      <NetworkStatusPopup />
       <Routes>
       <Route path="/admin-dashboard/:section?" element={<AdminDashboard />} />
       {/* Driver lightweight mobile GPS page (no app required, token-authenticated) */}
@@ -157,6 +160,7 @@ export default function App() {
         <Route path="account/wishlist" element={<MyWishlistPage />} />
         <Route path="account/coupons" element={<MyCouponsPage />} />
         <Route path="account/reviews" element={<MyReviewsPage />} />
+        <Route path="account/feedback" element={<SendFeedbackPage />} />
         <Route path="partner-hub" element={<PartnerHubPage />} />
         <Route path="seller-hub" element={<Navigate to="/partner-hub" replace />} />
         <Route path="seller-enquiry" element={<SellerHubPage />} />

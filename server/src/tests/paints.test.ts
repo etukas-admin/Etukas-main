@@ -461,4 +461,142 @@ describe("Paints, Putty & Waterproofing API, Tinting Lock & Quote Isolation", ()
       })
     );
   });
+
+  it("hides seeded master paint products when no nearby approved partner offers them", async () => {
+    vi.spyOn(prisma.tradeMasterFamily, "findMany").mockResolvedValue([sampleFamily] as any);
+    vi.spyOn(prisma.partnerTradeRule, "findMany").mockResolvedValue([]);
+    vi.spyOn(prisma.partnerTradeSkuOverride, "findMany").mockResolvedValue([]);
+
+    const res = await invokeApp(app, {
+      method: "GET",
+      url: "/api/v1/paints/catalog?mode=finishes&latitude=17.39&longitude=78.49"
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.data.items).toEqual([]);
+    expect(res.body.data.brands).toEqual([]);
+  });
+
+  it("excludes out-of-radius partners from catalog and family detail", async () => {
+    vi.spyOn(prisma.tradeMasterFamily, "findMany").mockResolvedValue([sampleFamily] as any);
+    vi.spyOn(prisma.tradeMasterFamily, "findUnique").mockResolvedValue(sampleFamily as any);
+    vi.spyOn(prisma.partnerTradeRule, "findMany").mockResolvedValue([
+      {
+        id: "prule-far",
+        partnerId: "prof-far",
+        domain: "paints",
+        brandName: "Asian Paints",
+        subCategory: "interior_paints",
+        defaultDiscountPct: 20 as any,
+        hasTintingMachine: true,
+        isActive: true,
+        partner: {
+          id: "prof-far",
+          verificationStatus: VerificationStatus.APPROVED,
+          verifiedAt: new Date("2026-06-01T00:00:00.000Z"),
+          isSuspended: false,
+          fraudFlagged: false,
+          stores: [
+            {
+              id: "store-far",
+              name: "Far Away Paint Store",
+              city: "Visakhapatnam",
+              phone: "9848099887",
+              latitude: 17.6868 as any,
+              longitude: 83.2185 as any,
+              serviceRadiusKm: 25,
+              isActive: true
+            }
+          ]
+        }
+      } as any
+    ]);
+    vi.spyOn(prisma.partnerTradeSkuOverride, "findMany").mockResolvedValue([]);
+
+    const catRes = await invokeApp(app, {
+      method: "GET",
+      url: "/api/v1/paints/catalog?mode=finishes&latitude=17.39&longitude=78.49"
+    });
+    expect(catRes.status).toBe(200);
+    expect(catRes.body.data.items).toEqual([]);
+    expect(catRes.body.data.brands).toEqual([]);
+
+    const detRes = await invokeApp(app, {
+      method: "GET",
+      url: "/api/v1/paints/families/asian-paints-tractor-shyne?latitude=17.39&longitude=78.49"
+    });
+    expect(detRes.status).toBe(200);
+    expect(detRes.body.data.partnerOffers).toEqual([]);
+  });
+
+  it("shows custom partner paint family at partner's exact price without activating unrelated master families", async () => {
+    const customFam = {
+      ...sampleFamily,
+      id: "fam-custom-1",
+      slug: "local-brand-wall-emulsion",
+      brandName: "Local Paint Co",
+      name: "Local Paint Co Interior Emulsion",
+      partnerId: "prof-custom",
+      skus: [
+        {
+          id: "sku-custom-4l",
+          familyId: "fam-custom-1",
+          skuCode: "PCUS-4L",
+          variantLabel: "4L Bucket",
+          packSizeValue: 4 as any,
+          packUnit: "L",
+          mrp: 1500 as any,
+          weightKg: 5 as any,
+          sortOrder: 0
+        }
+      ]
+    };
+
+    vi.spyOn(prisma.tradeMasterFamily, "findMany").mockResolvedValue([sampleFamily, customFam] as any);
+    vi.spyOn(prisma.partnerTradeRule, "findMany").mockResolvedValue([]);
+    vi.spyOn(prisma.sellerProfile, "findMany").mockResolvedValue([
+      {
+        id: "prof-custom",
+        verificationStatus: VerificationStatus.APPROVED,
+        verifiedAt: new Date("2026-06-01T00:00:00.000Z"),
+        isSuspended: false,
+        fraudFlagged: false,
+        stores: [
+          {
+            id: "store-custom",
+            name: "Guntur Paints Depot",
+            city: "Hyderabad",
+            phone: "9848012345",
+            latitude: 17.385 as any,
+            longitude: 78.4867 as any,
+            serviceRadiusKm: 30,
+            isActive: true
+          }
+        ]
+      } as any
+    ]);
+    vi.spyOn(prisma.partnerTradeSkuOverride, "findMany").mockResolvedValue([
+      {
+        id: "ov-custom-1",
+        partnerId: "prof-custom",
+        masterSkuId: "sku-custom-4l",
+        customPrice: 1200 as any,
+        isInStock: true,
+        leadTimeHours: 0,
+        deliveryAvailable: true,
+        pickupAvailable: true
+      } as any
+    ]);
+
+    const res = await invokeApp(app, {
+      method: "GET",
+      url: "/api/v1/paints/catalog?mode=finishes&latitude=17.39&longitude=78.49"
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.data.items).toHaveLength(1);
+    expect(res.body.data.items[0].id).toBe("fam-custom-1");
+    expect(res.body.data.items[0].startingEffectivePrice).toBe(1200);
+    expect(res.body.data.items[0].startingPricePerUnit).toBe(300);
+    expect(res.body.data.items[0].hasLocalOffer).toBe(true);
+    expect(res.body.data.brands).toEqual(["Local Paint Co"]);
+  });
 });

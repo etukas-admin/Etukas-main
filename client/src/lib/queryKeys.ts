@@ -104,6 +104,7 @@ export const queryKeys = {
   admin: {
     me: () => ["admin", "me"] as const,
     customers: () => ["admin", "customers"] as const,
+    feedbacks: () => ["admin", "feedbacks"] as const,
     analytics: (range: string) => ["admin", "analytics", range] as const,
     rankingWeights: () => ["admin", "ranking", "weights"] as const,
     subscriptions: () => ["admin", "ranking", "subscriptions"] as const,
