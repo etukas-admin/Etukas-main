@@ -387,6 +387,13 @@ export function AccountModals({
                 <li>Request account data support anytime via the Help chat button.</li>
               </ul>
             </div>
+            <Link
+              to="/privacy"
+              onClick={onClose}
+              className="inline-flex items-center text-xs font-bold text-etukas-red hover:underline"
+            >
+              Read full Privacy Policy →
+            </Link>
           </div>
         )}
 
@@ -440,6 +447,13 @@ export function AccountModals({
                 <p className="mt-1 text-xs leading-relaxed text-gray-600">{policy.summary}</p>
               </div>
             ))}
+            <Link
+              to="/policies/terms"
+              onClick={onClose}
+              className="inline-flex items-center text-xs font-bold text-etukas-red hover:underline"
+            >
+              Open full Policies &amp; Terms Center →
+            </Link>
           </div>
         )}
 

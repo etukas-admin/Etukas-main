@@ -15,6 +15,7 @@ import {
 } from "./features/account";
 import { AdminDashboard } from "./features/admin/AdminDashboard";
 import { AboutUsPage } from "./features/about/AboutUsPage";
+import { PoliciesCenterPage } from "./features/policies";
 import { CartPage } from "./features/cart/CartPage";
 import { CheckoutPage } from "./features/checkout/CheckoutPage";
 import { OrderConfirmedPage } from "./features/checkout/OrderConfirmedPage";
@@ -81,7 +82,11 @@ export default function App() {
       isPartnerPwa &&
       location.pathname !== "/partner-dashboard" &&
       !location.pathname.startsWith("/driver/live") &&
-      !location.pathname.startsWith("/track/")
+      !location.pathname.startsWith("/track/") &&
+      location.pathname !== "/terms" &&
+      location.pathname !== "/privacy" &&
+      location.pathname !== "/policies" &&
+      !location.pathname.startsWith("/policies/")
     ) {
       navigate("/partner-dashboard", { replace: true });
     }
@@ -144,6 +149,10 @@ export default function App() {
         <Route path="stores" element={<StoresPage />} />
         <Route path="about" element={<AboutUsPage />} />
         <Route path="about-us" element={<Navigate to="/about" replace />} />
+        <Route path="policies" element={<PoliciesCenterPage defaultSlug="guidelines" />} />
+        <Route path="policies/:slug" element={<PoliciesCenterPage />} />
+        <Route path="terms" element={<PoliciesCenterPage defaultSlug="terms" />} />
+        <Route path="privacy" element={<PoliciesCenterPage defaultSlug="privacy" />} />
         <Route path="technicians" element={<TechniciansPage />} />
         <Route path="technicians/:category" element={<TechniciansPage />} />
         <Route path="categories" element={<CategoriesPage />} />

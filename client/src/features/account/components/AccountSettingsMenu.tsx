@@ -182,7 +182,7 @@ export function AccountSettingsMenu({
           <MenuRow
             icon={FileText}
             label="Terms, Policies & Licences"
-            onClick={() => onOpenModal("policies")}
+            to="/policies/terms"
           />
           <MenuRow
             icon={HelpCircle}
